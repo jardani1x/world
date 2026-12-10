@@ -1,0 +1,67 @@
+/* Static configuration: data sources, places, per-theme look, the Starship pin. No behaviour here. */
+
+export const CFG = {
+  // OpenFreeMap: free OpenStreetMap vector tiles in the OpenMapTiles schema, no API key
+  styles: {
+    light: 'https://tiles.openfreemap.org/styles/liberty',
+    dark: 'https://tiles.openfreemap.org/styles/dark',
+  },
+  geocoder: 'https://nominatim.openstreetmap.org/search',
+  store: 'world-3d',
+  buildingsFrom: 13, // OpenMapTiles carries buildings from z13
+  minZoom: 0, maxZoom: 19, maxPitch: 85,
+  overview: [103.8, 12], // first visit: the globe, centred near Singapore
+};
+
+/* Places to fly to. ll = [lon, lat]. Coordinates are camera targets, accurate to roughly 100 m.
+   z: 'fit' sizes the globe to the screen. */
+export const PLACES = [
+  { id: 'world', name: 'Whole world', sub: 'Globe overview', ll: CFG.overview, z: 'fit', pitch: 0, alias: 'globe earth overview zoom out planet' },
+  { id: 'sembawang', name: 'Sembawang Brook', sub: 'HDB estate · Singapore', ll: [103.8130, 1.4599], z: 16.4, alias: 'home singapore hdb bto estate admiralty' },
+  { id: 'marina-bay', name: 'Marina Bay Sands', sub: 'Singapore', ll: [103.8607, 1.2834], z: 16, pitch: 62, alias: 'mbs singapore cbd raffles' },
+  { id: 'starbase', name: 'Starbase', sub: 'SpaceX Starship launch site · Texas', ll: [-97.1567, 25.9970], z: 15.6, alias: 'spacex boca chica starship launch pad olm mechazilla' },
+  { id: 'lc39a', name: 'Launch Complex 39A', sub: 'Kennedy Space Center · Florida', ll: [-80.6044, 28.6084], z: 15.6, alias: 'spacex nasa kennedy cape canaveral falcon apollo' },
+  { id: 'manhattan', name: 'Midtown Manhattan', sub: 'New York · Empire State Building', ll: [-73.9857, 40.7484], z: 15.8, pitch: 62, alias: 'new york nyc usa empire state' },
+  { id: 'chicago', name: 'The Loop', sub: 'Chicago · Willis Tower', ll: [-87.6330, 41.8805], z: 15.6, pitch: 62, alias: 'usa willis sears' },
+  { id: 'sf', name: 'Financial District', sub: 'San Francisco · Salesforce Tower', ll: [-122.3985, 37.7915], z: 15.8, alias: 'usa california bay area' },
+  { id: 'london', name: 'The Shard', sub: 'London', ll: [-0.0865, 51.5045], z: 15.8, alias: 'uk england city of london' },
+  { id: 'paris', name: 'Eiffel Tower', sub: 'Paris', ll: [2.2945, 48.8584], z: 16, alias: 'france tour eiffel' },
+  { id: 'dubai', name: 'Burj Khalifa', sub: 'Dubai', ll: [55.2744, 25.1972], z: 15.6, pitch: 65, alias: 'uae downtown' },
+  { id: 'kl', name: 'Petronas Towers', sub: 'Kuala Lumpur', ll: [101.7117, 3.1579], z: 16, pitch: 62, alias: 'malaysia klcc' },
+  { id: 'hongkong', name: 'Central', sub: 'Hong Kong · Victoria Harbour', ll: [114.1588, 22.2840], z: 15.8, pitch: 62, alias: 'hk ifc' },
+  { id: 'shanghai', name: 'Lujiazui', sub: 'Shanghai · Pudong', ll: [121.5030, 31.2360], z: 15.6, pitch: 62, alias: 'china shanghai tower pearl' },
+  { id: 'tokyo', name: 'Nishi-Shinjuku', sub: 'Tokyo', ll: [139.6930, 35.6905], z: 15.8, alias: 'japan shinjuku' },
+  { id: 'sydney', name: 'Sydney Opera House', sub: 'Sydney', ll: [151.2153, -33.8568], z: 15.8, alias: 'australia harbour bridge' },
+];
+
+/* Per-theme look. Building colour deepens with height; the light keeps shaded walls readable. */
+const zoomFade = ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 7, 0]; // atmosphere halo on the globe, gone when close in
+export const THEMES = {
+  light: {
+    buildings: ['#EEEBE6', 12, '#E6E2DC', 40, '#DAD6D0', 90, '#C9CED6', 180, '#B7C0CC'],
+    light: { anchor: 'viewport', position: [1.15, 210, 30], color: '#FFFFFF', intensity: 0.32 },
+    sky: { 'sky-color': '#7FB2E8', 'horizon-color': '#E4EEF7', 'fog-color': '#EEF2F6', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.6, 'atmosphere-blend': zoomFade },
+    accuracy: '#0A84FF',
+    craft: { sun: 2.4, hemi: 0.7, env: 1.0, sky: 0xdfe9f3, ground: 0x8a8a80 },
+    themeColor: '#F5F5F7',
+  },
+  dark: {
+    buildings: ['#2A2E35', 12, '#2F343C', 40, '#363D48', 90, '#404A58', 180, '#4E5A6C'],
+    light: { anchor: 'viewport', position: [1.15, 210, 30], color: '#C9D4FF', intensity: 0.38 },
+    sky: { 'sky-color': '#0A1630', 'horizon-color': '#1B3460', 'fog-color': '#0D1118', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.6, 'atmosphere-blend': zoomFade },
+    accuracy: '#0A84FF',
+    craft: { sun: 1.9, hemi: 0.45, env: 0.75, sky: 0x8aa0c8, ground: 0x202020 },
+    themeColor: '#0B0D12',
+  },
+};
+
+/* The location pin: the Starship + Super Heavy stack from jardani1x/sembawang.
+   "SpaceX Starship Block 3" by Clarence365, CC BY 4.0, simplified there with tools/slim_model.mjs. */
+export const CRAFT = {
+  label: 'Starship',
+  url: 'assets/starship-block3.glb',
+  lengthM: 124, // V3 stack
+  minPx: 100, // never drawn shorter than this on screen
+  altM: 120, // flies this high above you (clear of most buildings), or half its drawn length if that is more
+  credit: 'Starship: <a href="https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2" target="_blank" rel="noopener">“SpaceX Starship Block 3”</a> by <a href="https://sketchfab.com/clarence365" target="_blank" rel="noopener">Clarence365</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified',
+};
