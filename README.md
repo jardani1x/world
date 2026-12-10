@@ -21,13 +21,19 @@ It is a static site with no build step and no API keys. It uses [MapLibre GL JS]
   - **Loading:** three.js and the model (1.2 MB) load only when you first turn location on. If the model can't load, a flat cartoon rocket stands in.
   - **Follow:** dragging the map, or picking a place, pauses following (the dot keeps moving), and ◎ re-centres. Tap ◎ while following to stop.
 - **Live news, where you are or wherever you tap:**
-  - **Tap or click anywhere on the map** and a news panel opens with the newest stories about that place, with an orange pin where you tapped. (On a phone it is a sheet over the lower half of the map.) The **News** button (or <kbd>N</kbd>) opens it too: with location on it shows news near you, otherwise it invites a tap or **◎ Near me**.
-  - **Which place:** OpenStreetMap's reverse geocoder names the spot as a ladder of areas, from the neighbourhood up to the country (for example Sembawang → Singapore, or Brooklyn → New York City → United States). Where you start depends on the zoom. A tap on the globe gets the country's news, a tap on a city view gets the city's, and a tap on a street gets the neighbourhood's.
-  - **Widening:** under 5 stories for a place, and it adds the next area up, listing each under its own heading. Chips name the areas, and tapping one shows that area alone.
-  - **The stories:** the newest stories from the last 7 days that mention the place, newest first, each with its source, the source's country and how long ago it was seen. A neighbourhood is searched together with its area (`"Brooklyn" "New York"`), so a namesake elsewhere is less likely to match. **English-language sources only** is on by default; untick it for every language GDELT translates (65), and the choice is remembered.
-  - **Live:** the open panel re-checks every 10 minutes (GDELT updates every 15), and ↻ checks now. **◎ Near me** follows you: after you move about 1 km it looks again, at most every 2 minutes.
-  - **Links:** headlines open the publisher's page in a new tab. Headlines are always shown as plain text, and only `http(s)` links are kept.
-  - **Being polite to free services:** GDELT allows one request every 5 seconds. Requests wait their turn, only the newest waiting request is sent, a "too many requests" answer gets one retry, slow answers time out after 25 s, and results are cached for 5 minutes. Place lookups share search's one-a-second Nominatim limit. A double-click to zoom does not also fetch news, and taps on the sky or on space around the globe do nothing.
+  - **Tap or click anywhere on the map** and a news panel opens for that place, with an orange pin where you tapped. On a phone it is a sheet over the lower half of the map. The **News** button (or <kbd>N</kbd>) opens it too: with location on it shows news near you, otherwise it invites a tap or **◎ Near me**. A first visit shows a short "Tap anywhere on the map for local news" hint.
+  - **Which place:** OpenStreetMap's reverse geocoder names the spot as a ladder of areas, from the neighbourhood up to the country (for example Woodlands → Singapore, or Brooklyn → New York City → United States), plus its country code.
+  - **Headlines first:** the country's latest headlines appear at once from this site itself (`news/<cc>.json`). Headlines that name the neighbourhood or city go on top ("In the headlines: Woodlands"), then the country's top stories. They come from Google News, fetched hourly by a GitHub Action ([Deploy](#deploy)). Because the file sits next to the page, no API key, CORS rule or per-network rate limit can block it on your phone.
+  - **Live local search, as a bonus:** the panel also asks the [GDELT Project](https://www.gdeltproject.org/) for stories from the last 7 days that mention the neighbourhood, newest first, and puts them on top when it answers. GDELT allows one request every 5 seconds per network and often refuses busy mobile networks. When it does, the panel says so in a note, keeps the headlines, and leaves GDELT alone for 10 minutes (↻ tries again).
+  - **Zoom decides the scale:** a tap on the globe shows the country's top stories, and a tap on a street also searches the neighbourhood. The chips name the areas; tap one to see it alone. Statistical areas such as Singapore's "North Region" get no chip, because headlines don't name them.
+  - **Search terms:** a neighbourhood is searched together with its city, else its state, else its country (`"Woodlands" "Singapore"`, `"Brooklyn" "New York"`), so a namesake elsewhere is less likely to match. **English-language sources only** applies to the live search and is on by default.
+  - **If nothing is published yet:** before the Action has run, or for a country with no headlines, the panel falls back to the live search alone, widening area by area until it has 5 stories.
+  - **Live:** the open panel re-checks every 10 minutes, and ↻ checks now. **◎ Near me** follows you: after you move about 1 km it looks again, at most every 2 minutes.
+  - **Safety:** headlines open the publisher's page in a new tab, are always shown as plain text, and only `http(s)` links are kept.
+- **Mini speedometer:** while location is on, a small dial shows your speed in km/h (bottom-left; on a phone, under the map buttons).
+  - **Source:** it uses the phone's own GPS speed when the phone reports one. Otherwise it measures distance over the last ~8 seconds of positions, counting movement smaller than the GPS accuracy as standing still, so a parked phone reads 0.
+  - **Dial:** the scale picks 0–20, 60, 120, 200, 400 or 1000 km/h to fit the last minute's top speed, and the needle eases to each reading.
+  - **No signal:** with no fix for 8 seconds it drops to 0 and dims.
 - **View link:** the address bar keeps the view as `#view=zoom/lat/lon/bearing/pitch`, so a link opens the same view, and the page reopens where you left it.
 - **Phones:** touch gestures work, the top bar collapses to icons, and the controls are larger.
 
@@ -35,7 +41,7 @@ It is a static site with no build step and no API keys. It uses [MapLibre GL JS]
 
 Live location, the dot and the Starship use your position only in your browser. While the map follows you, it is kept out of the `#view` link and the saved view. (If you stop following and then save or share a view centred on yourself, that view is yours to share.) Location needs an `https` page or `localhost`.
 
-**News near you** is the one exception. It needs the place's name, so it sends your position, rounded to 2 decimal places (about 1 km), to OpenStreetMap Nominatim, and then that place name to GDELT. It does this only when you ask for news near you, and the panel says so while it is showing. A point you tap on the map is sent the same way, at 3 decimals, but that is a place you picked, not your location.
+**News near you** is the one exception. It needs the place's name, so it sends your position, rounded to 2 decimal places (about 1 km), to OpenStreetMap Nominatim, and then that place name to GDELT. It does this only when you ask for news near you, and the panel says so while it is showing. A point you tap on the map is sent the same way, at 3 decimals, but that is a place you picked, not your location. The headline files come from this site and reveal nothing beyond which country's file was loaded. The speedometer works entirely on the device.
 
 ## Controls
 
@@ -60,7 +66,14 @@ Shortcuts never fire while you are typing in the search box.
 
 ## Deploy
 
-GitHub Pages: **Settings → Pages → Deploy from a branch → `main` / root**. The site then appears at `https://jardani1x.github.io/world/` within a few minutes. There is nothing to build.
+**With hourly headlines (recommended):** the workflow `.github/workflows/pages.yml` publishes the site together with fresh `news/<cc>.json` files on every push to `main` and every hour.
+
+1. Turn it on once: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Optionally run it straight away from **Actions → Deploy site with fresh news → Run workflow**.
+
+The workflow runs `node tools/build_news.mjs`, which reads Google News RSS for about 240 countries. Countries with an English Google News edition get its top stories; the rest get a last-day search for the country's name. A country whose fetch fails keeps the file already on the site, and the site deploys even if every fetch fails.
+
+**Without it:** **Settings → Pages → Deploy from a branch → `main` / root** still works. There is nothing to build, but the news panel then has only the live GDELT search.
 
 ## Project structure
 
@@ -73,7 +86,9 @@ src/
                       accuracy circle) before the first frame, for the first load and every theme switch
   theme.js            Auto / Light / Dark: <html data-theme>, theme-color, the segmented control, system changes
   search.js           places panel, search box, Nominatim lookup (rate-limited, cached)
-  news.js             live news: tap/near-me → place ladder (Nominatim reverse) → GDELT headlines; limiter, cache, panel
+  news.js             live news: tap/near-me → place ladder (Nominatim reverse) → this site's country headlines
+                      (news/<cc>.json) + GDELT live local search; limiter, cache, pause on failure, panel, hint
+  speedo.js           mini speedometer: GPS speed or smoothed fix-to-fix speed, auto-ranging dial
   location.js         geolocation watch, follow mode, the dot, accuracy circle, status chip, ◎ button
   craft.js            the Starship: three.js custom 3D layer; globe placement, transition blend, size, heading, lighting
   util.js             helpers: geodesy, formatting, storage, request limiters (Nominatim 1/s shared)
@@ -81,10 +96,13 @@ src/
 assets/
   starship-block3.glb the Starship + Super Heavy model (from jardani1x/sembawang, CC BY 4.0)
 tests/
-  run.py              headless offline test (Playwright + Chrome): 94 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 120 checks, screenshots to tests/shots/
   make_tiles.mjs      synthetic OpenMapTiles-shaped vector tiles for the test (not real map data)
 tools/
+  build_news.mjs      hourly news snapshots: Google News RSS → news/<cc>.json + news/index.json (no dependencies)
   fetch_vendor.sh     local MapLibre + three.js copies and tile tools for the tests
+.github/workflows/
+  pages.yml           deploy to GitHub Pages with fresh news: on push to main and hourly
 ```
 
 Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` is a pure function of (style, theme, projection, accuracy data). The location state lives in `location.js`, and the Starship reads it through getters, so a style swap rebuilds the map without losing state.
@@ -95,7 +113,7 @@ Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` i
 pip install playwright pillow && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 sh tools/fetch_vendor.sh
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | theme | location | news | mobile
+python3 tests/run.py                # or: map | theme | location | news | snap | speedo | mobile
 ```
 
 The test is fully offline. It serves the CDN libraries from `vendor/` and answers OpenFreeMap requests with cut-down *Liberty*-shaped and *Dark*-shaped styles over synthetic tiles: two blocks of towers, at Sembawang and at Starbase, and a few big water areas. Nominatim (search and reverse) and GDELT are mocked. It checks:
@@ -110,7 +128,15 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
   - Controls: area chips, the English toggle (remembered), a double-click not fetching, only the latest waiting tap being sent.
   - Edge cases: city → country widening, open sea, space around the globe, a 429 retried, a failure with Try again, the 10-minute live re-check, <kbd>Esc</kbd>.
   - Near me: rounded to 2 decimals with the privacy note shown, a re-check after a 1.5 km move, and the News button going straight to near-you when location is on.
-- **Mobile (390 × 844, dark):** the top bar fits; the globe fits; the Starship on tap; the places panel; the scale bar not covered; news as a bottom sheet with its chips intact.
+- **Headlines:**
+  - Snapshots built by the real `tools/build_news.mjs` from RSS fixtures: entities, CDATA, " - Publisher" suffixes, http links and repeats.
+  - At the Woodlands view: headlines within a second, the Woodlands ones on top, and Woodlands pinned to "Singapore", not "North Region".
+  - GDELT failing like a CORS-blocked 429: a note instead of an error, one attempt, then a 10-minute pause, with ↻ retrying.
+  - GDELT answering: live stories on top. A globe tap: top stories only.
+  - A country with no headlines while GDELT is down: an error with Try again. Before anything is published: GDELT alone, with one 404 per session.
+  - The hint, shown once.
+- **Speedometer:** window speed and dial ranges; hidden until location is on; about 36 km/h for 15 m every 1.5 s; 0 when still; the device's own speed preferred; dims after 8 s without a fix; hidden again when location is off.
+- **Mobile (390 × 844, dark):** the top bar fits; the globe fits; the Starship on tap; the places panel; the scale bar not covered; news as a bottom sheet with its chips intact; the speedometer clear of the chip, the buttons and the sheet.
 
 ## Known limitations
 
@@ -120,15 +146,17 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 - In globe projection, MapLibre 5.24.1's `queryRenderedFeatures()` does not return 3D buildings, even when zoomed in. Nothing in the app needs it today. A future "tap a building" feature would need it, so the test queries buildings on the flat map.
 - Direction of travel comes from GPS (course or successive fixes), not the phone's compass, so it updates only while you move.
 - Building heights are only as good as OpenStreetMap's tags. Untagged buildings get a default height.
-- **News sources are not live-tested here either.** The sandbox could not reach GDELT or Nominatim, so the news tests run on mocked answers shaped from their documentation. GDELT documents a CORS `*` header on all its output, which is what lets the page call it directly, but no browser here has observed that header.
-- **GDELT's free endpoint is often busy.** Others report it answering 429 to a first request, and taking over 20 s at busy times. The panel retries once and then offers Try again. "Seen 5 min ago" is when GDELT indexed the story, which is usually soon after publication but not the publisher's own timestamp.
-- **News matching is by name**, so its quality varies. Big places work best. A small neighbourhood often has few stories (hence the widening), a name shared with something else can still slip through, and areas OpenStreetMap names only in a non-Latin script are skipped, because GDELT matches English (or translated) text.
+- **News sources are not live-tested here either.** The sandbox could not reach Google News, GDELT or Nominatim, so the news tests run on fixtures and mocks shaped from their documented formats. Whether Google News answers GitHub's servers is only proven by the first workflow run; if it does not, the site still deploys and the panel falls back to GDELT.
+- **GDELT's free endpoint often refuses phones.** It allows one request every 5 seconds per network, and its 429 answer carries no CORS header, so a browser only sees a failure. Mobile networks share IP addresses, so this happens often. That is why the published headlines come first.
+- **Headlines are up to about an hour old,** or older when GitHub delays a scheduled run, and the panel shows each file's age. Google News links go through news.google.com to the publisher.
+- **News matching is by name**, so its quality varies. Big places work best. A small neighbourhood often has no live stories of its own, a name shared with something else can still slip through, and areas OpenStreetMap names only in a non-Latin script are skipped.
+- **Speed from positions lags by a few seconds**, because it averages over ~8 s. Phones that report their own GPS speed show it directly.
 
 ## Credits and licences
 
 > Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/). Tiles and styles by [OpenFreeMap](https://openfreemap.org) in the [OpenMapTiles](https://openmaptiles.org) schema. Search and place names by [Nominatim](https://nominatim.org). The attribution is shown on the map.
 >
-> News index: [The GDELT Project](https://www.gdeltproject.org/) (DOC 2.0 API), credited in the news panel. Headlines and articles belong to their publishers; the panel shows titles and links only.
+> Headlines: [Google News](https://news.google.com/) RSS, refreshed hourly for this personal, non-commercial project. Live local search: [The GDELT Project](https://www.gdeltproject.org/) (DOC 2.0 API). Both are credited in the news panel. Headlines and articles belong to their publishers; the panel shows titles and links only.
 >
 > Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 124k triangles (8.0 MB → 1.2 MB) in jardani1x/sembawang with its `tools/slim_model.mjs`. `assets/starship-block3.glb` is shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
 >

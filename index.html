@@ -62,13 +62,16 @@
     <button id="newsNear" type="button" class="chip near" title="News near your current location">◎ Near me</button>
     <div id="newsTiers" class="chips" role="group" aria-label="Area"></div>
   </div>
-  <label class="tog"><input id="newsEnglish" type="checkbox" checked> English-language sources only</label>
+  <label class="tog"><input id="newsEnglish" type="checkbox" checked> Live search: English-language sources only</label>
   <p id="newsStatus" role="status" aria-live="polite"></p>
+  <p id="newsLive" class="live" hidden></p>
   <div id="newsList"></div>
   <p id="newsPrivacy" class="note" hidden>Near you: to name the place, your position was rounded to about 1 km and sent to OpenStreetMap Nominatim. It is not stored here.</p>
-  <p class="note">Tap anywhere on the map for news from there. Headlines: the <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener">GDELT Project</a> news index, newest first, linking to each publisher. Places named by OpenStreetMap Nominatim.</p>
+  <p class="note">Tap anywhere on the map for news from there. Headlines: Google News, refreshed hourly; live local search: the <a href="https://www.gdeltproject.org/" target="_blank" rel="noopener">GDELT Project</a>. Every story links to its publisher. Places named by OpenStreetMap Nominatim.</p>
 </aside>
 
+<div id="speedo" role="img" aria-label="Speed" hidden></div>
+<button id="newsHint" type="button" hidden>Tap anywhere on the map for local news</button>
 <div id="zoomHint" role="status" class="off">Zoom in to see the 3D buildings</div>
 <div id="status" role="alert" hidden></div>
 <div id="locChip" role="status" title="Your location stays on this device. Only News near me sends a position rounded to about 1 km, to name the place." hidden></div>

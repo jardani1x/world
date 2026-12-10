@@ -15,7 +15,7 @@ const STILL_MS = 20000; // no movement for this long: back to "parked"
 
 export function createLocation({ map }) {
   const LOC = { watch: null, on: false, follow: false, fix: null, prev: null, heading: null, lastHeading: null, movedAt: 0, first: false, shown: false };
-  const listeners = new Set(); // other modules (news near you) hear about each fix; nothing leaves the page from here
+  const listeners = new Set(); // other modules (news near you, the speedometer) hear about each fix, and null when it stops
 
   /* ---- the DOM pin: a flat cartoon rocket over the dot. It stands in until the 3D Starship is ready
      (or if the model cannot load); the dot itself always stays. Markers hide on the far side of the globe. */
@@ -69,7 +69,8 @@ export function createLocation({ map }) {
   function onFix(pos) {
     if (!LOC.on) return;
     const c = pos.coords, now = Date.now();
-    const fix = { ll: [c.longitude, c.latitude], acc: Math.max(1, c.accuracy || 0) };
+    // speed: the device's own (Doppler) speed in m/s when it reports one, else null; t: when the fix was taken
+    const fix = { ll: [c.longitude, c.latitude], acc: Math.max(1, c.accuracy || 0), speed: Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : null, t: Number.isFinite(pos.timestamp) ? pos.timestamp : now };
     // direction of travel: the device's own course while it is moving, else the bearing since the last clearly separate fix
     if (Number.isFinite(c.heading) && (c.speed == null || c.speed > 0.7)) { LOC.heading = LOC.lastHeading = c.heading; LOC.movedAt = now; LOC.prev = fix; }
     else if (!LOC.prev) LOC.prev = fix;
@@ -107,6 +108,7 @@ export function createLocation({ map }) {
     LOC.watch = navigator.geolocation.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
   }
   function stop() {
+    for (const fn of listeners) { try { fn(null); } catch (e) { console.warn('[world] location listener:', e); } }
     if (LOC.watch != null) navigator.geolocation.clearWatch(LOC.watch);
     Object.assign(LOC, { watch: null, on: false, follow: false, fix: null, prev: null, heading: null });
     if (LOC.shown) { meMarker.remove(); LOC.shown = false; }

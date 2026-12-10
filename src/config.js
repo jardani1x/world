@@ -13,9 +13,9 @@ export const CFG = {
   overview: [103.8, 12], // first visit: the globe, centred near Singapore
 };
 
-/* Live news. Headlines come from the GDELT Project's DOC 2.0 API: free, no key, updated every 15 minutes,
-   CORS-enabled, but limited to one request every 5 seconds per visitor. The place is named first with
-   OpenStreetMap Nominatim's reverse geocoder. */
+/* Live news. The place is named with OpenStreetMap Nominatim's reverse geocoder. Headlines come from
+   news/<cc>.json on this site (Google News, refreshed hourly by a GitHub Action), with a live local search
+   from the GDELT Project's DOC 2.0 API on top when it answers (one request every 5 s per network). */
 export const NEWS = {
   api: 'https://api.gdeltproject.org/api/v2/doc/doc',
   reverse: 'https://nominatim.openstreetmap.org/reverse',
@@ -29,6 +29,9 @@ export const NEWS = {
   nearRoundDp: 2, // your position goes to the geocoder rounded to 2 decimals (~1 km)
   clickMs: 280, // wait this long after a click, so a double-click zoom does not also fetch news
   timeoutMs: 25000, // GDELT answers have been reported taking 20+ s at busy times
+  snapshots: 'news', // news/<cc>.json, published hourly with the site by .github/workflows/pages.yml
+  snapshotCacheMs: 5 * 60e3,
+  gdeltPauseMs: 10 * 60e3, // after GDELT fails, leave it alone this long (the headlines still show)
 };
 
 /* Places to fly to. ll = [lon, lat]. Coordinates are camera targets, accurate to roughly 100 m.

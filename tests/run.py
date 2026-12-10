@@ -16,6 +16,9 @@ VENDOR = os.path.join(ROOT, 'vendor')
 TILES = os.path.join(ROOT, 'tests', 'fixtures', 'tiles')
 CHROME = os.environ.get('CHROME') or ('/usr/bin/google-chrome' if os.path.exists('/usr/bin/google-chrome') else None)
 SHOTS = os.path.join(ROOT, 'tests', 'shots'); os.makedirs(SHOTS, exist_ok=True)
+SNAPS = os.path.join(ROOT, 'tests', 'fixtures', 'news')
+import subprocess
+subprocess.run(['node', os.path.join(ROOT, 'tools', 'build_news.mjs'), '--fixtures', os.path.join(ROOT, 'tests', 'rss'), '--only', 'SG,US,MY', '--out', SNAPS], check=True, capture_output=True)
 OFM = 'https://tiles.openfreemap.org'
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -65,11 +68,13 @@ GEO_HIT = [{'lat': '25.9970', 'lon': '-97.1567', 'name': 'Starbase', 'display_na
             'boundingbox': ['25.9900', '26.0040', '-97.1650', '-97.1480']}]
 
 def new_net():
-    return {'geo': [], 'rev': [], 'gdelt': [], 'gdelt_mode': 'ok', 'blocked': [], 'tiles': 0, 'styles': [], 'style_fail': False, 'geo_fail': False, 'glb_fail': False}
+    return {'geo': [], 'rev': [], 'gdelt': [], 'gdelt_mode': 'ok', 'snap_mode': 'missing', 'snaps': [], 'blocked': [], 'tiles': 0, 'styles': [], 'style_fail': False, 'geo_fail': False, 'glb_fail': False}
 
 from urllib.parse import urlparse, parse_qs
 from datetime import datetime, timezone, timedelta
 def reverse_for(lat, lon):
+    if 1.445 < lat < 1.46 and 103.76 < lon < 103.785:  # the shape that tripped the first version: a statistical region, no city
+        return {'place_id': 4, 'address': {'road': 'Woodlands Avenue 3', 'suburb': 'Woodlands', 'state': 'North Region', 'postcode': '730000', 'country': 'Singapore', 'country_code': 'sg'}}
     if 1.40 < lat < 1.50 and 103.75 < lon < 103.88:
         return {'place_id': 1, 'address': {'road': 'Admiralty Link', 'suburb': 'Sembawang', 'city': 'Singapore', 'postcode': '750437', 'country': 'Singapore', 'country_code': 'sg'}}
     if 25.9 < lat < 26.1 and -97.3 < lon < -97.0:
@@ -135,8 +140,18 @@ def wire(page, net):
             net['gdelt_mode'] = 'ok'
             return route.fulfill(status=429, body='Please limit requests to one every 5 seconds or contact kalev.leetaru5@gmail.com for larger queries.', headers={**h, 'content-type': 'text/plain'})
         if mode == 'fail': return route.fulfill(status=500, body='oops', headers={**h, 'content-type': 'text/plain'})
+        if mode == 'cors': return route.abort('failed')  # what a browser sees for GDELT's 429 without a CORS header
         route.fulfill(body=json.dumps(gdelt_answer(query)), headers={**h, 'content-type': 'application/json'})
     page.route('https://api.gdeltproject.org/**', route_gdelt)
+    def route_snap(route):
+        name = route.request.url.split('/news/')[-1].split('?')[0]
+        net['snaps'].append(name); f = os.path.join(SNAPS, name)
+        if net['snap_mode'] == 'ok' and re.fullmatch(r'([a-z]{2}|index)\.json', name) and os.path.isfile(f):
+            return route.fulfill(path=f, headers={'content-type': 'application/json'})
+        if net['snap_mode'] == 'missing' and name == 'index.json':  # deployed, but no headlines for these countries
+            return route.fulfill(body='{"v":1,"countries":{}}', headers={'content-type': 'application/json'})
+        route.fulfill(status=404, body='not found')  # 'absent': the Action has not published anything yet
+    page.route(f'{BASE}/news/**', route_snap)
     PNG = bytes.fromhex('89504e470d0a1a0a0000000d4948445200000001000000010806000000'+'1f15c4890000000d49444154789c6360f8cf000000030101005a4d6b7d0000000049454e44ae426082')
     page.route('https://news.example/**', lambda route: route.fulfill(body=PNG, headers={'content-type': 'image/png'}) if '/img/' in route.request.url else route.abort())
 
@@ -473,7 +488,7 @@ with sync_playwright() as p:
         page.mouse.click(cx + 40, cy - 30)
         page.wait_for_selector('#news:not([hidden])', timeout=5000)
         page.wait_for_function("/stories/.test(document.getElementById('newsStatus').textContent)", timeout=30000)
-        st = ev("""(() => { const N = __w.news.N; return { mode: N.mode, sections: N.sections.map((s) => [s.tier.name, s.articles.length]), chips: [...document.querySelectorAll('#newsTiers .chip')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]),
+        st = ev("""(() => { const N = __w.news.N; return { mode: N.mode, sections: N.sections.map((s) => [__w.news.N.tiers[s.tier].name, s.articles.length]), chips: [...document.querySelectorAll('#newsTiers .chip')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]),
           where: document.getElementById('newsWhere').textContent, status: document.getElementById('newsStatus').textContent, pin: !!document.querySelector('.news-pin'), open: document.body.classList.contains('news-open'),
           ctrlRight: getComputedStyle(document.querySelector('.maplibregl-ctrl-top-right')).right, privacy: document.getElementById('newsPrivacy').hidden }; })()""")
         r0 = net['rev'][0] if net['rev'] else None
@@ -494,7 +509,7 @@ with sync_playwright() as p:
         ev("__w.news.limiter.gap = 250")  # the 5 s spacing is proven above; keep the rest of the run quick
         # pick one rung only
         n0 = len(net['gdelt']); page.click('#newsTiers .chip:nth-child(1)'); page.wait_for_function("/stor/.test(document.getElementById('newsStatus').textContent) && __w.news.N.sections.length === 1", timeout=15000)
-        check('news: tapping a place chip shows that area only (no widening)', ev("__w.news.N.sections.map((s) => s.tier.name)") == ['Sembawang'] and len(net['gdelt']) == n0, (ev("__w.news.N.sections.map((s) => s.tier.name)"), len(net['gdelt']) - n0, 'served from the 5-minute cache'))
+        check('news: tapping a place chip shows that area only (no widening)', ev("__w.news.N.sections.map((s) => __w.news.N.tiers[s.tier].name)") == ['Sembawang'] and len(net['gdelt']) == n0, (ev("__w.news.N.sections.map((s) => __w.news.N.tiers[s.tier].name)"), len(net['gdelt']) - n0, 'served from the 5-minute cache'))
         # English toggle
         page.click('#newsEnglish'); page.wait_for_function("__w.news.N.sections.length >= 1 && /stor/.test(document.getElementById('newsStatus').textContent)", timeout=15000)
         check('news: unticking English-only searches all languages, and is remembered', 'sourcelang' not in net['gdelt'][-1][1] and ev("JSON.parse(localStorage.getItem('world-3d')).newsEnglish") is False, net['gdelt'][-1][1])
@@ -509,10 +524,10 @@ with sync_playwright() as p:
         page.wait_for_function("/stor/.test(document.getElementById('newsStatus').textContent) && __w.news.N.ll[0] === 10", timeout=30000)
         after = [g[1] for g in net['gdelt'] if g[0] >= t0]
         check('news: tapping again while the service is busy replaces the waiting request (only the latest is sent)', after and all('Starbase' not in q for q in after) and after[0] == '"Testville" sourcelang:english', after)
-        check('news: nothing for a city → widens to its country', ev("__w.news.N.sections.map((s) => [s.tier.name, s.articles.length])") == [['Testville', 0], ['Testland', 3]], ev("__w.news.N.sections.map((s) => [s.tier.name, s.articles.length])"))
+        check('news: nothing for a city → widens to its country', ev("__w.news.N.sections.map((s) => [__w.news.N.tiers[s.tier].name, s.articles.length])") == [['Testville', 0], ['Testland', 3]], ev("__w.news.N.sections.map((s) => [__w.news.N.tiers[s.tier].name, s.articles.length])"))
         ev("__w.news.limiter.gap = 250; __w.news.showAt([103.8130, 1.4599], 'point', 3)")
         page.wait_for_function("/stor/.test(document.getElementById('newsStatus').textContent) && __w.news.N.ll[0] > 100", timeout=30000)
-        check("news: on the globe (zoom 3) a tap gets the country's news, not the neighbourhood's", ev("__w.news.N.sections.map((s) => s.tier.name)") == ['Singapore'] and ev("document.getElementById('newsWhere').textContent") == 'Singapore', ev("__w.news.N.sections.map((s) => s.tier.name)"))
+        check("news: on the globe (zoom 3) a tap gets the country's news, not the neighbourhood's", ev("__w.news.N.sections.map((s) => __w.news.N.tiers[s.tier].name)") == ['Singapore'] and ev("document.getElementById('newsWhere').textContent") == 'Singapore', ev("__w.news.N.sections.map((s) => __w.news.N.tiers[s.tier].name)"))
         # sea + space
         ev("__w.map.jumpTo({ center: [-130, 0], zoom: 2, pitch: 0, bearing: 0 })"); idle(page)
         ng = len(net['gdelt']); cx, cy = centre(); page.mouse.click(cx, cy)
@@ -526,7 +541,7 @@ with sync_playwright() as p:
         net['gdelt_mode'] = '429-once'; ng = len(net['gdelt'])
         ev("__w.news.run({ fresh: true })"); page.wait_for_timeout(300)
         page.wait_for_function("/stories/.test(document.getElementById('newsStatus').textContent)", timeout=30000)
-        check('news: a "too many requests" answer is retried once after the gap', len(net['gdelt']) - ng == 2 and ev("__w.news.N.sections[0].tier.name") == 'Starbase', [g[1] for g in net['gdelt'][ng:]])
+        check('news: a "too many requests" answer is retried once after the gap', len(net['gdelt']) - ng == 2 and ev("__w.news.N.tiers[__w.news.N.sections[0].tier].name") == 'Starbase', [g[1] for g in net['gdelt'][ng:]])
         check('news: a place with no city uses its county; Starbase is pinned to it', net['gdelt'][-1][1] == '"Starbase" "Cameron County" sourcelang:english', net['gdelt'][-1][1])
         net['gdelt_mode'] = 'fail'; page.click('#newsRefresh')
         page.wait_for_function("document.querySelector('#newsStatus button')", timeout=30000)
@@ -568,12 +583,122 @@ with sync_playwright() as p:
         check('news: no console errors (near me, dark)', not errs, errs[:5])
         ctx.close()
 
+
+    # ------------------------------------------------------------------ news snapshots (headlines published with the site)
+    if want('snap'):
+        ctx, page, errs, net = open_page(browser, 1280, 800, url=f'{BASE}/index.html?debug#view=15.06/1.45214/103.77132/130.8/45')
+        ev = page.evaluate; idle(page); net['snap_mode'] = 'ok'
+        u = ev('''(async () => { const m = await import('/src/news.js');
+          const wl = { suburb: 'Woodlands', state: 'North Region', country: 'Singapore', country_code: 'sg' };
+          const t = m.placeTiers(wl); const snap = await (await fetch('/tests/fixtures/news/sg.json')).json();
+          const arts = m.snapshotArticles(snap);
+          return { tiers: t.map((x) => x.kind + ':' + x.name), q: m.gdeltQuery(t, 0, true), n: arts.length, first: arts[0].title, order: arts.every((a, i) => !i || arts[i - 1].when >= a.when),
+            src: arts[0].domain, wood: m.mentioning(arts, ['Woodlands']).map((a) => a.title), none: m.mentioning([{ title: 'Woodlandsville fair opens' }], ['Woodlands']).length, entity: arts.some((a) => a.title === "Singapore's core inflation eases to 1.2% in November"),
+            stripped: arts.every((a) => !/ - (CNA|The Straits Times|TODAY)$/.test(a.title)), http: arts.some((a) => a.url.startsWith('http:')) }; })()''')
+        check('snap unit: Woodlands (region, no city) is pinned to Singapore, not to "North Region" — the bug behind "no news"', u['tiers'] == ['local:Woodlands', 'region:North Region', 'country:Singapore'] and u['q'] == '"Woodlands" "Singapore" sourcelang:english', u)
+        check('snap unit: a snapshot built by tools/build_news.mjs from Google News RSS: entities decoded, " - Publisher" stripped, http and repeats dropped, newest first',
+              u['n'] == 6 and u['order'] and u['entity'] and u['stripped'] and not u['http'] and u['src'] == 'The Straits Times', u)
+        check('snap unit: headlines naming the area are found as whole words', sorted(u['wood']) == sorted(['New hawker centre to open in Woodlands next month', 'Causeway jam: Woodlands Checkpoint expects heavy traffic over school holidays']) and u['none'] == 0, u['wood'])
+        try: page.wait_for_function("!document.getElementById('newsHint').hidden", timeout=5000); hint = True
+        except Exception: hint = False
+        check('snap: a first visit shows the "tap the map for local news" hint', hint and ev("document.getElementById('newsHint').textContent") == 'Tap anywhere on the map for local news')
+        # your view, with GDELT failing the way it does from busy networks (no CORS header on its 429)
+        net['gdelt_mode'] = 'cors'; t0 = time.time()
+        cx, cy = ev("(() => { const r = __w.map.getContainer().getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        page.mouse.click(cx, cy)
+        page.wait_for_function("__w.news.N.sections.length >= 2", timeout=15000); t_first = time.time() - t0
+        page.wait_for_function("/stories/.test(document.getElementById('newsStatus').textContent)", timeout=30000)
+        st = ev("""(() => ({ sections: __w.news.N.sections.map((s) => [s.kind, s.title, s.articles.length]), status: document.getElementById('newsStatus').textContent, cls: document.getElementById('newsStatus').className,
+          live: document.getElementById('newsLive').hidden ? '' : document.getElementById('newsLive').textContent, where: document.getElementById('newsWhere').textContent, hint: document.getElementById('newsHint').hidden,
+          chips: [...document.querySelectorAll('#newsTiers .chip')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]) }))()""")
+        check('snap: at your Woodlands view, headlines appear at once from the site (no GDELT needed)', t_first < 4 and net['snaps'][-1] == 'sg.json', round(t_first, 2))
+        check('snap: no chip for the statistical "North Region"; chips wrap instead of clipping', [c[0] for c in st['chips']] == ['Woodlands', 'Singapore'] and ev("(() => { const n = document.querySelector('#news .nbar'), p = document.getElementById('news').getBoundingClientRect(); return [...n.querySelectorAll('.chip')].every((c) => c.getBoundingClientRect().right <= p.right - 4); })()"), st['chips'])
+        check('snap: Woodlands headlines on top, then Singapore top stories; no error', st['sections'] == [['named', 'In the headlines: Woodlands', 2], ['top', 'Top stories · Singapore', 4]] and st['cls'] == '' and st['where'] == 'Woodlands, Singapore', st)
+        check('snap: GDELT failing is explained as a note, not an error; tried once only', 'GDELT did not answer' in st['live'] and len(net['gdelt']) == 1 and net['gdelt'][0][1] == '"Woodlands" "Singapore" sourcelang:english', {'live': st['live'], 'gdelt': [g[1] for g in net['gdelt']]})
+        check('snap: the hint goes away once news is open', st['hint'])
+        shot(page, '19_news_snapshot_gdelt_down')
+        # within 10 minutes GDELT is left alone; ↻ tries it again
+        seq0 = ev("__w.news.N.seq"); page.mouse.click(cx + 60, cy + 40)
+        page.wait_for_function(f"__w.news.N.seq > {seq0} && /stories/.test(document.getElementById('newsStatus').textContent)", timeout=15000); page.wait_for_timeout(300)
+        check('snap: after a GDELT failure the next taps do not hit it for 10 minutes (headlines still show)', len(net['gdelt']) == 1 and 'paused' in ev("document.getElementById('newsLive').textContent"), [g[1] for g in net['gdelt']])
+        net['gdelt_mode'] = 'ok'; ev("__w.news.limiter.gap = 250")
+        page.click('#newsRefresh'); page.wait_for_function("__w.news.N.sections[0] && __w.news.N.sections[0].kind === 'live'", timeout=30000)
+        page.wait_for_function("/stories/.test(document.getElementById('newsStatus').textContent)", timeout=30000)
+        st = ev("({ sections: __w.news.N.sections.map((s) => [s.kind, s.title, s.articles.length]), live: document.getElementById('newsLive').hidden })")
+        check('snap: when GDELT answers, its live local stories go on top of the headlines, with no widening requests', st['sections'][0][0] == 'live' and st['sections'][0][1] == 'Woodlands · live search' and [x[0] for x in st['sections'][1:]] == ['named', 'top'] and st['live'] and len(net['gdelt']) == 2, st)
+        shot(page, '20_news_snapshot_live')
+        # a globe tap: the country's headlines only, no live search
+        ev("__w.news.showAt([103.8130, 1.4599], 'point', 3)"); page.wait_for_function("/stories/.test(document.getElementById('newsStatus').textContent) && __w.news.N.zoom === 3", timeout=15000)
+        check('snap: a tap on the globe shows the country\'s top stories without asking GDELT', ev("__w.news.N.sections.map((s) => s.kind)") == ['top'] and len(net['gdelt']) == 2, ev("__w.news.N.sections.map((s) => [s.kind, s.title])"))
+        # no snapshot for the country and GDELT down: a plain error with Try again
+        net['gdelt_mode'] = 'cors'; ev("__w.news.N.gdeltDownUntil = 0; __w.news.showAt([10, 50], 'point', 15)")  # Testland: no snapshot
+        page.wait_for_function("document.querySelector('#newsStatus button')", timeout=30000)
+        msg = ev("document.getElementById('newsStatus').textContent")
+        check('snap: with no published headlines for the country and GDELT down, the panel says both and offers Try again',
+              'GDELT did not answer' in msg and 'No headlines are published for this country yet' in msg, msg)
+        net['snap_mode'] = 'absent'; net['gdelt_mode'] = 'ok'
+        page.reload(); page.wait_for_function('window.__w && __w.styleReady()', timeout=30000); page.wait_for_timeout(2200)
+        check('snap: the hint is shown only once', ev("document.getElementById('newsHint').hidden"))
+        n404 = len([e for e in errs if '404' in e])
+        ev("__w.news.limiter.gap = 250; __w.news.showAt([103.7713, 1.4521], 'point', 15)")
+        page.wait_for_function("/stories/.test(document.getElementById('newsStatus').textContent)", timeout=30000)
+        ev("__w.news.showAt([103.7715, 1.4523], 'point', 15)"); page.wait_for_function("/stories/.test(document.getElementById('newsStatus').textContent) && __w.news.N.ll[1] > 1.4522", timeout=30000)
+        new404 = [e for e in errs if '404' in e][n404:]
+        check('snap: before the Action has published anything, news still works from GDELT alone (one 404 for the index, not one per tap)',
+              ev("__w.news.N.sections.map((s) => s.kind)")[:1] == ['live'] and len(new404) == 1 and net['snaps'][-1] == 'index.json', (ev("__w.news.N.sections.map((s) => [s.kind, s.title])"), new404))
+        errs[:] = [e for e in errs if '404' not in e]
+        errs[:] = [e for e in errs if 'net::ERR_FAILED' not in e]  # the GDELT failures this group provokes on purpose
+        check('snap: no console errors (and no 404 for countries without headlines: the index is checked first)', not errs and 'tl.json' not in net['snaps'], (errs[:5], net['snaps']))
+        ctx.close()
+
+    # ------------------------------------------------------------------ speedometer
+    if want('speedo'):
+        u = None
+        sctx = browser.new_context(viewport={'width': 1280, 'height': 800}, color_scheme='dark', geolocation={'latitude': HOME[0], 'longitude': HOME[1], 'accuracy': 5}, permissions=['geolocation'])
+        ctx, page, errs, net = open_page(browser, ctx=sctx)
+        ev = page.evaluate; idle(page)
+        u = ev('''(async () => { const m = await import('/src/speedo.js');
+          const f = (dlat, t, acc = 5) => ({ ll: [103.813, 1.4599 + dlat], acc, t });
+          return { walk: m.windowSpeed([f(0, 0), f(10 / 111195, 8000)]), jitter: m.windowSpeed([f(0, 0, 10), f(6 / 111195, 4000, 10)]), short: m.windowSpeed([f(0, 0), f(0.001, 300)]), one: m.windowSpeed([f(0, 0)]),
+            ranges: [m.rangeFor(0), m.rangeFor(15), m.rangeFor(19.5), m.rangeFor(36), m.rangeFor(90), m.rangeFor(900), m.rangeFor(5000)] }; })()''')
+        check('speedo unit: 10 m in 8 s = 1.25 m/s; 6 m of jitter at ±10 m accuracy = standing still; too short or one fix = unknown',
+              abs(u['walk'] - 1.25) < 0.01 and u['jitter'] == 0 and u['short'] is None and u['one'] is None, u)
+        check('speedo unit: dial range is the smallest of 20/60/120/200/400/1000 km/h that fits the peak', u['ranges'] == [20, 20, 60, 60, 120, 1000, 1000], u['ranges'])
+        check('speedo: hidden until location is on', ev("document.getElementById('speedo').hidden"))
+        page.click('.w-locate'); page.wait_for_function("!document.getElementById('speedo').hidden", timeout=15000)
+        check('speedo: shown with "–" until there is movement to measure', ev("document.querySelector('#speedo b').textContent") == '–')
+        # drive north at 10 m/s (36 km/h): a fix every 1.5 s, 15 m apart
+        lat, lon = HOME
+        for k in range(7):
+            lat, lon = offset(lat, lon, 15, 0); sctx.set_geolocation({'latitude': lat, 'longitude': lon, 'accuracy': 5}); page.wait_for_timeout(1500)
+        page.wait_for_timeout(1500)
+        sp = ev("({ n: +document.querySelector('#speedo b').textContent, hi: document.getElementById('speedo').dataset.range, src: __w.speedo.S.source, label: document.getElementById('speedo').getAttribute('aria-label') })")
+        check('speedo: moving 15 m every 1.5 s reads about 36 km/h on a 0–60 dial (from positions: emulated GPS has no speed)', 30 <= sp['n'] <= 42 and sp['hi'] == '60' and sp['src'] == 'positions' and 'km/h' in sp['label'], sp)
+        shot(page, '21_speedo_dark_driving')
+        # stop: the same spot, repeatedly
+        for k in range(7):
+            sctx.set_geolocation({'latitude': lat, 'longitude': lon + (1e-6 if k % 2 else 0), 'accuracy': 5}); page.wait_for_timeout(1500)
+        page.wait_for_timeout(1500)
+        check('speedo: standing still reads 0', ev("+document.querySelector('#speedo b').textContent") == 0, ev("document.querySelector('#speedo b').textContent"))
+        # the device's own GPS speed wins when it reports one
+        ev("__w.speedo.feed({ ll: [103.813, 1.46], acc: 5, speed: 2.5, t: Date.now() })"); page.wait_for_timeout(4000)
+        sp = ev("({ n: +document.querySelector('#speedo b').textContent, src: __w.speedo.S.source, hi: document.getElementById('speedo').dataset.range })")
+        check('speedo: a device-reported GPS speed (2.5 m/s) is used directly: 9 km/h', sp['n'] == 9 and sp['src'] == 'device', sp)
+        # no fix for 8 s: falls to 0 and dims
+        ev("__w.speedo.S.lastFixAt = Date.now() - 9000"); page.wait_for_timeout(5000)
+        check('speedo: with no fix for 8 s it falls to 0 and dims', ev("+document.querySelector('#speedo b').textContent") == 0 and ev("document.getElementById('speedo').classList.contains('stale')"))
+        page.click('.w-locate'); page.wait_for_timeout(300)
+        if ev("document.querySelector('.w-locate').dataset.state") == 'follow': page.click('.w-locate'); page.wait_for_timeout(300)
+        check('speedo: hidden again when location is switched off', ev("document.getElementById('speedo').hidden"))
+        check('speedo: no console errors', not errs, errs[:5])
+        ctx.close()
+
     # ------------------------------------------------------------------ mobile
     if want('mobile'):
         mctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, color_scheme='dark',
                                    geolocation={'latitude': HOME[0], 'longitude': HOME[1], 'accuracy': 15}, permissions=['geolocation'])
         ctx, page, errs, net = open_page(browser, ctx=mctx)
-        ev = page.evaluate; idle(page)
+        ev = page.evaluate; idle(page); net['snap_mode'] = 'ok'
         lay = ev("""(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; };
           return { search: r('.search'), places: r('#btnPlaces'), proj: r('#btnProj'), seg: r('#themeSwitch'), w: innerWidth, overflow: document.getElementById('topbar').scrollWidth > innerWidth, z: __w.map.getZoom(), fit: __w.fitZoom() }; })()""")
         sc = ev("(() => { const s = document.querySelector('.maplibregl-ctrl-scale').getBoundingClientRect(), a = document.querySelector('.maplibregl-ctrl-attrib').getBoundingClientRect(); return { overlap: !(s.bottom <= a.top || s.top >= a.bottom || s.right <= a.left || s.left >= a.right), s: [s.left, s.top, s.right, s.bottom] }; })()")
@@ -595,6 +720,9 @@ with sync_playwright() as p:
         check('mobile: tapping the map opens news as a bottom sheet (full width, lower half), map controls stay put', sh['l'] == 0 and sh['r'] == 390 and sh['bottom'] == sh['h'] and sh['top'] > sh['h'] * 0.4 and sh['ctrlRight'] >= 380, sh)
         ch = ev("(() => { const c = document.querySelector('#newsTiers .chip').getBoundingClientRect(), bar = document.querySelector('#news .nbar').getBoundingClientRect(); return { chip: Math.round(c.height), bar: Math.round(bar.height), clipped: c.bottom > bar.bottom + 0.5, ph: document.getElementById('search').placeholder }; })()")
         check('mobile: the place chips are not squashed by the sheet; the search placeholder fits', not ch['clipped'] and ch['chip'] >= 28 and ch['ph'] == 'Search', ch)
+        sp = ev("(() => { const r = (s) => { const e = document.querySelector(s); if (!e || e.hidden) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }; return { speedo: r('#speedo'), chip: r('#locChip'), sheet: r('#news'), ctrl: r('.maplibregl-ctrl-top-right') }; })()")
+        ov = lambda a, b: a and b and not (a[2] <= b[0] or a[0] >= b[2] or a[3] <= b[1] or a[1] >= b[3])
+        check('mobile: the speedometer sits on the right under the map buttons, clear of the status chip, the buttons and the news sheet', sp['speedo'] and not ov(sp['speedo'], sp['chip']) and not ov(sp['speedo'], sp['sheet']) and not ov(sp['speedo'], sp['ctrl']) and sp['speedo'][2] <= 390, sp)
         shot(page, '18_mobile_news_sheet_dark')
         check('mobile: no console errors', not errs, errs[:5])
         ctx.close()
