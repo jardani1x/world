@@ -1,5 +1,5 @@
-/* World 3D — a 3D globe of OpenStreetMap with extruded buildings, dark and light mode, and live
-   location shown by the Starship pin from jardani1x/sembawang.
+/* World 3D — a 3D globe of OpenStreetMap with extruded buildings, dark and light mode, live
+   location shown by the Starship pin from jardani1x/sembawang, and live news near you or wherever you tap.
    MapLibre GL JS 5 (globe projection) + OpenFreeMap vector tiles + three.js r160 for the pin.
    This module wires the parts together: map, style/theme, projection, view link, search, location. */
 import { $, clamp, createStore, reducedMotion, validLngLat } from './util.js';
@@ -8,6 +8,7 @@ import { buildStyle, BUILDINGS_ID } from './mapstyle.js';
 import { createTheme } from './theme.js';
 import { createSearch } from './search.js';
 import { createLocation } from './location.js';
+import { createNews } from './news.js';
 
 const store = createStore(CFG.store);
 const saved = store.get();
@@ -117,6 +118,7 @@ function goTo(p) {
 }
 
 const search = createSearch({ goTo, isNarrow: () => innerWidth <= 760 });
+const news = createNews({ map, loc, store }); // live news near you, or wherever you tap
 
 /* ---------------- zoom hint, view link and remembered view ---------------- */
 const hint = $('#zoomHint');
@@ -147,11 +149,20 @@ document.addEventListener('keydown', (e) => {
   if (e.key === '/') { e.preventDefault(); search.focus(); }
   else if (e.key === 'l' || e.key === 'L') loc.toggle();
   else if (e.key === 'g' || e.key === 'G') btnProj.click();
+  else if (e.key === 'n' || e.key === 'N') news.toggle();
+  else if (e.key === 'Escape' && news.N.open) news.close();
 });
+
+/* the search placeholder, shortened where the top bar is tight */
+{
+  const narrow = matchMedia('(max-width: 760px)'), input = $('#search');
+  const fit = () => { input.placeholder = narrow.matches ? 'Search' : 'Search the world…'; };
+  fit(); if (narrow.addEventListener) narrow.addEventListener('change', fit);
+}
 
 document.body.classList.add('ready');
 
 /* debug / test hooks (?debug) */
 if (/[?&]debug\b/.test(location.search)) {
-  window.__w = { map, PLACES, CFG, goTo, theme, loc, setProjection, fitZoom, styleReady: () => styleReady, styleUrl: () => styleUrl, BUILDINGS_ID, search };
+  window.__w = { map, PLACES, CFG, goTo, theme, loc, setProjection, fitZoom, styleReady: () => styleReady, styleUrl: () => styleUrl, BUILDINGS_ID, search, news };
 }

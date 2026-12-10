@@ -1,7 +1,7 @@
 /* Places panel and search box. Typing filters the built-in places at once; "Search OpenStreetMap"
    then asks Nominatim, only when you ask, at most once a second, with answers cached — as the
    Nominatim usage policy requires. Picking a result calls goTo(place). */
-import { $, norm } from './util.js';
+import { $, norm, nominatimLimiter, STALE } from './util.js';
 import { CFG, PLACES } from './config.js';
 
 export function matchPlaces(q, places = PLACES) {
@@ -43,7 +43,7 @@ export function createSearch({ goTo, isNarrow }) {
   $('#placesClose').addEventListener('click', () => setPlaces(false));
 
   /* ---- search ---- */
-  let sel = -1, items = [], lastGeo = 0, geoSeq = 0;
+  let sel = -1, items = [], geoSeq = 0;
   const geoCache = new Map();
   function renderResults(list, extra) {
     results.textContent = ''; items = [];
@@ -74,14 +74,13 @@ export function createSearch({ goTo, isNarrow }) {
     try {
       let list = geoCache.get(key);
       if (!list) {
-        const wait = 1100 - (Date.now() - lastGeo); // Nominatim policy: at most 1 request per second
-        if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-        if (seq !== geoSeq) return; // a newer search superseded this one while it waited
-        lastGeo = Date.now();
         const url = `${CFG.geocoder}?format=jsonv2&limit=8&accept-language=en&q=${encodeURIComponent(q)}`;
-        const res = await fetch(url, { headers: { Accept: 'application/json' } });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
+        // shared with the news panel's place lookups: at most one Nominatim request a second
+        const data = await nominatimLimiter.run(async () => {
+          const res = await fetch(url, { headers: { Accept: 'application/json' } });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        }, () => seq !== geoSeq); // a newer search supersedes this one while it waits
         list = (Array.isArray(data) ? data : []).map(fromNominatim).filter((p) => Number.isFinite(p.ll[0]) && Number.isFinite(p.ll[1]));
         geoCache.set(key, list);
       }
@@ -89,7 +88,7 @@ export function createSearch({ goTo, isNarrow }) {
       renderResults(list, note(list.length ? 'Search © OpenStreetMap contributors (Nominatim)' : `No OpenStreetMap results for “${q}”`));
       if (items[0]) setSel(0);
     } catch (e) {
-      if (seq !== geoSeq) return;
+      if (seq !== geoSeq || (e && e.message === STALE)) return;
       renderResults([], note(`OpenStreetMap search is unavailable (${e.message || e}). The built-in places still work.`));
     }
   }
