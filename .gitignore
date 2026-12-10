@@ -1,0 +1,6 @@
+vendor/
+tests/shots/
+tests/fixtures/
+__pycache__/
+*.pyc
+.DS_Store
