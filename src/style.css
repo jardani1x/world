@@ -91,9 +91,8 @@ body.news-open .maplibregl-ctrl-top-right{right:384px} /* keep zoom, compass and
 #news .nt b{font-size:15px}
 #newsWhere{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #news .x svg{display:block}
-#news .nbar{display:flex;gap:6px;padding:4px 12px;overflow-x:auto;scrollbar-width:none}
-#news .nbar::-webkit-scrollbar{display:none}
-.chips{display:flex;gap:6px}
+#news .nbar{display:flex;flex-wrap:wrap;gap:6px;padding:4px 12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{flex:none;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:999px;background:var(--field);color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
 .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 .chip.near{color:var(--accent)}
@@ -117,6 +116,26 @@ body.news-open .maplibregl-ctrl-top-right{right:384px} /* keep zoom, compass and
 #news .note a{color:inherit}
 #newsPrivacy{margin-bottom:0!important}
 .news-pin{width:28px;height:36px;pointer-events:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.3))}
+#newsList p.src{margin:-2px 8px 2px;font-size:11.5px;color:var(--muted)}
+#newsLive{margin:0 14px 6px;padding:7px 10px;font-size:12px;line-height:1.4;color:var(--text);background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:10px}
+#newsHint{position:fixed;left:50%;bottom:calc(44px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9;border:0;border-radius:999px;padding:9px 16px;background:rgba(29,29,31,.88);color:#fff;font-size:13.5px;font-weight:600;box-shadow:var(--shadow);cursor:pointer;white-space:nowrap;animation:hintin .35s ease-out}
+#newsHint::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:#FF9F0A;vertical-align:1px}
+@keyframes hintin{from{opacity:0;transform:translate(-50%,8px)}}
+@media (prefers-reduced-motion:reduce){#newsHint{animation:none}}
+
+/* ---------- mini speedometer (while location is on) ---------- */
+#speedo{position:fixed;left:10px;bottom:38px;width:84px;height:84px;border-radius:50%;background:var(--solid);border:1px solid var(--line);box-shadow:var(--shadow);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:6;pointer-events:none;color:var(--text)}
+#speedo svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#speedo .track{fill:none;stroke:var(--seg);stroke-width:5;stroke-linecap:round}
+#speedo .val{fill:none;stroke:var(--accent);stroke-width:5;stroke-linecap:round}
+#speedo .ticks line{stroke:var(--muted);stroke-width:1.2}
+#speedo .needle{stroke:#FF453A;stroke-width:2.4;stroke-linecap:round;transition:none}
+#speedo .hub{fill:var(--text)}
+#speedo .read{position:absolute;left:0;right:0;bottom:11px;display:flex;flex-direction:column;align-items:center;line-height:1}
+#speedo .read b{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+#speedo .read span{font-size:9px;color:var(--muted);margin-top:1px}
+#speedo.stale{opacity:.6}
+#speedo.stale .val{stroke:var(--muted)}
 
 /* ---------- MapLibre controls in dark mode ---------- */
 [data-theme=dark] .maplibregl-ctrl-group{background:#2A2C33;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
@@ -144,6 +163,9 @@ body.news-open .maplibregl-ctrl-top-right{right:384px} /* keep zoom, compass and
   #locChip{top:calc(var(--top) + env(safe-area-inset-top) + 46px);max-width:calc(100% - 110px)}
   /* the attribution opens full-width at first: lift the scale bar to the top-left so it is never covered */
   .maplibregl-ctrl-bottom-left{bottom:auto;top:0}
+  /* speedometer under the map buttons on the right, clear of the status chip and the news sheet */
+  #speedo{left:auto;right:10px;bottom:auto;top:calc(var(--top) + env(safe-area-inset-top) + 206px);width:76px;height:76px}
+  #speedo .read{bottom:9px}#speedo .read b{font-size:17px}
   /* news: a bottom sheet over the lower half; the map stays tappable above it */
   #news{top:auto;left:0;right:0;bottom:0;width:auto;max-height:min(56vh,520px);border-radius:16px 16px 0 0;border-bottom:0;padding-bottom:env(safe-area-inset-bottom)}
   body.news-open .maplibregl-ctrl-top-right{right:0}
