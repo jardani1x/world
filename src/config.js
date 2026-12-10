@@ -13,6 +13,24 @@ export const CFG = {
   overview: [103.8, 12], // first visit: the globe, centred near Singapore
 };
 
+/* Live news. Headlines come from the GDELT Project's DOC 2.0 API: free, no key, updated every 15 minutes,
+   CORS-enabled, but limited to one request every 5 seconds per visitor. The place is named first with
+   OpenStreetMap Nominatim's reverse geocoder. */
+export const NEWS = {
+  api: 'https://api.gdeltproject.org/api/v2/doc/doc',
+  reverse: 'https://nominatim.openstreetmap.org/reverse',
+  timespan: '7d', // newest first within the last 7 days
+  maxRecords: 40,
+  minStories: 5, // fewer than this for a place: widen to the area around it
+  gapMs: 5500, // GDELT asks for at most one request every 5 s
+  cacheMs: 5 * 60e3,
+  refreshMs: 10 * 60e3, // "live": re-check while the panel is open (GDELT updates every 15 min)
+  nearMoveM: 1000, nearEveryMs: 2 * 60e3, // near you: re-check after you move 1 km, at most every 2 min
+  nearRoundDp: 2, // your position goes to the geocoder rounded to 2 decimals (~1 km)
+  clickMs: 280, // wait this long after a click, so a double-click zoom does not also fetch news
+  timeoutMs: 25000, // GDELT answers have been reported taking 20+ s at busy times
+};
+
 /* Places to fly to. ll = [lon, lat]. Coordinates are camera targets, accurate to roughly 100 m.
    z: 'fit' sizes the globe to the screen. */
 export const PLACES = [

@@ -1,7 +1,8 @@
 /* Live location: the browser's Geolocation API (watchPosition), a blue dot with a GPS-accuracy
    circle, follow mode, and the Starship pin (craft.js) flying above you.
-   Your position stays on this device: it is not sent anywhere, and while the map follows you it is
-   kept out of the #view link and the saved view (main.js asks isFollowing()). */
+   This module never sends your position anywhere, and while the map follows you it is kept out of the
+   #view link and the saved view (main.js asks isFollowing()). The one exception lives in news.js:
+   "News near you" sends a rounded position (~1 km) to the reverse geocoder, and says so in the panel. */
 import { $, compass, circle, distM, bearingDeg, reducedMotion, EMPTY_FC } from './util.js';
 import { ACC_SOURCE } from './mapstyle.js';
 import { createCraft } from './craft.js';
@@ -14,6 +15,7 @@ const STILL_MS = 20000; // no movement for this long: back to "parked"
 
 export function createLocation({ map }) {
   const LOC = { watch: null, on: false, follow: false, fix: null, prev: null, heading: null, lastHeading: null, movedAt: 0, first: false, shown: false };
+  const listeners = new Set(); // other modules (news near you) hear about each fix; nothing leaves the page from here
 
   /* ---- the DOM pin: a flat cartoon rocket over the dot. It stands in until the 3D Starship is ready
      (or if the model cannot load); the dot itself always stays. Markers hide on the far side of the globe. */
@@ -86,6 +88,7 @@ export function createLocation({ map }) {
     LOC.first = false;
     setState(LOC.follow ? 'follow' : 'free');
     map.triggerRepaint();
+    for (const fn of listeners) { try { fn(fix); } catch (e) { console.warn('[world] location listener:', e); } }
   }
   function onErr(err) {
     if (!LOC.on) return;
@@ -129,6 +132,11 @@ export function createLocation({ map }) {
 
   return {
     toggle: () => btn.click(),
+    /** turn location on if it is off (never off); the caller hears the fix through onFix */
+    ensureOn() { if (!LOC.on) start(); return LOC.on; },
+    onFix(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    getFix: () => LOC.fix,
+    isOn: () => LOC.on,
     stopFollowing,
     isFollowing: () => LOC.on && LOC.follow,
     accuracyData,

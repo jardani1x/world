@@ -37,6 +37,34 @@ export const EMPTY_FC = { type: 'FeatureCollection', features: [] };
 export const metresPerPx = (lat, zoom) => 2 * Math.PI * R_EARTH * Math.cos(lat * RAD) / (512 * 2 ** zoom);
 export const validLngLat = (ll) => Array.isArray(ll) && ll.length === 2 && Number.isFinite(ll[0]) && Number.isFinite(ll[1]) && Math.abs(ll[0]) <= 180 && Math.abs(ll[1]) <= 85.06;
 
+/* ---------- polite access to shared public services ----------
+   A limiter runs jobs one at a time, starting them at least `gap` ms apart. A job whose isStale()
+   turns true while it waits is dropped (throws STALE), so only the latest request reaches the service. */
+export const STALE = 'stale';
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export function createLimiter(gap) {
+  let last = 0, chain = Promise.resolve();
+  return {
+    get gap() { return gap; }, set gap(v) { gap = v; },
+    /** ms until a job queued now could start (0 when idle and the gap has passed) */
+    wait() { return Math.max(0, gap - (Date.now() - last)); },
+    run(fn, isStale = () => false) {
+      const p = chain.then(async () => {
+        if (isStale()) throw new Error(STALE);
+        const w = gap - (Date.now() - last);
+        if (w > 0) await sleep(w);
+        if (isStale()) throw new Error(STALE);
+        last = Date.now();
+        return fn();
+      });
+      chain = p.catch(() => {});
+      return p;
+    },
+  };
+}
+/** Nominatim's usage policy: at most one request per second, shared by search and reverse lookups */
+export const nominatimLimiter = createLimiter(1100);
+
 /* ---------- settings in localStorage (blocked storage and private mode fail quietly) ---------- */
 export function createStore(key) {
   return {
