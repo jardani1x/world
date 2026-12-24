@@ -109,14 +109,16 @@ Shortcuts never fire while you are typing in the search box.
 
 ## Deploy
 
-**With hourly headlines (recommended, not switched on yet):** a workflow file, `.github/workflows/pages.yml`, still has to be added to this repository. It publishes the site together with fresh `news/<cc>.json` files on every push to `main` and every hour.
+**With hourly headlines (recommended):** the workflow `.github/workflows/pages.yml` publishes the site together with fresh `news/<cc>.json` files on every push to `main` and every hour.
 
-1. Turn it on once: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-2. Optionally run it straight away from **Actions → Deploy site with fresh news → Run workflow**.
+1. Turn it on once: **Settings → Pages → Build and deployment → Source: GitHub Actions**. Until then the workflow runs but deploys nothing, and says so in its log.
+2. Start it from **Actions → Deploy site with fresh news → Run workflow**, or wait for the next hourly run.
 
 The workflow runs `node tools/build_news.mjs`, which reads Google News RSS for about 240 countries. Countries with an English Google News edition get its top stories; the rest get a last-day search for the country's name. A country whose fetch fails keeps the file already on the site, and the site deploys even if every fetch fails.
 
 **Without it:** **Settings → Pages → Deploy from a branch → `main` / root** still works. There is nothing to build, but the news panel then has only the live GDELT search.
+
+**Seeing an update:** GitHub Pages lets browsers reuse files for 10 minutes, and a new page mixed with old scripts looks like nothing changed. So every script is loaded by version (`?v=…`), and the page checks for a newer version when it opens, when you come back to it, and every 10 minutes. If there is one, **New version ready. Tap to reload** appears. The version you are on is named at the bottom of **Places**. After editing anything in `src/` or `assets/`, run `node tools/stamp.mjs`; the workflow also does it.
 
 ## Project structure
 
@@ -144,6 +146,7 @@ src/
   speedo.js           mini speedometer: GPS speed or smoothed fix-to-fix speed, auto-ranging dial
   location.js         geolocation watch, follow mode, the dot, accuracy circle, status chip, ◎ button
   craft.js            the Starship: three.js custom 3D layer; globe placement, transition blend, size, heading, lighting
+  fresh.js            "New version ready": compares this page's version with the published one
   util.js             helpers: geodesy, formatting, storage, request limiters (Nominatim 1/s shared)
   style.css           light + dark tokens, layout, phone layout
 assets/
@@ -151,7 +154,7 @@ assets/
   photo/              earth/ (NASA), kit/ and sky/ (made in Blender)
 docs/                 Blender stills
 tests/
-  run.py              headless offline test (Playwright + Chrome): 145 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 149 checks, screenshots to tests/shots/
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
   real-tiles/         12 real OpenStreetMap tiles of Singapore (© OpenStreetMap contributors, ODbL)
@@ -159,10 +162,11 @@ tests/
   make_tiles.mjs      synthetic OpenMapTiles-shaped vector tiles for the test (not real map data)
 tools/
   blender/            scripts that made assets/photo and the stills
+  stamp.mjs           writes the version of src/ and assets/ into index.html
   build_news.mjs      hourly news snapshots: Google News RSS → news/<cc>.json + news/index.json (no dependencies)
   fetch_vendor.sh     local MapLibre + three.js copies and tile tools for the tests
 .github/workflows/
-  pages.yml           (not added yet) deploy to GitHub Pages with fresh news: on push to main and hourly
+  pages.yml           deploy to GitHub Pages with fresh news: on push to main and hourly
 ```
 
 Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` is a pure function of (style, theme, projection, accuracy data). The location state lives in `location.js`, and the Starship reads it through getters, so a style swap rebuilds the map without losing state.
@@ -173,12 +177,13 @@ Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` i
 pip install playwright pillow && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 sh tools/fetch_vendor.sh
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | theme | location | news | snap | speedo | photo | mobile
+python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | mobile
 ```
 
 The test is fully offline. It serves the CDN libraries from `vendor/` and answers OpenFreeMap requests with cut-down *Liberty*-shaped and *Dark*-shaped styles over synthetic tiles: two blocks of towers, at Sembawang and at Starbase, and a few big water areas. Nominatim (search and reverse) and GDELT are mocked. It checks:
 
 - **Map:** loading with no console errors; the first globe view; the 3D-layer swap and its position in both style shapes; that buildings render and `hide_3d` parts are skipped; the zoom hint; globe/flat switching (button and <kbd>G</kbd>, remembered); places; search (local, aliases, Nominatim worldwide, caching, failure); the view link; a style that fails to load.
+- **Fresh:** the version stamp is current; every script, the style sheet and the worker load by version; the new-version button appears and reloads to the same view.
 - **Theme:** Auto following a dark system; switching keeps the camera and projection; dark is darker; arrow keys on the radio group; an explicit choice beats the system and survives reload; Auto follows live system changes.
 - **Location:** flying from the globe to you; the Starship loading and being drawn over the dot; the credit; true size vs enlarged; heading and engines after a 60 m walk; dragging pausing follow; re-centring; position kept out of the link and storage while following; surviving a dark-mode switch; drawn on the globe at ~100 px; hidden on the far side of the Earth; staying put relative to the dot through the globe→flat morph (≤ 6 px); stopping; the <kbd>L</kbd> key; the flat-rocket fallback; a refused permission.
 - **News:**

@@ -12,6 +12,7 @@ import { createLocation } from './location.js';
 import { createNews } from './news.js';
 import { createSpeedo } from './speedo.js';
 import { createPhoto, buildPhotoStyle } from './photo/index.js';
+import { watchForUpdates } from './fresh.js';
 
 const store = createStore(CFG.store);
 const saved = store.get();
@@ -153,6 +154,7 @@ function goTo(p) {
 const search = createSearch({ goTo, isNarrow: () => innerWidth <= 760 });
 const news = createNews({ map, loc, store }); // live news near you, or wherever you tap
 const speedo = createSpeedo({ loc }); // mini speedometer while location is on
+const fresh = watchForUpdates(); // "New version ready" when the site has been updated since this page loaded
 
 /* ---------------- zoom hint, view link and remembered view ---------------- */
 const hint = $('#zoomHint');
@@ -204,5 +206,5 @@ document.body.classList.add('ready');
 
 /* debug / test hooks (?debug) */
 if (/[?&]debug\b/.test(location.search)) {
-  window.__w = { map, PLACES, CFG, goTo, theme, loc, setProjection, fitZoom, styleReady: () => styleReady, styleUrl: () => styleUrl, BUILDINGS_ID, search, news, speedo, photo, setLook, look: () => look };
+  window.__w = { map, PLACES, CFG, goTo, theme, loc, setProjection, fitZoom, styleReady: () => styleReady, styleUrl: () => styleUrl, BUILDINGS_ID, search, news, speedo, photo, fresh, setLook, look: () => look };
 }

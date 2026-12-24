@@ -51,7 +51,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         treeDepth: new T.ShaderMaterial({ vertexShader: G.treeDepth.vertex, fragmentShader: G.treeDepth.fragment, uniforms: { uGrow: U.uGrow, uSun: U.uSun, tTA: U.tTA }, side: T.DoubleSide }),
       };
       C.quad = new T.PlaneGeometry(1, 1);
-      for (let i = 0; i < (phone ? 1 : 2); i++) { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onmessage = ({ data }) => got(data); w.onerror = (e) => { C.error = e.message || 'worker failed'; console.warn('[world] photoreal streets worker:', C.error); }; workers.push(w); }
+      for (let i = 0; i < (phone ? 1 : 2); i++) { const u = new URL('./worker.js', import.meta.url); u.search = new URL(import.meta.url).search; const w = new Worker(u, { type: 'module' }); /* same ?v= as this file */ w.onmessage = ({ data }) => got(data); w.onerror = (e) => { C.error = e.message || 'worker failed'; console.warn('[world] photoreal streets worker:', C.error); }; workers.push(w); }
       C.state = 'ready'; setLook(C.look); attach(); update(); onState(C);
     })().catch((e) => { C.state = 'failed'; C.error = String(e && (e.message || e)); console.warn('[world] photoreal streets unavailable:', C.error); onState(C); }));
   }

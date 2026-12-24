@@ -1,12 +1,13 @@
 /* Background thread: fetch one OpenStreetMap vector tile, decode it and build its city geometry. */
-import { decodeTile } from './vt.js';
-import { buildCity, buffersOf, TILE_LAYERS } from './citygen.js';
+/* import maps do not reach workers, so the page's version tag (?v=…) is passed on by hand */
+const parts = Promise.all([import(`./vt.js${self.location.search}`), import(`./citygen.js${self.location.search}`)]); parts.catch(() => {}); // a failure is reported per tile below
 
 const jobs = new Map();
 self.onmessage = async ({ data }) => {
   if (data.cancel) { const c = jobs.get(data.cancel); if (c) c.abort(); return; }
   const { key, n, url, id, opt } = data, ctl = new AbortController(); jobs.set(n, ctl);
   try {
+    const [{ decodeTile }, { buildCity, buffersOf, TILE_LAYERS }] = await parts;
     const res = await fetch(url, { signal: ctl.signal });
     if (!res.ok && res.status !== 204 && res.status !== 404) throw new Error(`HTTP ${res.status}`);
     const buf = res.ok && res.status !== 204 ? await res.arrayBuffer() : new ArrayBuffer(0), t0 = performance.now();
