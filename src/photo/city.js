@@ -1,0 +1,136 @@
+/* Photoreal streets, anywhere on Earth: OpenStreetMap tiles become textured buildings, roads, water and trees,
+   lit by one sun with real shadows. A MapLibre custom 3D layer drawn with three.js.
+   Geometry comes from worker.js (citygen.js), looks from Blender (assets/photo/kit, made by tools/blender). */
+import { loadThree, sharedRenderer, takeOver, eyeOf } from '../gl.js';
+import { clamp, metresPerPx, smooth, reducedMotion } from '../util.js';
+import { CIRC } from './citygen.js';
+import * as G from './shaders.js';
+
+export const CITY_LAYER = 'photo-city';
+const Z0 = 13.7; // streets begin here
+const LOOK = { // sun: direction (compass azimuth, elevation), linear colour x strength; sky: light from above; haze: what distance fades to
+  day: { az: 228, el: 41, sun: [5.10, 4.45, 3.55], sky: [0.35, 0.41, 0.50], env: 0.36, haze: [0.50, 0.60, 0.72], hazeK: 0.000150, night: 0, exposure: 0.84, amb: 0.36 },
+  night: { az: 160, el: 38, sun: [0.13, 0.16, 0.24], sky: [0.055, 0.062, 0.085], env: 1.8, haze: [0.026, 0.028, 0.045], hazeK: 0.00015, night: 1, exposure: 1.12, amb: 0.62 },
+};
+
+export function createCity({ map, phone, base = 'assets/photo', onState = () => {} }) {
+  const C = { state: 'idle', look: 'day', tiles: new Map(), on: true, grow: 0, growTo: 0, buildings: 0, last: 0, frames: 0, error: '' };
+  const maxTiles = phone ? 4 : 6 /* four meet at a tile corner */, workers = []; let T, scene, cam, sun, U, mats, origin = null, seq = 0, loading = null, wanted = [];
+  const q = C.pending = new Map(), failed = new Map();
+
+  /* ---------------- assets ---------------- */
+  async function image(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); const b = await r.blob(); return self.createImageBitmap ? createImageBitmap(b) : new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(b); }); }
+  async function layers(name, size, srgb) { // one image per layer → one texture array, with mipmaps
+    const n = 23, ims = await Promise.all(Array.from({ length: n }, (_, i) => image(`${base}/kit/${phone ? 512 : 1024}/${name}_${String(i).padStart(2, '0')}.webp`)));
+    const cv = document.createElement('canvas'); cv.width = cv.height = size; const cx = cv.getContext('2d', { willReadFrequently: true }), data = new Uint8Array(size * size * 4 * n);
+    ims.forEach((im, i) => { cx.drawImage(im, 0, 0, size, size); data.set(cx.getImageData(0, 0, size, size).data, size * size * 4 * i); im.close && im.close(); });
+    const t = new T.DataArrayTexture(data, size, size, n); t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = phone ? 4 : 8; t.needsUpdate = true; void srgb; return t;
+  }
+  async function picture(url) { const im = await image(url), t = new T.Texture(im); t.flipY = false; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t; }
+
+  function load() {
+    if (loading) return loading;
+    C.state = 'loading'; onState(C);
+    return (loading = (async () => {
+      T = await loadThree();
+      const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js'), hdr = (n) => new RGBELoader().loadAsync(`${base}/sky/${n}.hdr`);
+      const [tA, tB, tTA, tTN, day, night] = await Promise.all([layers('a', phone ? 512 : 1024), layers('b', phone ? 256 : 512), sprite('trees_a'), sprite('trees_n'), hdr('day'), hdr('night')]);
+      scene = new T.Scene(); cam = new T.Camera(); cam.matrixAutoUpdate = false; cam.matrixWorldAutoUpdate = false;
+      sun = new T.DirectionalLight(0xffffff, 1); sun.castShadow = true; const sz = phone ? 1024 : 2048; sun.shadow.mapSize.set(sz, sz); sun.shadow.autoUpdate = false; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.9; scene.add(sun, sun.target);
+      C.sky = { day, night };
+      U = { tA: { value: tA }, tB: { value: tB }, tTA: { value: tTA }, tTN: { value: tTN }, tSky: { value: day }, uGrow: { value: 0 }, uNight: { value: 0 }, uHaze: { value: new T.Color() }, uHazeK: { value: 0 }, uSun: { value: new T.Vector3() }, uSunC: { value: new T.Vector3() }, uSky: { value: new T.Vector3() }, uEye: { value: new T.Vector3() }, uFade: { value: 0 }, uAmb: { value: 0.4 }, uT: { value: 0 }, uLod: { value: 0 } };
+      const lit = (s, o) => new T.ShaderMaterial({ vertexShader: s.vertex, fragmentShader: s.fragment, uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.lights), ...U }, lights: true, depthTest: false, depthWrite: false, ...o });
+      const over = { blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor };
+      mats = {
+        wall: G.patchWalls(new T.MeshStandardMaterial({ side: T.DoubleSide, envMapIntensity: 1 }), U),
+        wallDepth: new T.ShaderMaterial({ vertexShader: G.wallDepth.vertex, fragmentShader: G.wallDepth.fragment, uniforms: { uGrow: U.uGrow }, side: T.DoubleSide }),
+        base: lit(G.base, { blending: T.CustomBlending, blendSrc: T.DstColorFactor, blendDst: T.SrcColorFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor }),
+        ground: lit(G.ground, { ...over, side: T.DoubleSide }), water: lit(G.water, { ...over, side: T.DoubleSide }),
+        contact: new T.ShaderMaterial({ vertexShader: G.contact.vertex, fragmentShader: G.contact.fragment, uniforms: { uFade: U.uFade }, depthTest: false, depthWrite: false, side: T.DoubleSide, ...over }),
+        tree: lit(G.tree, { depthTest: true, depthWrite: true, side: T.DoubleSide, alphaToCoverage: true }),
+        treeDepth: new T.ShaderMaterial({ vertexShader: G.treeDepth.vertex, fragmentShader: G.treeDepth.fragment, uniforms: { uGrow: U.uGrow, uSun: U.uSun, tTA: U.tTA }, side: T.DoubleSide }),
+      };
+      C.quad = new T.PlaneGeometry(1, 1);
+      for (let i = 0; i < (phone ? 1 : 2); i++) { const w = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }); w.onmessage = ({ data }) => got(data); w.onerror = (e) => { C.error = e.message || 'worker failed'; console.warn('[world] photoreal streets worker:', C.error); }; workers.push(w); }
+      C.state = 'ready'; setLook(C.look); attach(); update(); onState(C);
+    })().catch((e) => { C.state = 'failed'; C.error = String(e && (e.message || e)); console.warn('[world] photoreal streets unavailable:', C.error); onState(C); }));
+  }
+  const sprite = (n) => picture(`${base}/kit/${phone ? 512 : 1024}/${n}.webp`);
+
+  function setLook(l) {
+    C.look = l; if (!U) return; const k = LOOK[l], a = k.az * Math.PI / 180, e = k.el * Math.PI / 180;
+    U.uSun.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); U.uSunC.value.fromArray(k.sun).multiplyScalar(1 / Math.PI * 1.0); U.uSky.value.fromArray(k.sky).multiplyScalar(0.62); U.uHaze.value.setRGB(...k.haze); U.uHazeK.value = k.hazeK; U.uNight.value = k.night; U.uAmb.value = k.amb;
+    sun.color.setRGB(...k.sun); sun.intensity = 1; C.sky[l].mapping = T.EquirectangularReflectionMapping; U.tSky.value = C.sky[l]; mats.wall.envMapIntensity = k.env; C.envFor = null; dirtyShadow(); map.triggerRepaint();
+  }
+
+  /* ---------------- which tiles, and building them ---------------- */
+  const vsource = () => { try { const s = map.getSource('openmaptiles'); return s && s.tiles && s.tiles[0] ? { url: s.tiles[0], max: Math.min(14, s.maxzoom || 14) } : null; } catch (e) { return null; } };
+  const reach = () => { const el = map.getContainer(), z = map.getZoom(), m = metresPerPx(map.getCenter().lat, z) * Math.max(el.clientWidth, el.clientHeight); return clamp(m * (0.75 + map.getPitch() / 60), 450, phone ? 1700 : 2600); };
+  function update() {
+    if (C.state !== 'ready' || !C.on) return; const z = map.getZoom(), src = vsource();
+    if (!src || z < Z0 - 0.5) { wanted = []; C.growTo = 0; for (const k of q.keys()) cancel(k); if (z < 11) for (const k of [...C.tiles.keys()]) drop(k); return; }
+    const c = map.getCenter(), n = 2 ** src.max, cx = ((c.lng + 180) / 360 % 1 + 1) % 1 * n, s = Math.sin(clamp(c.lat, -85, 85) * Math.PI / 180), cy = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n, S = CIRC * Math.cos(c.lat * Math.PI / 180) / n, b = map.getBearing() * Math.PI / 180, r = reach(), ahead = r * 0.35 * Math.min(1, map.getPitch() / 60), fx = cx + Math.sin(b) * ahead / S, fy = cy - Math.cos(b) * ahead / S, list = [];
+    for (let y = Math.floor(fy - r / S); y <= fy + r / S; y++) for (let x = Math.floor(fx - r / S); x <= fx + r / S; x++) { if (y < 0 || y >= n) continue; const dx = Math.max(0, Math.abs(x + 0.5 - cx) - 0.5), dy = Math.max(0, Math.abs(y + 0.5 - cy) - 0.5), d = Math.hypot(dx, dy) * S; if (d < r) list.push({ key: `${src.max}/${(x % n + n) % n}/${y}`, id: { z: src.max, x: (x % n + n) % n, y }, d: Math.hypot(x + 0.5 - fx, y + 0.5 - fy) }); }
+    list.sort((p, o) => p.d - o.d); wanted = list.slice(0, maxTiles).map((t) => t.key);
+    for (const t of list.slice(0, maxTiles)) if (!C.tiles.has(t.key) && !q.has(t.key) && !(failed.get(t.key) > performance.now())) { const w = workers[seq % workers.length], n = ++seq; q.set(t.key, { w, n }); w.postMessage({ key: t.key, n, id: t.id, url: src.url.replace('{z}', t.id.z).replace('{x}', t.id.x).replace('{y}', t.id.y), opt: { maxTrees: phone ? 2600 : 7500 } }); }
+    for (const k of [...q.keys()]) if (!wanted.includes(k)) cancel(k);
+    const spare = [...C.tiles.keys()].filter((k) => !wanted.includes(k)); while (C.tiles.size > maxTiles + 1 && spare.length) drop(spare.shift());
+    grow(); onState(C);
+  }
+  function cancel(k) { const j = q.get(k); if (j) j.w.postMessage({ cancel: j.n }); q.delete(k); }
+  /** the streets rise once the nearest tile is in; it needs a few buildings to be a town, otherwise the 3D terrain stays */
+  function grow() { const near = wanted.map((k) => C.tiles.get(k)).filter(Boolean); C.buildings = near.reduce((a, t) => a + t.stats.buildings, 0); const want = map.getZoom() >= Z0 && near.length && (C.buildings >= 12) ? 1 : 0; if (want !== C.growTo) { C.growTo = want; map.triggerRepaint(); onState(C); } }
+
+  function got({ key, n: job, city, error }) {
+    if (!q.has(key) || q.get(key).n !== job) return; // cancelled, or asked for again since
+    q.delete(key);
+    if (error) { if (error !== 'cancelled') { C.error = error; failed.set(key, performance.now() + 20000); // leave a failing tile alone for a while
+      console.warn(`[world] tile ${key}:`, error); } return; }
+    const A = (a, n, norm) => new T.BufferAttribute(a, n, !!norm), S = city.size, g = new T.Group(), nC = Math.sqrt(city.chunks.length), own = [];
+    const mk = (attrs, idx, sphere) => { const o = new T.BufferGeometry(); for (const k in attrs) o.setAttribute(k, attrs[k]); if (idx) o.setIndex(new T.BufferAttribute(idx, 1)); o.boundingSphere = sphere; own.push(o); return o; };
+    const whole = () => new T.Sphere(new T.Vector3(0, 0, 0), S * 0.72), add = (geo, mat, order) => { const m = new T.Mesh(geo, mat); m.renderOrder = order; m.matrixAutoUpdate = false; m.receiveShadow = true; g.add(m); return m; };
+    const h = S / 2; add(mk({ position: A(new Float32Array([-h, 0, -h, h, 0, -h, h, 0, h, -h, 0, h]), 3) }, new Uint16Array([0, 2, 1, 0, 3, 2]), whole()), mats.base, -20); mats.base.side = T.DoubleSide;
+    if (city.ground.i.length) { const at = { position: A(city.ground.p, 3), aM: A(city.ground.m, 4), aR: A(city.ground.r, 3) }, sp = city.ground.split; if (sp) add(mk(at, city.ground.i.subarray(0, sp), whole()), mats.ground, -19); if (sp < city.ground.i.length) add(mk(at, city.ground.i.subarray(sp), whole()), mats.ground, -17); }
+    if (city.water.i.length) add(mk({ position: A(city.water.p, 3) }, city.water.i, whole()), mats.water, -18);
+    if (city.ao.i.length) add(mk({ position: A(city.ao.p, 3), aA: A(city.ao.a, 1, true) }, city.ao.i, whole()), mats.contact, -16);
+    city.chunks.forEach((c, i) => {
+      const cx = ((i % nC) + 0.5) / nC * S - h, cz = (Math.floor(i / nC) + 0.5) / nC * S - h, r = S / nC * 0.95;
+      if (c.i.length) { const m = add(mk({ position: A(c.p, 3), normal: A(c.n, 4, true), aUv: A(c.u, 2), aM: A(c.m, 4), aT: A(c.t, 4, true) }, c.i, new T.Sphere(new T.Vector3(cx, c.top / 2, cz), Math.hypot(r, c.top / 2))), mats.wall, 0); m.castShadow = true; m.customDepthMaterial = mats.wallDepth; }
+      const t = city.trees[i]; if (t.length) { const o = new T.InstancedBufferGeometry(); o.index = C.quad.index; o.setAttribute('position', C.quad.attributes.position); o.setAttribute('aI', new T.InstancedBufferAttribute(t, 4)); o.instanceCount = t.length / 4; o.boundingSphere = new T.Sphere(new T.Vector3(cx, 8, cz), r + 12); own.push(o); const m = add(o, mats.tree, 1); m.castShadow = true; m.customDepthMaterial = mats.treeDepth; m.frustumCulled = true; }
+    });
+    const n = 2 ** city.id.z; Object.assign(city, { group: g, mx: (city.id.x + 0.5) / n, my: (city.id.y + 0.5) / n, own }); city.chunks = city.trees = city.ground = city.water = city.ao = null;
+    scene.add(g); C.tiles.set(key, city); C.error = ''; dirtyShadow(); grow(); map.triggerRepaint(); onState(C);
+  }
+  function drop(k) { const t = C.tiles.get(k); if (!t) return; scene.remove(t.group); for (const o of t.own) o.dispose(); C.tiles.delete(k); dirtyShadow(); }
+
+  /* ---------------- drawing ---------------- */
+  let shadow = null; const dirtyShadow = () => { shadow = null; };
+  function attach() {
+    if (C.state !== 'ready' || !C.on) return; try { if (map.getLayer(CITY_LAYER)) return; } catch (e) { return; }
+    try { const before = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id; map.addLayer({ id: CITY_LAYER, type: 'custom', renderingMode: '3d', render }, before); } catch (e) { /* the style is still loading: attach() runs again on style.load */ }
+  }
+  function render(gl, args) {
+    const now = performance.now(), dt = C.last ? Math.min(0.1, (now - C.last) / 1000) : 0.016; C.last = now;
+    if (C.grow !== C.growTo) { const st = reducedMotion() ? 1 : dt / 1.1; C.grow = C.growTo > C.grow ? Math.min(1, C.grow + st) : Math.max(0, C.grow - st * 1.6); dirtyShadow(); map.triggerRepaint(); onState(C); }
+    if (C.grow <= 0 || !C.tiles.size) return;
+    const r = sharedRenderer(T, map, gl), k = LOOK[C.look], c = map.getCenter();
+    if (C.envFor !== C.look) { const pm = new T.PMREMGenerator(r), old = scene.environment; r.resetState(); scene.environment = pm.fromEquirectangular(C.sky[C.look]).texture; pm.dispose(); if (old) old.dispose(); C.envFor = C.look; }
+    const mc = maplibregl.MercatorCoordinate.fromLngLat(c, 0); if (!origin || Math.hypot(origin.x - mc.x, origin.y - mc.y) * CIRC * Math.cos(c.lat * Math.PI / 180) > 2500) { origin = { x: mc.x, y: mc.y }; dirtyShadow(); }
+    const s = 1 / (CIRC * Math.cos(c.lat * Math.PI / 180)); // mercator units per metre here
+    const tr = map.transform, pd = args.defaultProjectionData, main = tr.isGlobeRendering && pd.fallbackMatrix ? pd.fallbackMatrix : pd.mainMatrix;
+    const P = new T.Matrix4().fromArray(main).multiply(new T.Matrix4().makeTranslation(origin.x, origin.y, 0)).multiply(new T.Matrix4().set(s, 0, 0, 0, 0, 0, s, 0, 0, s, 0, 0, 0, 0, 0, 1));
+    const eye = eyeOf(P.elements); cam.matrixWorld.makeTranslation(...eye); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.projectionMatrix.copy(P).multiply(cam.matrixWorld); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); U.uEye.value.fromArray(eye);
+    const e = C.grow; U.uGrow.value = 1 - (1 - e) ** 3; U.uFade.value = smooth(0, 0.5, e) * smooth(Z0 - 0.4, Z0 + 0.1, map.getZoom()); U.uT.value = now / 1000 % 1000;
+    for (const t of C.tiles.values()) { const x = ((t.mx - origin.x + 1.5) % 1) - 0.5; t.group.position.set(x / s, 0, (t.my - origin.y) / s); t.group.updateMatrixWorld(true); }
+    // one shadow map around the view, moved in whole texels so edges do not crawl
+    const R = clamp(reach() * 0.62, 160, phone ? 900 : 1300), px = 2 * R / sun.shadow.mapSize.x, b = map.getBearing() * Math.PI / 180, ah = R * 0.45 * Math.min(1, map.getPitch() / 60), tx = (mc.x - origin.x) / s + Math.sin(b) * ah, tz = (mc.y - origin.y) / s - Math.cos(b) * ah;
+    if (!shadow || Math.hypot(tx - shadow.x, tz - shadow.z) > R * 0.12 || Math.abs(R / shadow.R - 1) > 0.18) {
+      const sc = sun.shadow.camera, X = Math.round(tx / px) * px, Z = Math.round(tz / px) * px; sun.target.position.set(X, 0, Z); sun.position.copy(U.uSun.value).multiplyScalar(2200).add(sun.target.position); sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); Object.assign(sc, { left: -R, right: R, top: R, bottom: -R, near: 400, far: 4200 }); sc.updateProjectionMatrix(); sun.shadow.normalBias = px * 1.1; sun.shadow.needsUpdate = true; shadow = { x: tx, z: tz, R };
+    }
+    r.shadowMap.enabled = true; r.shadowMap.type = T.PCFSoftShadowMap; r.shadowMap.autoUpdate = true; takeOver(r, gl, { tone: T.ACESFilmicToneMapping, exposure: k.exposure }); r.render(scene, cam); C.frames++; C.info = { calls: r.info.render.calls, triangles: r.info.render.triangles }; r.resetState();
+  }
+
+  let ut = 0; const soon = () => { if (!ut) ut = setTimeout(() => { ut = 0; update(); }, 120); };
+  map.on('move', soon); map.on('idle', update); map.on('sourcedata', (e) => { if (e.sourceId === 'openmaptiles' && e.sourceDataType === 'metadata') update(); });
+  return { load, attach, update, setLook, C, LOOK, setOn(v) { C.on = v; if (!v) { C.growTo = C.grow = 0; try { if (map.getLayer(CITY_LAYER)) map.removeLayer(CITY_LAYER); } catch (e) { /* mid-swap */ } } else if (C.state === 'ready') { attach(); update(); } }, get busy() { return q.size > 0 || C.grow !== C.growTo; } };
+}

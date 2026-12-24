@@ -8,6 +8,21 @@ import { CFG, THEMES } from './config.js';
 export const BUILDINGS_ID = 'w-3d';
 export const ACC_SOURCE = 'me-acc';
 
+/** plain height-shaded OpenStreetMap buildings, growing out of the ground between z13 and z14 */
+export function buildingsLayer(source, filter, colors) {
+  const h = ['coalesce', ['get', 'render_height'], 6], z0 = CFG.buildingsFrom;
+  return {
+    id: BUILDINGS_ID, type: 'fill-extrusion', source, 'source-layer': 'building', minzoom: z0, filter,
+    paint: {
+      'fill-extrusion-color': ['interpolate', ['linear'], h, 0, ...colors],
+      'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], z0, 0, z0 + 1, h],
+      'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], z0, 0, z0 + 1, ['coalesce', ['get', 'render_min_height'], 0]],
+      'fill-extrusion-opacity': 0.95,
+      'fill-extrusion-vertical-gradient': true,
+    },
+  };
+}
+
 export function buildStyle(next, { theme, projection, accuracyData }) {
   const T = THEMES[theme] || THEMES.light;
   const layers = Array.isArray(next.layers) ? next.layers.slice() : [];
@@ -32,18 +47,7 @@ export function buildStyle(next, { theme, projection, accuracyData }) {
     { id: 'me-acc-line', type: 'line', source: ACC_SOURCE, paint: { 'line-color': T.accuracy, 'line-opacity': 0.6, 'line-width': 1.2 } },
   );
   if (sourceId) {
-    const h = ['coalesce', ['get', 'render_height'], 6];
-    add.push({
-      id: BUILDINGS_ID, type: 'fill-extrusion', source: sourceId, 'source-layer': 'building', minzoom: CFG.buildingsFrom, filter,
-      paint: {
-        'fill-extrusion-color': ['interpolate', ['linear'], h, 0, ...T.buildings],
-        // grow out of the ground between z13 and z14 instead of popping in
-        'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], CFG.buildingsFrom, 0, CFG.buildingsFrom + 1, h],
-        'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], CFG.buildingsFrom, 0, CFG.buildingsFrom + 1, ['coalesce', ['get', 'render_min_height'], 0]],
-        'fill-extrusion-opacity': 0.95,
-        'fill-extrusion-vertical-gradient': true,
-      },
-    });
+    add.push(buildingsLayer(sourceId, filter, T.buildings));
   }
   kept.splice(before, 0, ...add);
 
