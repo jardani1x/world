@@ -7,9 +7,12 @@ Setup:  pip install playwright pillow && python -m playwright install chromium  
 Run:    python3 tests/run.py [map|theme|location|mobile]   (no argument: all)
 Screenshots land in tests/shots/ (git-ignored).
 """
+import warnings; warnings.filterwarnings('ignore', category=DeprecationWarning)
 import http.server, threading, functools, os, sys, json, time, math, re, io
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from photo_net import wire_photo
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 VENDOR = os.path.join(ROOT, 'vendor')
@@ -29,7 +32,7 @@ Quiet.extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=ROOT))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f'http://127.0.0.1:{srv.server_address[1]}'
-URL = f'{BASE}/index.html?debug'
+URL = f'{BASE}/index.html?debug&look=map'  # the drawn map; the photo group opens ?look=photo
 
 results = []
 def check(name, ok, detail=''):
@@ -113,6 +116,7 @@ def wire(page, net):
         if m:
             net['tiles'] += 1
             f = os.path.join(TILES, m[1], m[2], m[3] + '.pbf')
+            if net.get('real') and m[1] == '14': f = os.path.join(ROOT, 'tests', 'real-tiles', m[1], m[2], m[3] + '.pbf')
             return route.fulfill(body=open(f, 'rb').read() if os.path.isfile(f) else b'', headers={'content-type': 'application/x-protobuf', 'access-control-allow-origin': '*'})
         net['blocked'].append(u); route.abort()
     def route_geo(route):
@@ -127,7 +131,7 @@ def wire(page, net):
     def route_glb(route):
         if net['glb_fail']: return route.fulfill(status=404, body='gone')
         route.continue_()
-    page.route('https://cdn.jsdelivr.net/npm/**', route_cdn)
+    page.route('https://cdn.jsdelivr.net/npm/**', route_cdn); wire_photo(page, net)
     page.route(f'{OFM}/**', route_ofm)
     page.route('https://nominatim.openstreetmap.org/**', route_geo)
     page.route('**/assets/starship-block3.glb', route_glb)
@@ -289,13 +293,13 @@ with sync_playwright() as p:
         net['geo_fail'] = False; page.keyboard.press('Escape')
 
         # view link round trip
-        page.goto(f'{BASE}/index.html?debug#view=15.50/48.85840/2.29450/30.0/55'); page.wait_for_function('window.__w && __w.styleReady()', timeout=30000); idle(page)
+        page.goto(f'{BASE}/index.html?debug&look=map#view=15.50/48.85840/2.29450/30.0/55'); page.wait_for_function('window.__w && __w.styleReady()', timeout=30000); idle(page)
         v = ev("({ c: __w.map.getCenter().toArray(), z: __w.map.getZoom(), b: __w.map.getBearing(), p: __w.map.getPitch() })")
         check('view link: #view=zoom/lat/lon/bearing/pitch opens that view', km(v['c'], [2.2945, 48.8584]) < 0.01 and abs(v['z'] - 15.5) < 0.01 and abs(v['b'] - 30) < 0.1 and abs(v['p'] - 55) < 0.5, v)
-        page.goto(f'{BASE}/index.html?debug'); page.wait_for_function('window.__w && __w.styleReady()', timeout=30000); idle(page)
+        page.goto(URL); page.wait_for_function('window.__w && __w.styleReady()', timeout=30000); idle(page)
         v = ev("({ c: __w.map.getCenter().toArray(), z: __w.map.getZoom() })")
         check('view link: the last view is remembered on the next visit', km(v['c'], [2.2945, 48.8584]) < 0.05 and abs(v['z'] - 15.5) < 0.05, v)
-        page.goto(f'{BASE}/index.html?debug#view=99/999/999/0/0'); page.wait_for_function('window.__w && __w.styleReady()', timeout=30000)
+        page.goto(f'{BASE}/index.html?debug&look=map#view=99/999/999/0/0'); page.wait_for_function('window.__w && __w.styleReady()', timeout=30000)
         check('view link: a broken link is ignored', km(ev("__w.map.getCenter().toArray()"), [2.2945, 48.8584]) < 0.05)
         check('map: no console errors across the run', not errs, errs[:5])
         ctx.close()
@@ -347,7 +351,7 @@ with sync_playwright() as p:
     # ------------------------------------------------------------------ location + Starship
     if want('location'):
         lctx = browser.new_context(viewport={'width': 1280, 'height': 800}, geolocation={'latitude': HOME[0], 'longitude': HOME[1], 'accuracy': 25}, permissions=['geolocation'], color_scheme='light')
-        ctx, page, errs, net = open_page(browser, ctx=lctx, url=f'{BASE}/index.html?debug#view=2.00/20.00000/100.00000/0.0/0')
+        ctx, page, errs, net = open_page(browser, ctx=lctx, url=f'{BASE}/index.html?debug&look=map#view=2.00/20.00000/100.00000/0.0/0')
         ev = page.evaluate; idle(page)
         hash0 = ev("location.hash")
         page.click('.w-locate'); page.wait_for_selector('.me', timeout=15000)
@@ -458,7 +462,7 @@ with sync_playwright() as p:
 
     # ------------------------------------------------------------------ news
     if want('news'):
-        ctx, page, errs, net = open_page(browser, 1280, 800, url=f'{BASE}/index.html?debug#view=15.00/1.45990/103.81300/0.0/0')
+        ctx, page, errs, net = open_page(browser, 1280, 800, url=f'{BASE}/index.html?debug&look=map#view=15.00/1.45990/103.81300/0.0/0')
         ev = page.evaluate; idle(page)
         # the pure parts, against address shapes from Nominatim's docs and forum posts (not live calls)
         u = ev('''(async () => { const m = await import('/src/news.js');
@@ -586,7 +590,7 @@ with sync_playwright() as p:
 
     # ------------------------------------------------------------------ news snapshots (headlines published with the site)
     if want('snap'):
-        ctx, page, errs, net = open_page(browser, 1280, 800, url=f'{BASE}/index.html?debug#view=15.06/1.45214/103.77132/130.8/45')
+        ctx, page, errs, net = open_page(browser, 1280, 800, url=f'{BASE}/index.html?debug&look=map#view=15.06/1.45214/103.77132/130.8/45')
         ev = page.evaluate; idle(page); net['snap_mode'] = 'ok'
         u = ev('''(async () => { const m = await import('/src/news.js');
           const wl = { suburb: 'Woodlands', state: 'North Region', country: 'Singapore', country_code: 'sg' };
@@ -694,6 +698,61 @@ with sync_playwright() as p:
         ctx.close()
 
     # ------------------------------------------------------------------ mobile
+    # ------------------------------------------------------------------ photo: satellite globe, terrain, Blender-made streets
+    if want('photo'):
+        for line in subprocess.run(['node', os.path.join(ROOT, 'tests', 'citygen_check.mjs')], capture_output=True, text=True).stdout.splitlines(): check(*json.loads(line))
+        PH = f'{BASE}/index.html?debug'; STREET = '16.30/1.45600/103.81750/-28.0/62'
+        streets = "__w.photo.city.C.state==='ready' && !__w.photo.city.busy && __w.photo.city.C.grow===1 && __w.photo.city.C.frames>2"
+        box = lambda im, b: [sum(px[i] for px in im.crop(b).getdata()) / ((b[2] - b[0]) * (b[3] - b[1])) for i in range(3)]
+        net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, 1280, 800, url=PH, net=net); ev = page.evaluate
+        page.wait_for_function("__w.photo.globe.E.state==='ready' && __w.photo.globe.E.frames>2", timeout=90000); idle(page)
+        st = ev("(() => { const s = __w.map.getStyle(); return { look: __w.look(), globe: !!__w.map.getLayer('photo-globe'), ids: s.layers.map((l) => l.id), src: Object.keys(s.sources), pressed: document.getElementById('btnLook').getAttribute('aria-pressed'), city: __w.photo.city.C.state }; })()")
+        check('photo: a first visit opens in the photo view: satellite globe under white labels, 3D terrain, streets not loaded yet', st['look'] == 'photo' and st['pressed'] == 'true' and st['globe'] and 'road_label' in st['ids'] and {'marble', 'satellite', 'terrain'} <= set(st['src']) and st['city'] == 'idle' and net['photo']['marble'] > 0, st)
+        g = shot(page, '20_photo_globe_day'); c = g.crop((440, 230, 840, 620)); px = list(c.resize((80, 78)).getdata()); blue = sum(b > r + 18 for r, _, b in px); bright = sum(min(q) > 150 for q in px); land = sum(r > b + 12 for r, _, b in px)
+        check('photo: the globe shows sea, land and clouds, in black space', blue > 900 and bright > 300 and land > 400 and mean_lum(g, (5, 90, 120, 700)) < 12, (blue, bright, land, mean_lum(g, (5, 90, 120, 700))))
+        page.keyboard.press('p'); page.wait_for_function('__w.styleReady()', timeout=30000); idle(page)
+        m = ev("({ look: __w.look(), g: !!__w.map.getLayer('photo-globe'), w: !!__w.map.getLayer('w-3d'), t: !!__w.map.terrain, saved: JSON.parse(localStorage.getItem('world3d') || localStorage.getItem(Object.keys(localStorage)[0])).look })")
+        check('photo: P (or the Photo button) switches to the drawn map and is remembered', m['look'] == 'map' and not m['g'] and m['w'] and not m['t'] and m['saved'] == 'map', m)
+        page.click('#btnLook'); page.wait_for_function("__w.styleReady() && !!__w.map.getLayer('photo-globe')", timeout=30000)
+        ev("__w.map.jumpTo({ center: [103.8175, 1.4560], zoom: 16.3, pitch: 62, bearing: -28 })"); page.wait_for_function("document.getElementById('zoomHint').textContent.startsWith('Building the streets') && !document.getElementById('zoomHint').classList.contains('off')", timeout=30000)
+        check('photo: arriving in a city says "Building the streets…" while textures load', True)
+        page.wait_for_function(streets, timeout=200000); idle(page)
+        s1 = ev("(() => { const C = __w.photo.city.C, m = __w.map; return { b: C.buildings, tri: C.info.triangles, calls: C.info.calls, ex: m.terrain.exaggeration, layer: !!m.getLayer('photo-city'), hint: document.getElementById('zoomHint').className, tiles: C.tiles.size, stand: m.getLayoutProperty('w-3d', 'visibility') }; })()")
+        check('photo: Sembawang rises from real map data: over 2,000 textured buildings, terrain eased flat, hint gone', s1['b'] > 2000 and s1['tri'] > 150000 and s1['calls'] < 160 and s1['ex'] == 0 and s1['layer'] and s1['hint'] == 'off' and s1['stand'] == 'none', s1)
+        d = shot(page, '21_photo_streets_day')
+        ev("document.querySelector('[data-theme-pref=dark]').click()"); page.wait_for_function("__w.styleReady() && !!__w.map.getLayer('photo-city')", timeout=30000); f0 = ev('__w.photo.city.C.frames'); page.wait_for_function(f'__w.photo.city.C.frames > {f0} + 2', timeout=60000); idle(page)
+        n = shot(page, '22_photo_streets_night'); lit = sum(r > 150 and r > b + 25 for r, _, b in n.crop((0, 60, 1240, 760)).getdata()); L = (mean_lum(d, (100, 120, 1100, 740)), mean_lum(n, (100, 120, 1100, 740)))
+        [(ev(f"document.querySelector('[data-theme-pref={t}]').click()"), page.wait_for_timeout(60 + 90 * i)) for i, t in enumerate(('light', 'dark', 'light', 'dark'))]; page.wait_for_function("__w.styleReady() && !!__w.map.getLayer('photo-city')", timeout=30000)  # quick switching must not trip the terrain
+        check('photo: dark mode is night: far darker, with warm lit windows and street lights', L[1] < L[0] * 0.55 and lit > 1500, (L, lit))
+        ev("document.querySelector('[data-theme-pref=light]').click()"); page.wait_for_function('__w.styleReady()', timeout=30000); idle(page); net['requests'] = 0
+        page.mouse.click(400, 600); page.wait_for_function("!document.getElementById('news').hidden", timeout=10000); check('photo: tapping a street still opens the news', True); page.keyboard.press('Escape')
+        ev("__w.map.jumpTo({ center: [8.0, 45.75], zoom: 10.5, pitch: 70, bearing: 10 })"); idle(page); page.wait_for_function('__w.photo.city.C.grow === 0 && __w.map.terrain.exaggeration === 1', timeout=30000); h = ev('__w.map.queryTerrainElevation([8, 46])'); idle(page)
+        a = shot(page, '23_photo_mountains'); check('photo: away from town the ground is 3D terrain again, with sky above it', h > 900 and ev("document.getElementById('photoSky').style.opacity") == '1' and box(a, (300, 62, 500, 80))[2] > 120, (h, box(a, (300, 62, 500, 80))))
+        ev('__w.map.jumpTo({ center: [103.8, 12], zoom: 3, pitch: 0, bearing: 0 })'); idle(page); page.wait_for_timeout(400); check('photo: zooming out frees the city tiles', ev('__w.photo.city.C.tiles.size') == 0)
+        check('photo: no console errors through all of that', not errs, [e[-300:] for e in errs[:3]]); ctx.close()
+
+        # impatient tapping: 30 random switches of theme and look, with the terrain on
+        net = new_net(); ctx, page, errs, net = open_page(browser, 900, 600, url=f'{PH}#view=13.00/46.00000/8.00000/0.0/60', net=net); ev = page.evaluate; idle(page); import random; r = random.Random(5); T = lambda t: f"document.querySelector('[data-theme-pref={t}]').click();"
+        for _ in range(30): ev(r.choice([T('light'), T('dark'), "document.getElementById('btnLook').click()", T('dark') + T('light')])); page.wait_for_timeout(r.choice([0, 20, 60, 150, 400]))
+        page.wait_for_function('__w.styleReady()', timeout=30000); idle(page); q = ev("({ look: __w.look(), theme: document.documentElement.dataset.theme, url: __w.styleUrl(), globe: !!__w.map.getLayer('photo-globe'), terrain: !!__w.map.terrain })")
+        check('photo: 30 quick taps on the theme and Photo buttons end in the right state, with no errors', q['url'].endswith('dark' if q['theme'] == 'dark' else 'liberty') and q['globe'] == q['terrain'] == (q['look'] == 'photo') and not errs, (q, [e[-160:] for e in errs[:2]])); ctx.close()
+
+        # the Starship pin stands on the terrain
+        lctx = browser.new_context(viewport={'width': 1000, 'height': 700}, geolocation={'latitude': 46.0, 'longitude': 8.0, 'accuracy': 10}, permissions=['geolocation']); net = new_net(); ctx, page, errs, net = open_page(browser, ctx=lctx, url=f'{PH}#view=12.50/46.00000/8.00000/0.0/60', net=net); ev = page.evaluate
+        idle(page); page.click('.w-locate'); page.wait_for_function("__w.loc.craft.state === 'ready'", timeout=60000); page.wait_for_timeout(3000); idle(page); z = ev("({ e: __w.map.queryTerrainElevation([8, 46]), layer: !!__w.map.getLayer('me-craft3d') })")
+        im = shot(page, '24_photo_pin_on_terrain'); check('photo: live location and the Starship work on 3D terrain, with no errors', z['layer'] and z['e'] > 900 and not errs, (z, errs[:2])); ctx.close()
+
+        # failures: each part gives way on its own
+        net = new_net(); net['real'] = True; ctx = browser.new_context(viewport={'width': 1000, 'height': 700}); ctx.route('**/assets/photo/kit/**', lambda r: r.fulfill(status=404, body='gone')); ctx, page, errs, net = open_page(browser, ctx=ctx, url=f'{PH}#view={STREET}', net=net); ev = page.evaluate
+        page.wait_for_function("__w.photo.city.C.state === 'failed' && __w.map.getLayoutProperty('w-3d', 'visibility') === 'visible'", timeout=60000); page.keyboard.press('g'); idle(page); check('photo: if the textures cannot load, plain 3D buildings stand in on the satellite picture', ev("__w.map.queryRenderedFeatures({ layers: ['w-3d'] }).length") > 50); ctx.close()
+        net = new_net(); net['photo_fail'] = {'satellite', 'marble', 'terrain'}; ctx, page, errs, net = open_page(browser, 1000, 700, url=f'{PH}#view=6.50/20.00000/80.00000/0.0/0', net=net); ev = page.evaluate
+        page.wait_for_function("/Satellite pictures are not loading/.test(document.getElementById('status').textContent)", timeout=60000); page.click('#btnLook'); page.wait_for_function('__w.styleReady()', timeout=30000); check('photo: if satellite pictures fail, a note points to the drawn map, and switching clears it', ev("document.getElementById('status').hidden") and ev('__w.look()') == 'map'); ctx.close()
+
+        # phone
+        pctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, color_scheme='light'); net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, ctx=pctx, url=f'{PH}#view=16.60/1.45270/103.81950/30.0/60', net=net); ev = page.evaluate; got = []; page.on('request', lambda r: got.append(r.url))
+        page.wait_for_function(streets, timeout=200000); idle(page); ph = ev("(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return [b.left, b.right, b.height]; }; return { phone: __w.photo.phone, tiles: __w.photo.city.C.tiles.size, tri: __w.photo.city.C.info.triangles, search: r('.search'), seg: r('#themeSwitch'), look: r('#btnLook'), over: document.getElementById('topbar').scrollWidth > innerWidth }; })()"); shot(page, '25_photo_phone_streets')
+        check('photo: a phone gets the light version (small textures, at most 5 tiles) and the top bar still fits', ph['phone'] and ph['tiles'] <= 5 and not ph['over'] and ph['seg'][1] <= 390 and ph['search'][1] - ph['search'][0] > 80 and not any('/kit/1024/' in u for u in got) and not errs, (ph, errs[:2])); ctx.close()
+
     if want('mobile'):
         mctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, color_scheme='dark',
                                    geolocation={'latitude': HOME[0], 'longitude': HOME[1], 'accuracy': 15}, permissions=['geolocation'])

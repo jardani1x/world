@@ -1,6 +1,7 @@
 /* World 3D — a 3D globe of OpenStreetMap with extruded buildings, dark and light mode, live
    location shown by the Starship pin from jardani1x/sembawang, and live news near you or wherever you tap.
-   MapLibre GL JS 5 (globe projection) + OpenFreeMap vector tiles + three.js r160 for the pin.
+   MapLibre GL JS 5 (globe projection) + OpenFreeMap vector tiles + three.js r160 for the pin and the photoreal look
+   (src/photo: satellite ground, shaded globe, and streets textured with assets made in Blender).
    This module wires the parts together: map, style/theme, projection, view link, search, location. */
 import { $, clamp, createStore, reducedMotion, validLngLat } from './util.js';
 import { CFG, CRAFT, PLACES } from './config.js';
@@ -10,6 +11,7 @@ import { createSearch } from './search.js';
 import { createLocation } from './location.js';
 import { createNews } from './news.js';
 import { createSpeedo } from './speedo.js';
+import { createPhoto, buildPhotoStyle } from './photo/index.js';
 
 const store = createStore(CFG.store);
 const saved = store.get();
@@ -55,34 +57,64 @@ map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribut
 
 const loc = createLocation({ map });
 
+/* ---------------- look: Photo (satellite, terrain, Blender-made streets) or Map (the drawn map) ---------------- */
+const lookParam = (/[?&]look=(photo|map)\b/.exec(location.search) || [])[1];
+const saver = !!(navigator.connection && navigator.connection.saveData); // "data saver" phones start on the light drawn map
+let look = lookParam || saved.look || (saver ? 'map' : 'photo'); if (look !== 'map') look = 'photo';
+let ready = false; // set once the zoom hint below exists
+const photo = createPhoto({ map, onChange: () => { if (ready) updateHint(); } });
+
+
 /* ---------------- style: OpenFreeMap light or dark, rebuilt by buildStyle() ---------------- */
 let styleReady = false, styleUrl = null, tilesLoaded = 0, tileErrors = 0;
+const pics = { ok: 0, bad: 0, told: false }; // satellite pictures: they fail on their own, and the drawn map still works
+let styleBusy = false, styleNext = null; // one style change at a time; a tap during one is remembered and done next
 function loadStyle(theme) {
+  if (styleBusy) { styleNext = theme; styleReady = false; return; }
+  styleBusy = true;
+  // MapLibre 5.24 draws a frame between two styles, and with 3D terrain on that frame throws: take the terrain off first
+  try { if (map.terrain) map.setTerrain(null); } catch (e) { /* the old style never finished loading */ }
   styleReady = false; styleUrl = CFG.styles[theme]; tilesLoaded = 0; tileErrors = 0;
   map.setStyle(styleUrl, {
     diff: false, // a full swap, so 'style.load' always fires and the 3D pin is re-added
-    transformStyle: (_prev, next) => buildStyle(next, { theme, projection, accuracyData: loc.accuracyData() }),
+    transformStyle: (_prev, next) => (look === 'photo' ? buildPhotoStyle : buildStyle)(next, { theme, projection, accuracyData: loc.accuracyData() }),
   });
 }
 map.on('style.load', () => {
+  styleBusy = false; if (styleNext) { const t = styleNext; styleNext = null; loadStyle(t); return; }
   styleReady = true; showStatus('');
-  loc.onStyleLoad();
+  photo.onStyleLoad(); loc.onStyleLoad();
   syncProjectionButton();
 });
 map.on('error', (e) => {
   const msg = (e && e.error && (e.error.message || e.error.status)) || 'unknown error';
   console.warn('[world] map error:', msg);
+  if (styleBusy && !e.sourceId) { styleBusy = false; if (styleNext) { const t = styleNext; styleNext = null; loadStyle(t); return; } }
   if (!styleReady) showStatus(`Could not load the map style from OpenFreeMap (${msg}). Check your connection and reload.`);
+  else if (e.sourceId === 'satellite' || e.sourceId === 'marble' || e.sourceId === 'lights') {
+    if (++pics.bad >= 6 && !pics.ok && !pics.told) { pics.told = true; showStatus('Satellite pictures are not loading right now. Tap Photo in the top bar for the drawn map.'); }
+  } else if (e.sourceId === 'terrain') { /* no elevation: the ground simply stays flat */ }
   else if (e.sourceId && ++tileErrors >= 3 && !tilesLoaded) showStatus('Map tiles are not loading from OpenFreeMap right now. Check your connection, or try again later.');
 });
+map.on('sourcedata', (e) => { if (e.tile && e.tile.state === 'loaded' && (e.sourceId === 'satellite' || e.sourceId === 'marble')) { pics.ok++; if (pics.told) { pics.told = false; showStatus(''); } } });
 map.on('sourcedata', (e) => { if (e.tile && e.sourceId === 'openmaptiles') { tilesLoaded++; if (tileErrors) { tileErrors = 0; showStatus(''); } } });
 
 const theme = createTheme({
   store, control: $('#themeSwitch'),
-  onChange: (t) => { loc.setTheme(t); loadStyle(t); },
+  onChange: (t) => { loc.setTheme(t); photo.setLook(t); loadStyle(t); },
 });
-loc.setTheme(theme.resolved);
+loc.setTheme(theme.resolved); photo.setLook(theme.resolved);
+document.body.classList.toggle('photo', look === 'photo'); photo.setOn(look === 'photo');
 loadStyle(theme.resolved);
+
+const btnLook = $('#btnLook');
+function syncLookButton() { const on = look === 'photo'; btnLook.setAttribute('aria-pressed', String(on)); btnLook.title = on ? 'Photo view on (P): tap for the drawn map' : 'Drawn map (P): tap for the photo view'; }
+function setLook(l) {
+  if (l === look) return; look = l === 'map' ? 'map' : 'photo'; store.set({ look });
+  document.body.classList.toggle('photo', look === 'photo'); photo.setOn(look === 'photo'); showStatus(''); pics.told = false; pics.bad = pics.ok = 0; syncLookButton(); updateHint(); loadStyle(theme.resolved);
+}
+btnLook.addEventListener('click', () => setLook(look === 'photo' ? 'map' : 'photo')); syncLookButton();
+map.on('zoom', photo.onZoom);
 
 /* ---------------- globe / flat ---------------- */
 const btnProj = $('#btnProj');
@@ -124,8 +156,13 @@ const speedo = createSpeedo({ loc }); // mini speedometer while location is on
 
 /* ---------------- zoom hint, view link and remembered view ---------------- */
 const hint = $('#zoomHint');
-const updateHint = () => { const z = map.getZoom(); hint.classList.toggle('off', z < 9 || z >= CFG.buildingsFrom); };
-map.on('zoom', updateHint); updateHint();
+function updateHint() {
+  const z = map.getZoom(), c = photo.city.C, from = CFG.buildingsFrom + (look === 'photo' ? 0.7 : 0);
+  // in the photo view the first visit to a city has textures to fetch: say so instead of showing a bare photo
+  const building = look === 'photo' && z >= from && (c.state === 'loading' || (c.state === 'ready' && !c.growTo && photo.city.busy)); hint.textContent = building ? 'Building the streets…' : 'Zoom in to see the 3D buildings';
+  hint.classList.toggle('off', !building && (z < 9 || z >= from));
+}
+ready = true; map.on('zoom', updateHint); map.on('idle', updateHint); updateHint();
 function writeHash() {
   if (loc.isFollowing()) return; // the view centre is your position: keep it out of the link
   const c = map.getCenter(), h = `#view=${map.getZoom().toFixed(2)}/${c.lat.toFixed(5)}/${c.lng.toFixed(5)}/${map.getBearing().toFixed(1)}/${map.getPitch().toFixed(0)}`;
@@ -152,6 +189,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'l' || e.key === 'L') loc.toggle();
   else if (e.key === 'g' || e.key === 'G') btnProj.click();
   else if (e.key === 'n' || e.key === 'N') news.toggle();
+  else if (e.key === 'p' || e.key === 'P') btnLook.click();
   else if (e.key === 'Escape' && news.N.open) news.close();
 });
 
@@ -166,5 +204,5 @@ document.body.classList.add('ready');
 
 /* debug / test hooks (?debug) */
 if (/[?&]debug\b/.test(location.search)) {
-  window.__w = { map, PLACES, CFG, goTo, theme, loc, setProjection, fitZoom, styleReady: () => styleReady, styleUrl: () => styleUrl, BUILDINGS_ID, search, news, speedo };
+  window.__w = { map, PLACES, CFG, goTo, theme, loc, setProjection, fitZoom, styleReady: () => styleReady, styleUrl: () => styleUrl, BUILDINGS_ID, search, news, speedo, photo, setLook, look: () => look };
 }

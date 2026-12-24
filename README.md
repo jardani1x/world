@@ -1,15 +1,57 @@
 # World 3D
 
-A 3D globe of the whole world built from OpenStreetMap. Buildings rise to their real heights when you zoom in. It has dark and light mode, it can track your live location with the **Starship + Super Heavy** 3D pin from [jardani1x/sembawang](https://github.com/jardani1x/sembawang), and it shows **live news** for where you are or wherever you tap.
+A photorealistic 3D map of the whole Earth, built from satellite pictures, OpenStreetMap and textures made in Blender. From space it is a sunlit globe with clouds and city lights. Zoom in and mountains stand up in 3D, then streets rise with textured buildings, trees, water and shadows, in any mapped town. It has dark (night) and light (day) mode, it can track your live location with the **Starship + Super Heavy** 3D pin from [jardani1x/sembawang](https://github.com/jardani1x/sembawang), and it shows **live news** for where you are or wherever you tap.
 
-It is a static site with no build step and no API keys. It uses [MapLibre GL JS](https://maplibre.org) 5.24.1 in globe projection, vector tiles from [OpenFreeMap](https://openfreemap.org), [three.js](https://threejs.org) r160 for the pin, and the [GDELT Project](https://www.gdeltproject.org/)'s news index for headlines.
+It is a static site with no build step and no API keys. It uses [MapLibre GL JS](https://maplibre.org) 5.24.1 in globe projection, vector tiles from [OpenFreeMap](https://openfreemap.org), [three.js](https://threejs.org) r160 for the photo view and the pin, satellite pictures from [EOX](https://s2maps.eu) and [NASA GIBS](https://www.earthdata.nasa.gov/gibs), and the [GDELT Project](https://www.gdeltproject.org/)'s news index for headlines.
 
 **Live (once GitHub Pages is on, see [Deploy](#deploy)):** https://jardani1x.github.io/world/
+
+![Sembawang at dusk, rendered in Blender from the same data as the live map](docs/sembawang_dusk.jpg)
+
+## The photo view
+
+The **Photo** button (or <kbd>P</kbd>) switches between the photo view and the drawn map. The choice is remembered. `?look=photo` or `?look=map` in the address forces one. Phones with *data saver* on start with the drawn map.
+
+| Zoom | What you see | Where it comes from |
+|---|---|---|
+| Whole Earth | globe with relief, sun glint on the sea, clouds, atmosphere; city lights at night | NASA imagery in `assets/photo/earth` |
+| 4–13 | satellite pictures on 3D mountains, white place names | NASA Blue Marble, then Sentinel-2 cloudless 2024 (10 m per pixel); Tilezen elevation |
+| 13.7 and closer | textured streets with sun shadows | OpenStreetMap tiles + the Blender kit |
+
+**What is real and what is not.** Building outlines, heights (where OpenStreetMap has them), roads, water, parks and woods are real map data. **Walls, windows, roofs, single trees and lit windows are generated.** They are chosen by region, height and land use, so Singapore gets painted slab blocks and Paris gets old European fronts, but they are not pictures of the real buildings. The clouds are one fixed NASA picture, not today's weather. Day and night follow the light/dark switch, not the clock.
+
+Known limits:
+
+- Buildings stand on level ground: OpenStreetMap has no ground height for them, so the terrain eases flat where a town rises, and the 3D mountains return when you leave.
+- Between buildings the ground is the satellite picture at 10 m per pixel, so it is soft up close; the kit adds fine texture on top.
+- Landmarks are plain blocks of the right outline and height unless OpenStreetMap maps their parts.
+- If the textures cannot load, plain 3D buildings stand in. If satellite pictures fail, a note points to the drawn map.
+
+**Size:** the globe downloads about 0.9 MB on a phone and 3 MB on a computer; the street kit about 1.2 MB and 2.9 MB more, only when you first zoom into a town.
+
+### Made in Blender
+
+Everything in `assets/photo` except the Earth pictures was modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
+
+```sh
+pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/ && pip install numpy pillow opencv-python OpenEXR
+python3 tools/blender/kit.py                     # 23 repeating surfaces: 10 facades, 6 roofs, 7 grounds (colour, relief, glass)
+python3 tools/blender/trees.py                   # 4 trees from 4 heights
+python3 tools/blender/sky.py                     # day and night skies
+python3 tools/blender/earth_textures.py SRC      # Earth textures from NASA pictures
+python3 tools/blender/earth.py SRC OUT           # stills of the Earth
+node tools/blender/export_city.mjs CITY tests/real-tiles/14/12917/8126.pbf tests/real-tiles/14/12917/8125.pbf tests/real-tiles/14/12916/8126.pbf tests/real-tiles/14/12916/8125.pbf
+python3 tools/blender/city.py CITY OUT           # stills of Sembawang, from the live map's own city generator
+```
+
+`SRC` is the `src/assets` folder of [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth), which holds the NASA pictures.
+
+![Southeast Asia at night, rendered in Blender](docs/earth_night.jpg)
 
 ## Features
 
 - **Globe:** the first visit opens on the whole Earth, sized to your screen, with an atmosphere halo. Zooming in morphs the globe smoothly into a flat map, at about zoom 11–12. The **Globe** button (or <kbd>G</kbd>) switches to a flat Web Mercator map and back, and the choice is remembered.
-- **3D buildings everywhere:** every building OpenStreetMap knows about is extruded to its height from zoom 13. Buildings grow out of the ground between z13 and z14, and their colour deepens with height. A hint asks you to zoom in when you are close but not close enough.
+- **3D buildings everywhere (drawn map):** every building OpenStreetMap knows about is extruded to its height from zoom 13. Buildings grow out of the ground between z13 and z14, and their colour deepens with height. A hint asks you to zoom in when you are close but not close enough.
 - **Dark and light mode:** **Auto | Light | Dark** in the top bar. Auto follows your system setting live, and an explicit choice overrides it and is remembered. The theme switches the map style (OpenFreeMap *Liberty* for light, *Dark* for dark), the building colours, sky, atmosphere and light, the Starship's lighting, the page and its controls, and the browser's `theme-color`. The camera, projection, location tracking and Starship all carry across a switch. The page picks the theme before its first paint, so dark mode never flashes white.
 - **Places and search:** **Places** lists 16 spots to fly to: the whole world, Sembawang Brook, Marina Bay, Starbase and LC-39A, plus skylines in New York, Chicago, San Francisco, London, Paris, Dubai, Kuala Lumpur, Hong Kong, Shanghai, Tokyo and Sydney. The search box filters that list as you type, matching aliases too (for example, "spacex" finds Starbase and LC-39A). **Search OpenStreetMap for "…"** then looks up any address or place worldwide with [Nominatim](https://nominatim.org). It runs only when you ask, at most once a second, and caches answers, as Nominatim's usage policy requires.
 - **Live location with the Starship pin:** the ◎ button under the zoom buttons, or <kbd>L</kbd>.
@@ -53,6 +95,7 @@ Live location, the dot and the Starship use your position only in your browser. 
 | Face north, flatten | compass button | compass button | |
 | Search | | | <kbd>/</kbd> |
 | My location on/off | ◎ | ◎ | <kbd>L</kbd> |
+| Photo view / drawn map | Photo button | Photo button | <kbd>P</kbd> |
 | Globe / flat map | Globe button | Globe button | <kbd>G</kbd> |
 | News for a place | click the map | tap the map | |
 | News panel on/off | News button | News button | <kbd>N</kbd>, <kbd>Esc</kbd> closes |
@@ -66,7 +109,7 @@ Shortcuts never fire while you are typing in the search box.
 
 ## Deploy
 
-**With hourly headlines (recommended):** the workflow `.github/workflows/pages.yml` publishes the site together with fresh `news/<cc>.json` files on every push to `main` and every hour.
+**With hourly headlines (recommended, not switched on yet):** a workflow file, `.github/workflows/pages.yml`, still has to be added to this repository. It publishes the site together with fresh `news/<cc>.json` files on every push to `main` and every hour.
 
 1. Turn it on once: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 2. Optionally run it straight away from **Actions → Deploy site with fresh news → Run workflow**.
@@ -82,6 +125,16 @@ index.html            page shell: top bar, map, panels; loads MapLibre (UMD) and
 src/
   main.js             wiring: map, style + theme, globe/flat, view link, keyboard, ?debug hooks
   config.js           data: tile/geocoder URLs, places, per-theme colours/sky/light, the Starship's size and credit
+  gl.js               one three.js renderer on the map's own WebGL context, shared by every 3D layer
+  photo/
+    index.js          the photo view: ties the parts below together, eases terrain flat under towns
+    photostyle.js     buildPhotoStyle(): satellite, terrain and night-light sources under OpenFreeMap's labels
+    globe.js          the shaded Earth, handing over to satellite tiles at zoom 3.4–5
+    city.js           textured streets: tile queue, kit textures, sun and shadow map, day/night light
+    citygen.js        vector tile → buildings, roofs, roads, water, trees (pure; also run in Node for Blender)
+    worker.js, vt.js  background thread and vector-tile decoder
+    shaders.js        GLSL for walls, ground, water, trees
+    lib/earcut.js     polygon triangulation (Mapbox, ISC)
   mapstyle.js         buildStyle(): turns an OpenFreeMap style into this app's style (3D buildings, sky, projection,
                       accuracy circle) before the first frame, for the first load and every theme switch
   theme.js            Auto / Light / Dark: <html data-theme>, theme-color, the segmented control, system changes
@@ -95,14 +148,21 @@ src/
   style.css           light + dark tokens, layout, phone layout
 assets/
   starship-block3.glb the Starship + Super Heavy model (from jardani1x/sembawang, CC BY 4.0)
+  photo/              earth/ (NASA), kit/ and sky/ (made in Blender)
+docs/                 Blender stills
 tests/
-  run.py              headless offline test (Playwright + Chrome): 120 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 145 checks, screenshots to tests/shots/
+  photo_net.py        offline stand-ins for the satellite and elevation services
+  citygen_check.mjs   checks of the city generator in Node
+  real-tiles/         12 real OpenStreetMap tiles of Singapore (© OpenStreetMap contributors, ODbL)
+  make_real_tiles.mjs how those were made
   make_tiles.mjs      synthetic OpenMapTiles-shaped vector tiles for the test (not real map data)
 tools/
+  blender/            scripts that made assets/photo and the stills
   build_news.mjs      hourly news snapshots: Google News RSS → news/<cc>.json + news/index.json (no dependencies)
   fetch_vendor.sh     local MapLibre + three.js copies and tile tools for the tests
 .github/workflows/
-  pages.yml           deploy to GitHub Pages with fresh news: on push to main and hourly
+  pages.yml           (not added yet) deploy to GitHub Pages with fresh news: on push to main and hourly
 ```
 
 Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` is a pure function of (style, theme, projection, accuracy data). The location state lives in `location.js`, and the Starship reads it through getters, so a style swap rebuilds the map without losing state.
@@ -113,7 +173,7 @@ Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` i
 pip install playwright pillow && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 sh tools/fetch_vendor.sh
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | theme | location | news | snap | speedo | mobile
+python3 tests/run.py                # or: map | theme | location | news | snap | speedo | photo | mobile
 ```
 
 The test is fully offline. It serves the CDN libraries from `vendor/` and answers OpenFreeMap requests with cut-down *Liberty*-shaped and *Dark*-shaped styles over synthetic tiles: two blocks of towers, at Sembawang and at Starbase, and a few big water areas. Nominatim (search and reverse) and GDELT are mocked. It checks:
@@ -136,11 +196,15 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
   - A country with no headlines while GDELT is down: an error with Try again. Before anything is published: GDELT alone, with one 404 per session.
   - The hint, shown once.
 - **Speedometer:** window speed and dial ranges; hidden until location is on; about 36 km/h for 15 m every 1.5 s; 0 when still; the device's own speed preferred; dims after 8 s without a fix; hidden again when location is off.
+- **Photo view:**
+  - The city generator on real Sembawang tiles: valid geometry, real heights, no building drawn twice at tile borders, a cut building matching on both sides, the same result every time, 13 world cities mapped to their regions.
+  - The globe with sea, land and clouds; switching and remembering the look; streets rising in Sembawang; night lights; news taps; 3D terrain and sky away from town; tiles freed on leaving.
+  - The Starship on a mountain; textures missing; satellite pictures failing; the light version on a phone.
 - **Mobile (390 × 844, dark):** the top bar fits; the globe fits; the Starship on tap; the places panel; the scale bar not covered; news as a bottom sheet with its chips intact; the speedometer clear of the chip, the buttons and the sheet.
 
 ## Known limitations
 
-- **Live tiles were not loaded during development.** The build sandbox could not reach `tiles.openfreemap.org`, so every check above ran on the synthetic fixture. The fixture styles mirror the real ones' structure (checked against the live *Dark* style JSON: vector source `openmaptiles`, a 2D `building` layer and no 3D layer of its own). Real-world colours, labels and the shaded-relief layer of the *Dark* style should still be looked over on the live site.
+- **Live tiles were not loaded during development.** The build sandbox could not reach `tiles.openfreemap.org`, so every check above ran on the synthetic fixture. The fixture styles mirror the real ones' structure (checked against the live *Dark* style JSON: vector source `openmaptiles`, a 2D `building` layer and no 3D layer of its own). Real-world colours, labels and the shaded-relief layer of the *Dark* style should still be looked over on the live site. The same goes for the photo view: EOX, NASA GIBS and the elevation tiles were out of reach, so it was tested with stand-in pictures cut from the NASA textures and with real OpenStreetMap tiles of Singapore. It was drawn by a software renderer, so speed on real phones is untested too.
 - **MapLibre is pinned to 5.24.1**, the same as `sembawang`. MapLibre 6 (6.21.0 at the time of writing) is ESM-only with a separate worker, and moving to it needs its own testing.
 - The Starship placement on the globe uses `map.transform.getMatrixForModel()`, `isLocationOccluded()` and `map.style.projection.transitionState`. These are the calls MapLibre's own globe + three.js example uses, but they are not formally public. `craft.js` falls back to flat-map placement if a future version drops them.
 - In globe projection, MapLibre 5.24.1's `queryRenderedFeatures()` does not return 3D buildings, even when zoomed in. Nothing in the app needs it today. A future "tap a building" feature would need it, so the test queries buildings on the flat map.
@@ -159,5 +223,7 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 > Headlines: [Google News](https://news.google.com/) RSS, refreshed hourly for this personal, non-commercial project. Live local search: [The GDELT Project](https://www.gdeltproject.org/) (DOC 2.0 API). Both are credited in the news panel. Headlines and articles belong to their publishers; the panel shows titles and links only.
 >
 > Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 124k triangles (8.0 MB → 1.2 MB) in jardani1x/sembawang with its `tools/slim_model.mjs`. `assets/starship-block3.glb` is shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
+>
+> Photo view: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2024), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so **this map is for non-commercial use**; for anything else, take a licence from EOX or change `PHOTO.satellite` in `src/photo/photostyle.js`. Blue Marble and city lights from [NASA GIBS](https://www.earthdata.nasa.gov/gibs), part of NASA's Earth Science Data and Information System (ESDIS). Elevation: [Tilezen terrain tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data ([sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). Globe pictures: NASA Visible Earth and NASA SVS ([Blue Marble](https://visibleearth.nasa.gov/images/57730/the-blue-marble-land-surface-ocean-color-and-sea-ice/82679l), [topography](https://visibleearth.nasa.gov/images/73934/topography/84331l), [clouds](https://visibleearth.nasa.gov/images/57747/blue-marble-clouds/57749l), [city lights](https://visibleearth.nasa.gov/images/55167/earths-city-lights/55169l), [ocean](https://svs.gsfc.nasa.gov/3487)), collected in [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth). Building outlines and heights in the Marina Bay test tiles: [NUS buildings.sg](https://github.com/ualsg), from OpenStreetMap. Polygon triangulation: [earcut](https://github.com/mapbox/earcut) (ISC). The `kit/` and `sky/` textures were made for this project in Blender.
 >
 > [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and [three.js](https://github.com/mrdoob/three.js) (MIT) load from jsDelivr.

@@ -14,6 +14,7 @@
    three.js and the model (1.2 MB) load only when location is first switched on. */
 import { CRAFT, THEMES } from './config.js';
 import { clamp, metresPerPx, reducedMotion } from './util.js';
+import { loadThree as three, sharedRenderer, takeOver } from './gl.js';
 
 export const CRAFT_LAYER = 'me-craft3d';
 
@@ -48,7 +49,7 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
 
   async function loadThree() {
     const [THREE, { GLTFLoader }, { MeshoptDecoder }, { RoomEnvironment }] = await Promise.all([
-      import('three'), import('three/addons/loaders/GLTFLoader.js'),
+      three(), import('three/addons/loaders/GLTFLoader.js'),
       import('three/addons/libs/meshopt_decoder.module.js'), import('three/addons/environments/RoomEnvironment.js')]);
     const scene = new THREE.Scene();
     const sunL = new THREE.DirectionalLight(0xffffff, 2), hemi = new THREE.HemisphereLight(0xdfe9f3, 0x8a8a80, 0.6);
@@ -120,9 +121,11 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
   }
 
   const M4 = (a) => new CR.THREE.Matrix4().fromArray(a);
+  /** the ground under the pin when the photoreal map's 3D terrain is on, metres as drawn */
+  const groundM = (ll) => { try { return map.terrain ? map.queryTerrainElevation(ll) || 0 : 0; } catch (e) { return 0; } };
   /** model matrix on the flat (Web Mercator) map: metres in the scene frame → mercator units */
   function mercatorModel(ll) {
-    const mc = maplibregl.MercatorCoordinate.fromLngLat(ll, 0), s = mc.meterInMercatorCoordinateUnits();
+    const mc = maplibregl.MercatorCoordinate.fromLngLat(ll, groundM(ll)), s = mc.meterInMercatorCoordinateUnits();
     return new CR.THREE.Matrix4().makeTranslation(mc.x, mc.y, mc.z).scale(new CR.THREE.Vector3(s, -s, s)).multiply(CR.rotX);
   }
   /** the craft's clip matrix, or null when it is on the far side of the globe */
@@ -132,7 +135,7 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
     // if a future version drops them, fall back to the flat-map placement rather than throwing every frame
     if (!tr.isGlobeRendering || typeof tr.getMatrixForModel !== 'function') return M4(pd.mainMatrix).multiply(mercatorModel(ll));
     if (typeof tr.isLocationOccluded === 'function' && tr.isLocationOccluded(new maplibregl.LngLat(ll[0], ll[1]))) return null;
-    const globe = M4(pd.mainMatrix).multiply(M4(tr.getMatrixForModel(ll, 0)));
+    const globe = M4(pd.mainMatrix).multiply(M4(tr.getMatrixForModel(ll, groundM(ll))));
     const proj = map.style && map.style.projection;
     const t = clamp(proj && Number.isFinite(proj.transitionState) ? proj.transitionState : 1, 0, 1);
     if (t > 0.999 || !pd.fallbackMatrix) return globe;
@@ -153,8 +156,7 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
       id: CRAFT_LAYER, type: 'custom', renderingMode: '3d',
       onAdd(m, gl) {
         if (CR.renderer) return; // one renderer for the map's GL context, reused across style swaps
-        CR.renderer = new THREE.WebGLRenderer({ canvas: m.getCanvas(), context: gl, antialias: true });
-        CR.renderer.autoClear = false;
+        CR.renderer = sharedRenderer(THREE, m, gl);
         const pm = new THREE.PMREMGenerator(CR.renderer);
         CR.scene.environment = pm.fromScene(new CR.RoomEnvironment(), 0.04).texture; pm.dispose();
       },
@@ -183,7 +185,7 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
         const px = metresPerPx(fix.ll[1], map.getZoom());
         CR.tether.scale.set(0.8 * px, H, 0.8 * px); CR.tether.position.set(0, H / 2, 0);
         CR.camera.projectionMatrix = P;
-        CR.renderer.resetState();
+        CR.renderer.shadowMap.enabled = false; takeOver(CR.renderer, gl);
         CR.renderer.render(CR.scene, CR.camera);
         if (settling) map.triggerRepaint();
         else if (moving && !still && !flickerT) flickerT = setTimeout(() => { flickerT = 0; map.triggerRepaint(); }, 60); // ~15 fps flicker
