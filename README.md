@@ -29,6 +29,20 @@ Known limits:
 
 **Size:** the globe downloads about 0.9 MB on a phone and 3 MB on a computer; the street kit about 1.2 MB and 2.9 MB more, only when you first zoom into a town.
 
+### Street life
+
+In the photo view the streets are alive. The walking-person button under ◎ (or <kbd>M</kbd>) turns it off and on; the choice is remembered, and it starts off if your device asks for reduced motion. `?life=on` or `?life=off` forces it.
+
+- **Traffic** (from zoom 14.6) drives on the real road network: in lane, on the correct side for the country, the right way down one-way streets, keeping its distance and stopping at junction lights. The mix of cars, vans, lorries, buses and motorbikes, and the taxi and bus colours, vary by region. At night there are fewer vehicles, with headlights on.
+- **People** (from zoom 15.8) walk the pavements and footpaths at true size, alone, in pairs, with children or dogs. Zoom in to 19–20 to see them properly.
+- **Animals** fit the place: junglefowl and cats in Singapore, cows and sheep on mapped farmland, deer in woods.
+- **Birds** circle in flocks. Small ones are drawn a little larger when you are high up, so you can see them.
+- **Airliners** cross the sky over any place from zoom 9.6. On the globe, 95 of them (55 on a phone) fly great-circle routes between 58 real airports, sped up and drawn far larger than life.
+
+**All of it is simulated.** It is not live traffic, not real people, and not real flights.
+
+It keeps the map redrawing, so it uses more battery: about 30 frames a second on a phone, up to 60 on a computer. A device that cannot keep up gets fewer movers. The models add 0.5 MB.
+
 ### Made in Blender
 
 Everything in `assets/photo` except the Earth pictures was modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
@@ -38,6 +52,7 @@ pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/ && p
 python3 tools/blender/kit.py                     # 23 repeating surfaces: 10 facades, 6 roofs, 7 grounds (colour, relief, glass)
 python3 tools/blender/trees.py                   # 4 trees from 4 heights
 python3 tools/blender/sky.py                     # day and night skies
+python3 tools/blender/life.py --sheet life.png   # 19 moving things: vehicles, people, animals, a bird, an airliner
 python3 tools/blender/earth_textures.py SRC      # Earth textures from NASA pictures
 python3 tools/blender/earth.py SRC OUT           # stills of the Earth
 node tools/blender/export_city.mjs CITY tests/real-tiles/14/12917/8126.pbf tests/real-tiles/14/12917/8125.pbf tests/real-tiles/14/12916/8126.pbf tests/real-tiles/14/12916/8125.pbf
@@ -96,6 +111,7 @@ Live location, the dot and the Starship use your position only in your browser. 
 | Search | | | <kbd>/</kbd> |
 | My location on/off | ◎ | ◎ | <kbd>L</kbd> |
 | Photo view / drawn map | Photo button | Photo button | <kbd>P</kbd> |
+| Street life on/off (photo view) | walking-person button | walking-person button | <kbd>M</kbd> |
 | Globe / flat map | Globe button | Globe button | <kbd>G</kbd> |
 | News for a place | click the map | tap the map | |
 | News panel on/off | News button | News button | <kbd>N</kbd>, <kbd>Esc</kbd> closes |
@@ -134,6 +150,10 @@ src/
     globe.js          the shaded Earth, handing over to satellite tiles at zoom 3.4–5
     city.js           textured streets: tile queue, kit textures, sun and shadow map, day/night light
     citygen.js        vector tile → buildings, roofs, roads, water, trees (pure; also run in Node for Blender)
+    lifenet.js        roads and pavements as a network, side of the road by country, spots for animals (in the worker)
+    lifesim.js        the simulation: traffic, people, animals, birds, airliners (pure; tested in Node)
+    life.js, lifeshaders.js, models.js   draws them, sharing the streets' camera, sun and shadows
+    flights.js        airliners over the globe
     worker.js, vt.js  background thread and vector-tile decoder
     shaders.js        GLSL for walls, ground, water, trees
     lib/earcut.js     polygon triangulation (Mapbox, ISC)
@@ -151,12 +171,13 @@ src/
   style.css           light + dark tokens, layout, phone layout
 assets/
   starship-block3.glb the Starship + Super Heavy model (from jardani1x/sembawang, CC BY 4.0)
-  photo/              earth/ (NASA), kit/ and sky/ (made in Blender)
+  photo/              earth/ (NASA), kit/, sky/ and life/ (made in Blender)
 docs/                 Blender stills
 tests/
-  run.py              headless offline test (Playwright + Chrome): 149 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 176 checks, screenshots to tests/shots/
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
+  life_check.mjs      checks of the road network and the simulation in Node
   real-tiles/         12 real OpenStreetMap tiles of Singapore (© OpenStreetMap contributors, ODbL)
   make_real_tiles.mjs how those were made
   make_tiles.mjs      synthetic OpenMapTiles-shaped vector tiles for the test (not real map data)
@@ -177,7 +198,7 @@ Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` i
 pip install playwright pillow && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 sh tools/fetch_vendor.sh
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | mobile
+python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | mobile
 ```
 
 The test is fully offline. It serves the CDN libraries from `vendor/` and answers OpenFreeMap requests with cut-down *Liberty*-shaped and *Dark*-shaped styles over synthetic tiles: two blocks of towers, at Sembawang and at Starbase, and a few big water areas. Nominatim (search and reverse) and GDELT are mocked. It checks:
@@ -205,6 +226,9 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
   - The city generator on real Sembawang tiles: valid geometry, real heights, no building drawn twice at tile borders, a cut building matching on both sides, the same result every time, 13 world cities mapped to their regions.
   - The globe with sea, land and clouds; switching and remembering the look; streets rising in Sembawang; night lights; news taps; 3D terrain and sky away from town; tiles freed on leaving.
   - The Starship on a mountain; textures missing; satellite pictures failing; the light version on a phone.
+- **Life:**
+  - The simulation on real Sembawang roads: a minute with no jumps, cars in lane and on the left, one-way streets, flow and overlaps, pavements, tile borders, animals by region, 50 cities' side of the road, flight routes.
+  - In the page: movers drawn and moving, the button and <kbd>M</kbd>, night, the drawn map without them, flights on the globe and the flat map, airliners closer in, reduced motion, missing models, the phone version.
 - **Mobile (390 × 844, dark):** the top bar fits; the globe fits; the Starship on tap; the places panel; the scale bar not covered; news as a bottom sheet with its chips intact; the speedometer clear of the chip, the buttons and the sheet.
 
 ## Known limitations
@@ -229,6 +253,6 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 >
 > Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 124k triangles (8.0 MB → 1.2 MB) in jardani1x/sembawang with its `tools/slim_model.mjs`. `assets/starship-block3.glb` is shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
 >
-> Photo view: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2024), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so **this map is for non-commercial use**; for anything else, take a licence from EOX or change `PHOTO.satellite` in `src/photo/photostyle.js`. Blue Marble and city lights from [NASA GIBS](https://www.earthdata.nasa.gov/gibs), part of NASA's Earth Science Data and Information System (ESDIS). Elevation: [Tilezen terrain tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data ([sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). Globe pictures: NASA Visible Earth and NASA SVS ([Blue Marble](https://visibleearth.nasa.gov/images/57730/the-blue-marble-land-surface-ocean-color-and-sea-ice/82679l), [topography](https://visibleearth.nasa.gov/images/73934/topography/84331l), [clouds](https://visibleearth.nasa.gov/images/57747/blue-marble-clouds/57749l), [city lights](https://visibleearth.nasa.gov/images/55167/earths-city-lights/55169l), [ocean](https://svs.gsfc.nasa.gov/3487)), collected in [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth). Building outlines and heights in the Marina Bay test tiles: [NUS buildings.sg](https://github.com/ualsg), from OpenStreetMap. Polygon triangulation: [earcut](https://github.com/mapbox/earcut) (ISC). The `kit/` and `sky/` textures were made for this project in Blender.
+> Photo view: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2024), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so **this map is for non-commercial use**; for anything else, take a licence from EOX or change `PHOTO.satellite` in `src/photo/photostyle.js`. Blue Marble and city lights from [NASA GIBS](https://www.earthdata.nasa.gov/gibs), part of NASA's Earth Science Data and Information System (ESDIS). Elevation: [Tilezen terrain tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data ([sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). Globe pictures: NASA Visible Earth and NASA SVS ([Blue Marble](https://visibleearth.nasa.gov/images/57730/the-blue-marble-land-surface-ocean-color-and-sea-ice/82679l), [topography](https://visibleearth.nasa.gov/images/73934/topography/84331l), [clouds](https://visibleearth.nasa.gov/images/57747/blue-marble-clouds/57749l), [city lights](https://visibleearth.nasa.gov/images/55167/earths-city-lights/55169l), [ocean](https://svs.gsfc.nasa.gov/3487)), collected in [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth). Building outlines and heights in the Marina Bay test tiles: [NUS buildings.sg](https://github.com/ualsg), from OpenStreetMap. Polygon triangulation: [earcut](https://github.com/mapbox/earcut) (ISC). The `kit/` and `sky/` textures and the `life/` models were made for this project in Blender.
 >
 > [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and [three.js](https://github.com/mrdoob/three.js) (MIT) load from jsDelivr.

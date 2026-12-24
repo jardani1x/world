@@ -9,7 +9,7 @@ import * as G from './shaders.js';
 export const CITY_LAYER = 'photo-city';
 const Z0 = 13.7; // streets begin here
 const LOOK = { // sun: direction (compass azimuth, elevation), linear colour x strength; sky: light from above; haze: what distance fades to
-  day: { az: 228, el: 41, sun: [5.10, 4.45, 3.55], sky: [0.35, 0.41, 0.50], env: 0.36, haze: [0.50, 0.60, 0.72], hazeK: 0.000150, night: 0, exposure: 0.84, amb: 0.36 },
+  day: { az: 228, el: 41, sun: [5.10, 4.45, 3.55], sky: [0.60, 0.68, 0.80], env: 0.62, haze: [0.50, 0.60, 0.72], hazeK: 0.000150, night: 0, exposure: 0.78, amb: 0.47 },
   night: { az: 160, el: 38, sun: [0.13, 0.16, 0.24], sky: [0.055, 0.062, 0.085], env: 1.8, haze: [0.026, 0.028, 0.045], hazeK: 0.00015, night: 1, exposure: 1.12, amb: 0.62 },
 };
 
@@ -44,7 +44,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       mats = {
         wall: G.patchWalls(new T.MeshStandardMaterial({ side: T.DoubleSide, envMapIntensity: 1 }), U),
         wallDepth: new T.ShaderMaterial({ vertexShader: G.wallDepth.vertex, fragmentShader: G.wallDepth.fragment, uniforms: { uGrow: U.uGrow }, side: T.DoubleSide }),
-        base: lit(G.base, { blending: T.CustomBlending, blendSrc: T.DstColorFactor, blendDst: T.SrcColorFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor }),
+        base: lit(G.base, { depthTest: true, depthWrite: true, depthFunc: T.AlwaysDepth, /* the map's terrain writes the ground about a metre too high; set it right for wheels, feet and shadows */ blending: T.CustomBlending, blendSrc: T.DstColorFactor, blendDst: T.SrcColorFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor }),
         ground: lit(G.ground, { ...over, side: T.DoubleSide }), water: lit(G.water, { ...over, side: T.DoubleSide }),
         contact: new T.ShaderMaterial({ vertexShader: G.contact.vertex, fragmentShader: G.contact.fragment, uniforms: { uFade: U.uFade }, depthTest: false, depthWrite: false, side: T.DoubleSide, ...over }),
         tree: lit(G.tree, { depthTest: true, depthWrite: true, side: T.DoubleSide, alphaToCoverage: true }),
@@ -112,15 +112,17 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
   function render(gl, args) {
     const now = performance.now(), dt = C.last ? Math.min(0.1, (now - C.last) / 1000) : 0.016; C.last = now;
     if (C.grow !== C.growTo) { const st = reducedMotion() ? 1 : dt / 1.1; C.grow = C.growTo > C.grow ? Math.min(1, C.grow + st) : Math.max(0, C.grow - st * 1.6); dirtyShadow(); map.triggerRepaint(); onState(C); }
-    if (C.grow <= 0 || !C.tiles.size) return;
-    const r = sharedRenderer(T, map, gl), k = LOOK[C.look], c = map.getCenter();
-    if (C.envFor !== C.look) { const pm = new T.PMREMGenerator(r), old = scene.environment; r.resetState(); scene.environment = pm.fromEquirectangular(C.sky[C.look]).texture; pm.dispose(); if (old) old.dispose(); C.envFor = C.look; }
+    const k = LOOK[C.look], c = map.getCenter();
     const mc = maplibregl.MercatorCoordinate.fromLngLat(c, 0); if (!origin || Math.hypot(origin.x - mc.x, origin.y - mc.y) * CIRC * Math.cos(c.lat * Math.PI / 180) > 2500) { origin = { x: mc.x, y: mc.y }; dirtyShadow(); }
     const s = 1 / (CIRC * Math.cos(c.lat * Math.PI / 180)); // mercator units per metre here
     const tr = map.transform, pd = args.defaultProjectionData, main = tr.isGlobeRendering && pd.fallbackMatrix ? pd.fallbackMatrix : pd.mainMatrix;
     const P = new T.Matrix4().fromArray(main).multiply(new T.Matrix4().makeTranslation(origin.x, origin.y, 0)).multiply(new T.Matrix4().set(s, 0, 0, 0, 0, 0, s, 0, 0, s, 0, 0, 0, 0, 0, 1));
-    const eye = eyeOf(P.elements); cam.matrixWorld.makeTranslation(...eye); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.projectionMatrix.copy(P).multiply(cam.matrixWorld); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); U.uEye.value.fromArray(eye);
-    const e = C.grow; U.uGrow.value = 1 - (1 - e) ** 3; U.uFade.value = smooth(0, 0.5, e) * smooth(Z0 - 0.4, Z0 + 0.1, map.getZoom()); U.uT.value = now / 1000 % 1000;
+    const eye = eyeOf(P.elements); cam.matrixWorld.makeTranslation(...eye); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.projectionMatrix.copy(P).multiply(cam.matrixWorld); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); U.uEye.value.fromArray(eye); U.uT.value = now / 1000 % 1000;
+    C.view = { origin, s, P, eye, cam, U, sun, cx: (mc.x - origin.x) / s, cz: (mc.y - origin.y) / s, exposure: k.exposure, night: k.night, streets: C.grow > 0 && C.tiles.size > 0 }; // life.js draws with the same camera, light and shadows
+    if (!C.view.streets) return;
+    const r = sharedRenderer(T, map, gl);
+    if (C.envFor !== C.look) { const pm = new T.PMREMGenerator(r), old = scene.environment; r.resetState(); scene.environment = pm.fromEquirectangular(C.sky[C.look]).texture; pm.dispose(); if (old) old.dispose(); C.envFor = C.look; }
+    const e = C.grow; U.uGrow.value = 1 - (1 - e) ** 3; U.uFade.value = smooth(0, 0.5, e) * smooth(Z0 - 0.4, Z0 + 0.1, map.getZoom());
     for (const t of C.tiles.values()) { const x = ((t.mx - origin.x + 1.5) % 1) - 0.5; t.group.position.set(x / s, 0, (t.my - origin.y) / s); t.group.updateMatrixWorld(true); }
     // one shadow map around the view, moved in whole texels so edges do not crawl
     const R = clamp(reach() * 0.62, 160, phone ? 900 : 1300), px = 2 * R / sun.shadow.mapSize.x, b = map.getBearing() * Math.PI / 180, ah = R * 0.45 * Math.min(1, map.getPitch() / 60), tx = (mc.x - origin.x) / s + Math.sin(b) * ah, tz = (mc.y - origin.y) / s - Math.cos(b) * ah;
@@ -132,5 +134,5 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
 
   let ut = 0; const soon = () => { if (!ut) ut = setTimeout(() => { ut = 0; update(); }, 120); };
   map.on('move', soon); map.on('idle', update); map.on('sourcedata', (e) => { if (e.sourceId === 'openmaptiles' && e.sourceDataType === 'metadata') update(); });
-  return { load, attach, update, setLook, C, LOOK, setOn(v) { C.on = v; if (!v) { C.growTo = C.grow = 0; try { if (map.getLayer(CITY_LAYER)) map.removeLayer(CITY_LAYER); } catch (e) { /* mid-swap */ } } else if (C.state === 'ready') { attach(); update(); } }, get busy() { return q.size > 0 || C.grow !== C.growTo; } };
+  return { load, attach, update, setLook, C, LOOK, U: () => U, setOn(v) { C.on = v; if (!v) { C.growTo = C.grow = 0; try { if (map.getLayer(CITY_LAYER)) map.removeLayer(CITY_LAYER); } catch (e) { /* mid-swap */ } } else if (C.state === 'ready') { attach(); update(); } }, get busy() { return q.size > 0 || C.grow !== C.growTo; } };
 }

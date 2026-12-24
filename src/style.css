@@ -123,6 +123,8 @@ body.news-open .maplibregl-ctrl-top-right{right:384px} /* keep zoom, compass and
 #newsList p.src{margin:-2px 8px 2px;font-size:11.5px;color:var(--muted)}
 #newsLive{margin:0 14px 6px;padding:7px 10px;font-size:12px;line-height:1.4;color:var(--text);background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:10px}
 #newsHint{position:fixed;left:50%;bottom:calc(44px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9;border:0;border-radius:999px;padding:9px 16px;background:rgba(29,29,31,.88);color:#fff;font-size:13.5px;font-weight:600;box-shadow:var(--shadow);cursor:pointer;white-space:nowrap;animation:hintin .35s ease-out}
+.w-life{display:flex!important;align-items:center;justify-content:center;color:#1D1D1F}[data-theme=dark] .w-life{color:#F5F5F7}.w-life[aria-pressed=true],[data-theme=dark] .w-life[aria-pressed=true]{color:var(--accent)}
+body:not(.photo) .w-lifebox{display:none}
 #newVersion{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:12;border:0;border-radius:999px;padding:11px 18px;background:#0071E3;color:#fff;font-size:14px;font-weight:600;box-shadow:var(--shadow);cursor:pointer;white-space:nowrap}
 #newVersion:disabled{opacity:.7}
 #newsHint::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:#FF9F0A;vertical-align:1px}
@@ -171,6 +173,7 @@ body.news-open .maplibregl-ctrl-top-right{right:384px} /* keep zoom, compass and
   .maplibregl-ctrl-bottom-left{bottom:auto;top:0}
   /* speedometer under the map buttons on the right, clear of the status chip and the news sheet */
   #speedo{left:auto;right:10px;bottom:auto;top:calc(var(--top) + env(safe-area-inset-top) + 206px);width:76px;height:76px}
+  body.photo #speedo{top:calc(var(--top) + env(safe-area-inset-top) + 256px)} /* room for the street-life button */
   #speedo .read{bottom:9px}#speedo .read b{font-size:17px}
   /* news: a bottom sheet over the lower half; the map stays tappable above it */
   #news{top:auto;left:0;right:0;bottom:0;width:auto;max-height:min(56vh,520px);border-radius:16px 16px 0 0;border-bottom:0;padding-bottom:env(safe-area-inset-bottom)}

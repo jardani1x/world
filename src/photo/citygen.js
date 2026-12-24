@@ -194,7 +194,7 @@ export function buildCity(tile, id, opt = {}) {
     if (f.type !== 2 || f.props.brunnel === 'tunnel') continue; let c = f.props.class; if (/_construction$/.test(c)) continue; const d = ROAD[c]; if (!d) continue;
     let w = d[0]; if (f.props.oneway === 1 || f.props.oneway === -1) w *= c === 'motorway' || c === 'trunk' ? 0.85 : 0.78; if (f.props.ramp === 1 || f.props.ramp === true) w = Math.min(w, 6.5);
     const unpaved = f.props.surface === 'unpaved', bridge = f.props.brunnel === 'bridge';
-    for (const l of toM(f.rings, ext('transportation'))) lines.push({ l, c, w, kind: d[1], pave: d[2] && !unpaved && !bridge, unpaved, ow: !!f.props.oneway, rank: Object.keys(ROAD).indexOf(c) });
+    for (const l of toM(f.rings, ext('transportation'))) lines.push({ l, c, w, kind: d[1], pave: d[2] && !unpaved && !bridge, unpaved, ow: !!f.props.oneway, back: f.props.oneway === -1, rank: Object.keys(ROAD).indexOf(c) });
   }
   lines.sort((a, b) => b.rank - a.rank);
   for (const r of lines) if (r.pave) ribbon(r.l, r.w + 4.4, L.paving, 235, 0);
@@ -277,7 +277,7 @@ export function buildCity(tile, id, opt = {}) {
         if (hip) { face([V(k[1], eave), V(k[2], eave), V(rB, top)], V(k[1], eave), V(k[2], eave)); face([V(k[3], eave), V(k[0], eave), V(rA, top)], V(k[3], eave), V(k[0], eave)); }
         else for (const [a, b, m] of [[c[1], c[2], mB], [c[3], c[0], mA]]) { const X = b[0] - a[0], Z = b[1] - a[1], l = Math.hypot(X, Z) || 1; let nx = Z / l, nz = -X / l; if ((m[0] - cc[0]) * nx + (m[1] - cc[1]) * nz < 0) { nx = -nx; nz = -nz; } const i0 = vtx(a[0], wallTop, a[1], nx, 0, nz, 0.0, 0.05, layer, 255), i1 = vtx(b[0], wallTop, b[1], nx, 0, nz, 0.03, 0.05, layer, 255), i2 = vtx(m[0], top, m[1], nx, 0, nz, 0.015, 0.12, layer, 255); C.i.push(i0, i1, i2); }
       } else {
-        const yr = h - parapet, big = area > 260 && h > 14, rl = style === 'metal' ? L.roofMetal : big ? (r2 < 0.12 ? L.roofSolar : L.roofMech) : h < 12 && area > 700 && r2 < 0.3 ? L.roofSolar : L.roofGrey, sp = SPAN[rl - 10], g = 105 + Math.floor(r1 * 45);
+        const yr = h - parapet, big = area > 260 && h > 14, rl = style === 'metal' ? L.roofMetal : crosses ? L.roofGrey /* its other half is drawn by the next tile: no pattern to misalign */ : big ? (r2 < 0.12 ? L.roofSolar : L.roofMech) : h < 12 && area > 700 && r2 < 0.3 ? L.roofSolar : L.roofGrey, sp = SPAN[rl - 10], g = 105 + Math.floor(r1 * 45);
         const flat = [], holes = []; P.forEach((r, i) => { if (i) holes.push(flat.length / 2); for (const v of r) flat.push(v); }); const t = earcut(flat, holes), o = C.p.n / 3;
         for (let i = 0; i < flat.length; i += 2) { const [U, V2] = rot(flat[i], flat[i + 1], sp); C.p.push(flat[i], yr, flat[i + 1]); C.n.push(0, 127, 0, 0); C.u.push(U, V2); C.m.push(rl, 255, sd, 1); C.t.push(g, g, g + 1, 255); } for (const q of t) C.i.push(o + q);
         // plant rooms, water tanks and masts give roofs a skyline
@@ -339,8 +339,14 @@ export function buildCity(tile, id, opt = {}) {
   }
   plantAll(1);
 
-  return { id, size: S, lat, lon, region, chunks: packed, trees: trees.map((t) => t.done()), ground: { p: gp.done(), m: gm.done(), r: gr.done(), i: gi.done(), split }, water: { p: wp.done(), i: wi.done() }, ao: { p: ap.done(), a: aa.done(), i: ai.done() }, stats: { buildings: count, tallest, trees: nT, roads: lines.length, water: waterA / (S * S), triangles: packed.reduce((a, c) => a + c.i.length / 3, 0) } };
+  // what moves: a network of roads and pavements, and open spots for animals (opt.life is lifenet.js, when wanted)
+  let net = null; if (opt.life) { const { buildNet, HABITAT } = opt.life; const land = new Grid(S, 300), farmy = !['SG', 'HK', 'MENA'].includes(region);
+  for (const [p, k] of green) land.poly(p, k === 1 ? HABITAT.wood : HABITAT.park);
+  if (farmy) for (const f of feats('landcover')) if (f.type === 3 && f.props.class === 'farmland') for (const p of polygons(toM(f.rings, ext('landcover')))) land.poly(p, HABITAT.farm);
+  net = buildNet({ lines, occ, land, town, H, lat, lon, rand: h2 }); }
+
+  return { id, size: S, lat, lon, region, net, chunks: packed, trees: trees.map((t) => t.done()), ground: { p: gp.done(), m: gm.done(), r: gr.done(), i: gi.done(), split }, water: { p: wp.done(), i: wi.done() }, ao: { p: ap.done(), a: aa.done(), i: ai.done() }, stats: { buildings: count, tallest, trees: nT, roads: lines.length, water: waterA / (S * S), triangles: packed.reduce((a, c) => a + c.i.length / 3, 0) } };
 }
 /** every buffer in a built tile, for zero-copy transfer out of the worker */
-export function buffersOf(c) { const o = []; for (const k of c.chunks) o.push(k.p.buffer, k.n.buffer, k.u.buffer, k.m.buffer, k.t.buffer, k.i.buffer); for (const t of c.trees) o.push(t.buffer); for (const g of [c.ground, c.water, c.ao]) for (const k in g) if (g[k].buffer) o.push(g[k].buffer); return o; }
+export function buffersOf(c) { const o = []; for (const k of c.chunks) o.push(k.p.buffer, k.n.buffer, k.u.buffer, k.m.buffer, k.t.buffer, k.i.buffer); for (const t of c.trees) o.push(t.buffer); for (const g of [c.ground, c.water, c.ao]) for (const k in g) if (g[k].buffer) o.push(g[k].buffer); if (c.net) for (const k in c.net) if (c.net[k] && c.net[k].buffer) o.push(c.net[k].buffer); return o; }
 export const TILE_LAYERS = ['building', 'transportation', 'water', 'waterway', 'landcover', 'landuse', 'park'];

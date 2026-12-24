@@ -125,7 +125,7 @@ ${SHADOW_F}
   vec2 cell(float c){ float x=vS.y>.5?1.-vC.x:vC.x; return (vec2(c,vS.x)+clamp(vec2(x,1.-vC.y),.004,.996))*.25; }
   void main(){ vec4 a=mix(texture2D(tTA,cell(vE.x)),texture2D(tTA,cell(vE.y)),vE.z); float al=a.a; al=(al-.42)/max(fwidth(al),.02)+.5; if(al<.04) discard; vec3 n=mix(texture2D(tTN,cell(vE.x)).rgb,texture2D(tTN,cell(vE.y)).rgb,vE.z)*2.-1.; if(vS.y>.5) n.x=-n.x; vec3 N=normalize(vRt*n.x+vUp*n.y+vTo*n.z);
     vec3 c=pow(a.rgb,vec3(2.2))*1.42; c=mix(vec3(dot(c,vec3(.3,.55,.15))),c,.80); float r=fract(vS.y*7.13); c*=mix(vec3(.80,.92,.72),vec3(1.22,1.08,.92),r); float sh=getShadowMask(); float nl=dot(N,uSun); float w=max(0.,nl*.78+.22); vec3 tr=vec3(1.05,1.25,.45)*pow(max(0.,dot(-vTo,uSun)),3.)*.35;
-    c*=uSunC*sh*(w+tr*.6)+uSky*(.65+.45*N.y)*1.05; c+=pow(a.rgb,vec3(2.2))*vec3(1.,.66,.36)*uNight*.16*(1.-vC.y); c=haze(c,vD,uHaze,uHazeK); gl_FragColor=vec4(c,clamp(al,0.,1.));
+    c*=uSunC*sh*(w+tr*.6)+uSky*(.70+.45*N.y)*1.35; c+=pow(a.rgb,vec3(2.2))*vec3(1.,.66,.36)*uNight*.16*(1.-vC.y); c=haze(c,vD,uHaze,uHazeK); gl_FragColor=vec4(c,clamp(al,0.,1.));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }` };

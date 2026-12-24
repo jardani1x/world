@@ -9,7 +9,7 @@ export const CFG = {
   geocoder: 'https://nominatim.openstreetmap.org/search',
   store: 'world-3d',
   buildingsFrom: 13, // OpenMapTiles carries buildings from z13
-  minZoom: 0, maxZoom: 19, maxPitch: 85,
+  minZoom: 0, maxZoom: 20.5, maxPitch: 85,
   overview: [103.8, 12], // first visit: the globe, centred near Singapore
 };
 
