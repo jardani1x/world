@@ -16,18 +16,32 @@ The **Photo** button (or <kbd>P</kbd>) switches between the photo view and the d
 |---|---|---|
 | Whole Earth | globe with relief, sun glint on the sea, clouds, atmosphere; city lights at night | NASA imagery in `assets/photo/earth` |
 | 4–13 | satellite pictures on 3D mountains, white place names | NASA Blue Marble, then Sentinel-2 cloudless 2024 (10 m per pixel); Tilezen elevation |
-| 13.7 and closer | textured streets with sun shadows | OpenStreetMap tiles + the Blender kit |
+| 13.7 and closer | textured streets with sun shadows, forest, lawns and bare earth with real edges | OpenStreetMap tiles, the satellite's colours + the Blender kit |
 
-**What is real and what is not.** Building outlines, heights (where OpenStreetMap has them), roads, water, parks and woods are real map data. **Walls, windows, roofs, single trees and lit windows are generated.** They are chosen by region, height and land use, so Singapore gets painted slab blocks and Paris gets old European fronts, but they are not pictures of the real buildings. The clouds are one fixed NASA picture, not today's weather. Day and night follow the light/dark switch, not the clock.
+**What is real and what is not.** Building outlines, heights (where OpenStreetMap has them), roads, water, parks and woods are real map data. So are the ground's colours, and where forest, grass and bare earth lie (from the satellite). **Walls, windows, roofs, single trees, lit windows and the ground's fine detail are generated.** They are chosen by region, height and land use, so Singapore gets painted slab blocks and Paris gets old European fronts, but they are not pictures of the real buildings. The clouds are one fixed NASA picture, not today's weather. Day and night follow the light/dark switch, not the clock.
 
 Known limits:
 
 - Buildings stand on level ground: OpenStreetMap has no ground height for them, so the terrain eases flat where a town rises, and the 3D mountains return when you leave.
-- Between buildings the ground is the satellite picture at 10 m per pixel, so it is soft up close; the kit adds fine texture on top.
+- The satellite has one dot per 10 m. The map sorts those dots into forest, grass, earth and paving and draws each with its own texture, so the ground is sharp, but leaves, bushes, worn patches and the exact line of an edge are invented (right to about 10 m). Things smaller than that (a playground, parked cars) show only if OpenStreetMap maps them.
 - Landmarks are plain blocks of the right outline and height unless OpenStreetMap maps their parts.
 - If the textures cannot load, plain 3D buildings stand in. If satellite pictures fail, a note points to the drawn map.
 
-**Size:** the globe downloads about 0.9 MB on a phone and 3 MB on a computer; the street kit about 1.2 MB and 2.9 MB more, only when you first zoom into a town.
+**Size:** the globe downloads about 0.9 MB on a phone and 3 MB on a computer; the street kit about 1.2 MB and 3.1 MB more, only when you first zoom into a town.
+
+### Sharp ground
+
+![Before and after: smeared ground becomes forest, lawns and bare earth](docs/sharp_ground.jpg)
+<sub>Sembawang, real map data. The satellite picture in this test view is a drawn stand-in (`tests/make_satellite.mjs`), because the build sandbox cannot reach the satellite server.</sub>
+
+Stretched over a street, a 10 m dot is a smear, and roofs and roads bleed into the lawns beside them. So for every town tile the background thread (`src/photo/groundmap.js`):
+
+1. **cleans** the satellite picture: dots under roofs, roads and building shadows are refilled from open ground nearby;
+2. **sharpens** it, so a border three to five dots wide becomes one or two;
+3. **sorts** each dot into tree canopy, grass, bare earth or paving by its colour, with the parks, woods and beaches of OpenStreetMap as hints;
+4. **plants** trees where the satellite shows forest, also where the map has none.
+
+The `land` shader then draws the four kinds with the kit's textures in the satellite's own colours. The higher surface wins at a border, so forest ends in crowns and grass ends in tufts. It needs a browser that can read pictures in a background thread (`OffscreenCanvas`: Safari 16.4, Chrome 69, Firefox 105 or newer); older ones, or a missing satellite picture, get the plain picture with fine grain, as before.
 
 ### Street life
 
@@ -51,6 +65,7 @@ Everything in `assets/photo` except the Earth pictures was modelled and rendered
 pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/ && pip install numpy pillow opencv-python OpenEXR
 python3 tools/blender/kit.py                     # 23 repeating surfaces: 10 facades, 6 roofs, 7 grounds (colour, relief, glass)
 python3 tools/blender/trees.py                   # 4 trees from 4 heights
+python3 tools/blender/canopy.py                  # forest from above, made of the same trees
 python3 tools/blender/sky.py                     # day and night skies
 python3 tools/blender/life.py --sheet life.png   # 19 moving things: vehicles, people, animals, a bird, an airliner
 python3 tools/blender/earth_textures.py SRC      # Earth textures from NASA pictures
@@ -155,6 +170,7 @@ src/
     life.js, lifeshaders.js, models.js   draws them, sharing the streets' camera, sun and shadows
     flights.js        airliners over the globe
     worker.js, vt.js  background thread and vector-tile decoder
+    groundmap.js      satellite picture → clean colours, sorted into canopy, grass, earth, paving (pure)
     shaders.js        GLSL for walls, ground, water, trees
     lib/earcut.js     polygon triangulation (Mapbox, ISC)
   mapstyle.js         buildStyle(): turns an OpenFreeMap style into this app's style (3D buildings, sky, projection,
@@ -174,9 +190,11 @@ assets/
   photo/              earth/ (NASA), kit/, sky/ and life/ (made in Blender)
 docs/                 Blender stills
 tests/
-  run.py              headless offline test (Playwright + Chrome): 176 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 193 checks, screenshots to tests/shots/
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
+  ground_check.mjs    checks of the sharp ground in Node
+  make_satellite.mjs  draws the stand-in satellite pictures next to the real tiles (not real pictures)
   life_check.mjs      checks of the road network and the simulation in Node
   real-tiles/         12 real OpenStreetMap tiles of Singapore (© OpenStreetMap contributors, ODbL)
   make_real_tiles.mjs how those were made

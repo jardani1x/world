@@ -8,11 +8,11 @@ import earcut from './lib/earcut.js';
 
 export const CIRC = 2 * Math.PI * 6371008.8;
 /* texture layers baked by tools/blender/kit.py */
-export const L = { glass: 0, office: 1, balcony: 2, slab: 3, brick: 4, euro: 5, stucco: 6, metal: 7, house: 8, shop: 9, roofGrey: 10, roofMech: 11, roofClay: 12, roofSlate: 13, roofMetal: 14, roofSolar: 15, asphalt: 16, paving: 17, grass: 18, scrub: 19, soil: 20, ballast: 21, water: 22 };
+export const L = { glass: 0, office: 1, balcony: 2, slab: 3, brick: 4, euro: 5, stucco: 6, metal: 7, house: 8, shop: 9, roofGrey: 10, roofMech: 11, roofClay: 12, roofSlate: 13, roofMetal: 14, roofSolar: 15, asphalt: 16, paving: 17, grass: 18, scrub: 19, soil: 20, ballast: 21, water: 22, canopy: 23 };
 /* bay width and storey height of each facade, metres */
 export const BAY = [3.0, 3.6, 4.0, 3.4, 3.0, 3.0, 3.6, 6.0, 4.0, 4.0], STOREY = [3.9, 3.7, 3.1, 2.8, 3.2, 3.4, 3.2, 4.5, 2.8, 4.2];
-/* metres covered by one repeat of roof and ground layers (10…22) */
-export const SPAN = [24, 24, 4, 4, 8, 24, 10, 6, 18, 18, 14, 6, 24];
+/* metres covered by one repeat of roof and ground layers (10…23) */
+export const SPAN = [24, 24, 4, 4, 8, 24, 10, 6, 18, 18, 14, 6, 24, 36];
 
 export const hash = (n) => { let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
 const h2 = (a, b) => hash(Math.imul(a | 0, 73856093) ^ Math.imul(b | 0, 19349663));
@@ -138,6 +138,7 @@ class Grid {
 /* ---------------- roads ---------------- */
 const ROAD = { motorway: [15, 5, 0], trunk: [13, 5, 0], primary: [11, 4, 1], secondary: [9.5, 4, 1], tertiary: [8, 3, 1], minor: [6.2, 1, 1], service: [4, 1, 0], busway: [6.5, 1, 0], raceway: [10, 1, 0], track: [2.8, 0, 0], path: [2.2, 0, 0], rail: [4.2, 6, 0], transit: [3.6, 6, 0] }; // width m, kind, pavement
 const USE = { industrial: 1, railway: 1, quarry: 1, commercial: 2, retail: 2, residential: 3, suburb: 3, neighbourhood: 3, school: 4, university: 4, college: 4, hospital: 4, military: 5, cemetery: 6, stadium: 4, pitch: 7, playground: 7, park: 7, garages: 1 };
+const SOFT = new Set(['wood', 'grass', 'sand', 'wetland', 'cemetery', 'stadium', 'school']); // land the satellite picture shows well enough to draw from
 const USE_NAME = [null, 'industrial', 'commercial', 'residential', 'civic', 'military', 'cemetery', 'green'];
 
 export function buildCity(tile, id, opt = {}) {
@@ -173,13 +174,13 @@ export function buildCity(tile, id, opt = {}) {
     }
   };
 
-  // land cover, then water
-  const green = [];
+  // land cover, then water. With a satellite picture the ground shader draws woods, parks and lawns itself; the map's outlines only guide it
+  const green = [], sharp = !!(opt.image && opt.groundMap), hints = [];
   for (const [n, map] of [['landcover', { wood: [L.scrub, 205, 1], grass: [L.grass, 190, 3], sand: [L.soil, 210, 0], farmland: null, ice: null, wetland: [L.scrub, 150, 4], rock: null }], ['landuse', { pitch: [L.grass, 225, 0], playground: [L.paving, 160, 0], cemetery: [L.grass, 185, 3], stadium: [L.grass, 90, 0], school: [L.paving, 70, 0], railway: [L.ballast, 90, 0] }], ['park', { '*': [L.grass, 175, 2] }]]) {
     for (const f of feats(n)) {
       if (f.type !== 3) continue; const m = map[f.props.class] || (n === 'park' ? map['*'] : null); if (!m) continue;
       if (n === 'park' && /national|nature_reserve|protected/.test(f.props.class || '')) continue; // whole mountains: the satellite picture is better
-      for (const p of polygons(toM(f.rings, ext(n)))) { fillPoly(p, m[0], m[1]); if (m[2]) green.push([p, m[2]]); }
+      for (const p of polygons(toM(f.rings, ext(n)))) { if (!sharp || !SOFT.has(f.props.class) && n !== 'park') fillPoly(p, m[0], m[1]); const hk = m[0] === L.soil ? 3 : m[2] === 1 || m[2] === 4 ? 2 : n === 'park' ? 0 : m[2] || f.props.class === 'pitch' ? 1 : -1; if (sharp && hk >= 0) hints.push([hk, p]); if (m[2]) green.push([p, m[2]]); }
     }
   }
   let waterA = 0;
@@ -296,23 +297,29 @@ export function buildCity(tile, id, opt = {}) {
     }
   }
 
+  /* the satellite picture, cleaned of roofs and roads and sorted into canopy, grass, earth and paving */
+  let gmap = null; if (sharp) { const hint = new Grid(S, 512); hints.sort((a, b) => a[0] - b[0]); for (const [k, p] of hints) hint.poly(p, [2, 2, 1, 3][k]); gmap = opt.groundMap(opt.image.data, opt.image.n, { occ, hint, town }); }
+  const kindAt = (X, Z, k) => { const n = gmap.n, i = Math.floor((X / S + 0.5) * n), j = Math.floor((Z / S + 0.5) * n); return i < 0 || j < 0 || i >= n || j >= n ? 0 : gmap.kind[(j * n + i) * 4 + k] / 255; };
+
   /* trees: mapped woods, parks and grass are filled; streets with pavements get street trees */
   const trees = Array.from({ length: nC * nC }, () => new Buf(Float32Array, 512)); let nT = 0; const hot = Math.abs(lat) < 24, arid = region === 'MENA', cold = Math.abs(lat) > 52;
   const species = (r) => (arid ? (r < 0.7 ? 3 : 0) : hot ? (r < 0.4 ? 1 : r < 0.82 ? 0 : 3) : cold ? (r < 0.55 ? 2 : 0) : r < 0.14 ? 2 : 0);
   const HT = [[7, 13], [11, 17], [9, 18], [7, 13]];
-  const plant = (X, Z, s, scale = 1) => {
+  const plant = (X, Z, s, scale = 1, deep = 0) => { // deep: inside a forest
     if (nT >= maxTrees || Math.abs(X) > H || Math.abs(Z) > H || occ.at(X, Z)) return; const r = h2(s, 5), sp = species(h2(s, 9)), ht = (HT[sp][0] + (HT[sp][1] - HT[sp][0]) * r) * scale, c = Math.min(nC - 1, Math.floor((Z + H) / S * nC)) * nC + Math.min(nC - 1, Math.floor((X + H) / S * nC));
-    trees[c].push(X, Z, ht, sp + 0.999 * h2(s, 13)); nT++;
+    trees[c].push(X, Z, ht, sp + 4 * deep + 0.999 * h2(s, 13)); nT++;
   };
-  let area = 0; for (const [p] of green) area += Math.abs(ringArea(p[0]));
-  const dens = Math.min(1, maxTrees * 0.75 / Math.max(1, green.reduce((a, [p, k]) => a + Math.abs(ringArea(p[0])) / [0, 62, 330, 700, 420][k], 0)));
+  // forest that only the satellite shows gets trees too
+  const wild = gmap && new Grid(S, 256); let wildA = 0; if (wild) { for (let i = 0; i < wild.a.length; i++) wild.a[i] = gmap.kind[i * 4] > 140 ? 1 : 0; for (const [p, k] of green) if (k === 1) wild.poly(p, 0); for (const v of wild.a) wildA += v; wildA *= (S / 256) ** 2; }
+  const dens = Math.min(1, maxTrees * 0.75 / Math.max(1, wildA / 62 + green.reduce((a, [p, k]) => a + Math.abs(ringArea(p[0])) / [0, 62, 330, 700, 420][k], 0)));
+  if (wildA) { const step = 7.9 / Math.sqrt(dens); for (let j = Math.floor(-H / step); j <= H / step; j++) for (let i = Math.floor(-H / step); i <= H / step; i++) { const s = (Math.imul(i, 7907) ^ Math.imul(j, 104729) ^ seedT * 5) | 0, X = (i + h2(s, 1)) * step, Z = (j + h2(s, 2)) * step; if (wild.at(X, Z)) plant(X, Z, s, 1, 1); } }
   for (const [p, k] of green) {
     const step = [0, 7.9, 12, 15, 14][k] / Math.sqrt(Math.max(0.12, dens)); let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity; for (let i = 0; i < p[0].length; i += 2) { x0 = Math.min(x0, p[0][i]); x1 = Math.max(x1, p[0][i]); z0 = Math.min(z0, p[0][i + 1]); z1 = Math.max(z1, p[0][i + 1]); }
     x0 = Math.max(x0, -H); x1 = Math.min(x1, H); z0 = Math.max(z0, -H); z1 = Math.min(z1, H);
     for (let j = Math.floor(z0 / step); j <= z1 / step; j++) for (let i = Math.floor(x0 / step); i <= x1 / step; i++) {
       const s = (Math.imul(i, 7907) ^ Math.imul(j, 104729) ^ seedT) | 0, X = (i + h2(s, 1)) * step, Z = (j + h2(s, 2)) * step;
-      if (k > 1) { const cl = Math.sin(X * 0.021 + 1.7) * Math.sin(Z * 0.024 + 0.4) + 0.6 * Math.sin(X * 0.057 - Z * 0.043); if (h2(s, 3) > (k === 2 ? 0.50 : 0.32) + 0.4 * cl) continue; }
-      if (inRing(p[0], X, Z) && !p.slice(1).some((q) => inRing(q, X, Z))) plant(X, Z, s, k === 1 ? 1.05 : 0.95);
+      if (k > 1 && gmap) { if (h2(s, 3) > 0.10 + kindAt(X, Z, 0)) continue; } else if (k > 1) { const cl = Math.sin(X * 0.021 + 1.7) * Math.sin(Z * 0.024 + 0.4) + 0.6 * Math.sin(X * 0.057 - Z * 0.043); if (h2(s, 3) > (k === 2 ? 0.50 : 0.32) + 0.4 * cl) continue; }
+      if (inRing(p[0], X, Z) && !p.slice(1).some((q) => inRing(q, X, Z))) plant(X, Z, s, k === 1 ? 1.05 : 0.95, gmap && k === 1 ? 1 : 0);
     }
   }
   // when there are more spots than the budget allows, thin them evenly instead of running out halfway across the tile
@@ -334,7 +341,7 @@ export function buildCity(tile, id, opt = {}) {
   const yards = { NA: 0.34, EU_N: 0.30, EU_S: 0.16, EU_E: 0.36, MENA: 0.06, SASIA: 0.20, SEA: 0.32, SG: 0.46, HK: 0.16, EASIA: 0.18, OCEANIA: 0.34, LATAM: 0.18, AFRICA: 0.14 }[region], ST = 12.5;
   for (let j = Math.floor(-H / ST); j < H / ST; j++) for (let i = Math.floor(-H / ST); i < H / ST; i++) {
     const s = (Math.imul(i, 6151) ^ Math.imul(j, 78643) ^ seedT * 3) | 0, X = (i + h2(s, 1)) * ST, Z = (j + h2(s, 2)) * ST; if (!town.at(X, Z)) continue;
-    const u = use.at(X, Z), k = yards * (u === 1 ? 0.18 : u === 2 ? 0.45 : 1) * (0.55 + 0.9 * h2((Math.floor(X / 70) * 71 ^ Math.floor(Z / 70) * 37) | 0, 7)); if (h2(s, 3) > k || occ.at(X - 3.4, Z) || occ.at(X + 3.4, Z) || occ.at(X, Z - 3.4) || occ.at(X, Z + 3.4)) continue;
+    const u = use.at(X, Z), k = yards * (u === 1 ? 0.18 : u === 2 ? 0.45 : 1) * (0.55 + 0.9 * h2((Math.floor(X / 70) * 71 ^ Math.floor(Z / 70) * 37) | 0, 7)); if (h2(s, 3) > k || occ.at(X - 3.4, Z) || occ.at(X + 3.4, Z) || occ.at(X, Z - 3.4) || occ.at(X, Z + 3.4) || (gmap && kindAt(X, Z, 2) > 0.5)) continue; // no trees on building sites
     later(X, Z, s, 0.62 + 0.3 * h2(s, 8));
   }
   plantAll(1);
@@ -345,8 +352,8 @@ export function buildCity(tile, id, opt = {}) {
   if (farmy) for (const f of feats('landcover')) if (f.type === 3 && f.props.class === 'farmland') for (const p of polygons(toM(f.rings, ext('landcover')))) land.poly(p, HABITAT.farm);
   net = buildNet({ lines, occ, land, town, H, lat, lon, rand: h2 }); }
 
-  return { id, size: S, lat, lon, region, net, chunks: packed, trees: trees.map((t) => t.done()), ground: { p: gp.done(), m: gm.done(), r: gr.done(), i: gi.done(), split }, water: { p: wp.done(), i: wi.done() }, ao: { p: ap.done(), a: aa.done(), i: ai.done() }, stats: { buildings: count, tallest, trees: nT, roads: lines.length, water: waterA / (S * S), triangles: packed.reduce((a, c) => a + c.i.length / 3, 0) } };
+  return { id, size: S, lat, lon, region, net, chunks: packed, trees: trees.map((t) => t.done()), ground: { p: gp.done(), m: gm.done(), r: gr.done(), i: gi.done(), split }, water: { p: wp.done(), i: wi.done() }, ao: { p: ap.done(), a: aa.done(), i: ai.done() }, gmap, stats: { buildings: count, tallest, trees: nT, roads: lines.length, water: waterA / (S * S), triangles: packed.reduce((a, c) => a + c.i.length / 3, 0) } };
 }
 /** every buffer in a built tile, for zero-copy transfer out of the worker */
-export function buffersOf(c) { const o = []; for (const k of c.chunks) o.push(k.p.buffer, k.n.buffer, k.u.buffer, k.m.buffer, k.t.buffer, k.i.buffer); for (const t of c.trees) o.push(t.buffer); for (const g of [c.ground, c.water, c.ao]) for (const k in g) if (g[k].buffer) o.push(g[k].buffer); if (c.net) for (const k in c.net) if (c.net[k] && c.net[k].buffer) o.push(c.net[k].buffer); return o; }
+export function buffersOf(c) { const o = []; for (const k of c.chunks) o.push(k.p.buffer, k.n.buffer, k.u.buffer, k.m.buffer, k.t.buffer, k.i.buffer); for (const t of c.trees) o.push(t.buffer); for (const g of [c.ground, c.water, c.ao]) for (const k in g) if (g[k].buffer) o.push(g[k].buffer); if (c.gmap) o.push(c.gmap.col.buffer, c.gmap.kind.buffer, c.gmap.pal.buffer); if (c.net) for (const k in c.net) if (c.net[k] && c.net[k].buffer) o.push(c.net[k].buffer); return o; }
 export const TILE_LAYERS = ['building', 'transportation', 'water', 'waterway', 'landcover', 'landuse', 'park'];

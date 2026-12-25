@@ -17,7 +17,7 @@ export function patchWalls(m, U) {
       .replace('#include <begin_vertex>', 'vec3 transformed=vec3(position.x,position.y*uGrow,position.z); vU=aUv; vM=aM; vT=aT.rgb*1.9921875; vY=position.y;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
       precision highp sampler2DArray; uniform sampler2DArray tA, tB; uniform float uNight, uHazeK, uLod; uniform vec3 uHaze; uniform sampler2D tSky; varying vec2 vU; flat varying vec4 vM; varying vec3 vT; varying float vY; ${COMMON}
-      const float SP[23]=float[23](${[...BAY.map(() => '0.'), ...SPAN.map((v) => v.toFixed(1))].join(',')});
+      const float SP[24]=float[24](${[...BAY.map(() => '0.'), ...SPAN.map((v) => v.toFixed(1))].join(',')});
       vec3 kA; vec3 kB; float kGlass; vec2 kCell; float kLit;`)
       .replace('#include <map_fragment>', /* glsl */`{
         float lay=vM.x; vec2 uv=vU, q;
@@ -69,7 +69,7 @@ export const ground = { vertex: /* glsl */`${SHADOW_V}
 fragment: /* glsl */`precision highp sampler2DArray;
 ${SHADOW_F}
   uniform sampler2DArray tA,tB; uniform vec3 uSun,uSunC,uSky,uEye,uHaze; uniform float uHazeK,uNight,uFade; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON}
-  const float SP[7]=${arr(SPAN.slice(6))};
+  const float SP[8]=${arr(SPAN.slice(6))};
   float ln(float x,float w){ float f=max(fwidth(x),.012); return (1.-smoothstep(w-f,w+f,abs(x)))*min(1.,w*2.2/f); }
   void main(){
     float lay=vM.x; int k=int(lay)-16; float sp=SP[k]; vec2 uv=vL/sp; vec3 a=texture(tA,vec3(uv,lay)).rgb; vec3 a2=texture(tA,vec3(uv.yx*.273+.37,lay)).rgb; a=pow(mix(a,a2,.45),vec3(2.2));
@@ -94,6 +94,36 @@ ${SHADOW_F}
   uniform sampler2DArray tA; uniform vec3 uEye; uniform float uAmb,uFade; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM;
   void main(){ float d=length(vW-uEye); float g=dot(texture(tA,vec3(vL/11.,16.)).rgb,vec3(.333))/.402, g2=dot(texture(tA,vec3(vL.yx/47.,20.)).rgb,vec3(.333))/.655, g3=dot(texture(tA,vec3(vL/7.3,18.)).rgb,vec3(.333))/.36;
     float det=mix(1.,g*mix(1.,g2,.6)*mix(1.,g3,.35),(1.-smoothstep(300.,1600.,d))*.85); float f=det*mix(uAmb,1.,getShadowMask()); gl_FragColor=vec4(vec3(clamp(mix(1.,f,uFade)*.5,0.,1.)),1.); }` };
+/* the same ground where the satellite picture has been sorted into kinds (groundmap.js): crisp edges, fine textures, the satellite's own colours.
+   Lengths are stretched by up to 3 % so that every texture repeats a whole number of times per tile and neighbours join. */
+export const HEM = 20; // metres a tile's ground reaches over its neighbour, fading out, so that no straight line shows between them
+export const land = { vertex: base.vertex,
+fragment: /* glsl */`precision highp sampler2DArray;
+${SHADOW_F}
+  uniform sampler2DArray tA,tB,tPal; uniform sampler2D tCol,tKind,tNoise; uniform vec3 uSun,uMean[24]; uniform vec2 uTile; uniform float uAmb,uFade,uNight,uTexel; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM;
+  vec3 rel(vec2 p,float sp,int lay){ return texture(tA,vec3(p/sp,float(lay))).rgb/uMean[lay]; }
+  float lum(vec3 c){ return dot(c,vec3(.3,.55,.15)); }
+  void main(){
+    vec2 q=vL/uTile.x+.5, p=q*uTile.y; vec3 nc=texture(tB,vec3(p/36.,23.)).rgb;
+    vec4 A=texture2D(tNoise,p/252.)*2.-1., B=texture2D(tNoise,p.yx/63.)*2.-1.; float big=A.z, mid=B.z, fine=B.w; // relief of three sizes: about 60, 15 and 4 m
+    vec2 uv=(q+(A.xy*11.+B.xy*6.)/uTile.x)/uTexel-.5; uv=(floor(uv)+smoothstep(.2,.8,fract(uv))+.5)*uTexel; uv=clamp(uv,uTexel*.5,1.-uTexel*.5); // change over from dot to dot within a few metres
+    vec3 C=texture2D(tCol,uv).rgb; vec4 w=texture2D(tKind,uv); w/=max(.01,dot(w,vec4(1.))); float open=w.y+w.z, L0=lum(C);
+    #ifdef LITE
+    vec3 tc=rel(p,36.,23), tg=mix(vec3(1.),rel(p,18.,18),.7), ts=rel(p,21.,20), tp=rel(p,14.,16);
+    #else
+    vec3 tc=rel(p,36.,23), tg=mix(rel(p,18.,18),rel(p.yx,84.,19),.45), ts=mix(rel(p,14.,20),rel(p.yx,63.,20),.5), tp=mix(rel(p,6.,17),rel(p.yx,42.,16),.5);
+    #endif
+    // darker open ground carries bushes, brighter ground wears through to earth: what a 10 m dot averages away
+    vec4 k=w; k.x+=w.y*(.42*smoothstep(.44,.27,L0)+.04); k.z+=w.y*(.04+.20*smoothstep(.34,.46,L0)); k.y+=w.z*.16;
+    // the higher surface wins: crowns stand over grass, grass over earth, so borders follow leaves and tufts, not dots
+    vec4 h=k+vec4((lum(tc)-1.)*.30+mid*.34+big*.12,(lum(tg)-1.)*.2-mid*.14,(lum(ts)-1.)*.2+fine*.22-big*.22,(lum(tp)-1.)*.1+fine*.06); float top=max(max(h.x,h.y),max(h.z,h.w)); vec4 b=max(h-top+.06,0.); b/=dot(b,vec4(1.));
+    vec4 pure=smoothstep(.55,.95,w); vec3 c0=mix(texture(tPal,vec3(uv,0.)).rgb,C,pure.x), c1=mix(texture(tPal,vec3(uv,1.)).rgb,C,pure.y*.8), c2=mix(texture(tPal,vec3(uv,2.)).rgb,C,pure.z), c3=mix(texture(tPal,vec3(uv,3.)).rgb,C,pure.w);
+    c0*=1.+.16*big+.10*mid; c1*=vec3(1.+.12*fine+.07*mid+.04*big,1.+.10*fine+.04*mid,1.+.08*fine+.03*mid); c2*=1.+.13*fine-.08*mid; c3*=1.+.06*fine+.03*mid; // patches a few metres to a few tens of metres wide
+    vec3 n=normalize(vec3(nc.r*2.-1.,.75,1.-nc.g*2.)); float lit=mix(1.,.45+.75*max(0.,dot(n,uSun)),.8);
+    vec3 c=b.x*c0*tc*lit+b.y*c1*mix(vec3(1.),tg,.9)+b.z*c2*mix(vec3(1.),ts,.8)+b.w*c3*mix(vec3(1.),tp,.6);
+    // the same colour settings as the satellite layer around it (photostyle.js)
+    float av=(c.r+c.g+c.b)/3.; c+=(av-c)*mix(-.0627,.35,uNight); c=(c-.5)*mix(1.0638,1.1111,uNight)+.5; c*=mix(1.,.25,uNight);
+    vec2 o=abs(vL)-uTile.x*.5; float out_=max(o.x,o.y)/${HEM.toFixed(1)}*(1.+.5*mid); gl_FragColor=vec4(clamp(c*mix(uAmb,1.,getShadowMask()),0.,1.),uFade*(1.-smoothstep(0.,1.,out_))); }` };
 export const contact = { vertex: /* glsl */`attribute float aA; varying float vA; void main(){ vA=aA; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`, fragment: /* glsl */`uniform float uFade; varying float vA; void main(){ gl_FragColor=vec4(0.02,0.022,0.028,vA*vA*uFade); }` };
 
 /* ---------------- water: rippled, reflecting the Blender sky, with sun glitter ---------------- */
@@ -114,20 +144,20 @@ ${SHADOW_F}
 const SPRITE = /* glsl */`attribute vec4 aI; uniform float uGrow; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE;
   vec3 place(vec3 toward, float h, float sp, vec3 b, out vec3 R, out vec3 Up){ R=normalize(cross(vec3(0.,1.,0.),toward)); Up=cross(toward,R); float span=h*1.16*(sp==1.?1.4:1.); vC=position.xy+.5; return b+vec3(0.,h*.5,0.)+R*position.x*span+Up*position.y*span; }
   vec3 cells(float y){ float e=degrees(asin(clamp(y,-1.,1.))); float k=e<32.?(e-8.)/24.:e<58.?1.+(e-32.)/26.:2.+(e-58.)/27.; k=clamp(k,0.,3.); float c=min(2.,floor(k)); return vec3(c,c+1.,k-c); }`;
-export const tree = { vertex: /* glsl */`${SHADOW_V}\n${SPRITE} uniform vec3 uEye,uSun; flat varying vec3 vRt,vUp,vTo; varying float vD;
-  void main(){ float sp=floor(aI.w), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz; vec3 to=normalize(uEye-b-vec3(0.,h*.5,0.)); vec3 R,Up; vec3 w=place(to,h,sp,b,R,Up); vS=vec2(sp,rnd); vE=cells(to.y); vRt=R; vUp=Up; vTo=to; vD=length(uEye-w);
+export const tree = { vertex: /* glsl */`${SHADOW_V}\n${SPRITE} uniform vec3 uEye,uSun; flat varying vec3 vRt,vUp,vTo; flat varying float vF; varying float vD;
+  void main(){ float sp=mod(floor(aI.w),4.), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz; vec3 to=normalize(uEye-b-vec3(0.,h*.5,0.)); vec3 R,Up; vec3 w=place(to,h,sp,b,R,Up); vS=vec2(sp,rnd); vF=step(4.,aI.w); vE=cells(to.y); vRt=R; vUp=Up; vTo=to; vD=length(uEye-w);
   vec4 worldPosition=vec4(mix(w,b+vec3(0.,h*.6,0.),.35)+uSun*h*.62,1.); vec3 transformedNormal=uSun;
   #include <shadowmap_vertex>
   gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
 fragment: /* glsl */`
 ${SHADOW_F}
- uniform sampler2D tTA,tTN; uniform vec3 uSun,uSunC,uSky,uHaze; uniform float uHazeK,uNight; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE,vRt,vUp,vTo; varying float vD; ${COMMON}
+ uniform sampler2D tTA,tTN; uniform vec3 uSun,uSunC,uSky,uHaze; uniform float uHazeK,uNight; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE,vRt,vUp,vTo; flat varying float vF; varying float vD; ${COMMON}
   vec2 cell(float c){ float x=vS.y>.5?1.-vC.x:vC.x; return (vec2(c,vS.x)+clamp(vec2(x,1.-vC.y),.004,.996))*.25; }
   void main(){ vec4 a=mix(texture2D(tTA,cell(vE.x)),texture2D(tTA,cell(vE.y)),vE.z); float al=a.a; al=(al-.42)/max(fwidth(al),.02)+.5; if(al<.04) discard; vec3 n=mix(texture2D(tTN,cell(vE.x)).rgb,texture2D(tTN,cell(vE.y)).rgb,vE.z)*2.-1.; if(vS.y>.5) n.x=-n.x; vec3 N=normalize(vRt*n.x+vUp*n.y+vTo*n.z);
-    vec3 c=pow(a.rgb,vec3(2.2))*1.42; c=mix(vec3(dot(c,vec3(.3,.55,.15))),c,.80); float r=fract(vS.y*7.13); c*=mix(vec3(.80,.92,.72),vec3(1.22,1.08,.92),r); float sh=getShadowMask(); float nl=dot(N,uSun); float w=max(0.,nl*.78+.22); vec3 tr=vec3(1.05,1.25,.45)*pow(max(0.,dot(-vTo,uSun)),3.)*.35;
+    vec3 c=pow(a.rgb,vec3(2.2))*1.42; c=mix(vec3(dot(c,vec3(.3,.55,.15))),c,.80); float r=fract(vS.y*7.13); c*=mix(vec3(.80,.92,.72),vec3(1.22,1.08,.92),r)*mix(vec3(1.),vec3(.50,.56,.54),vF); float sh=getShadowMask(); float nl=dot(N,uSun); float w=max(0.,nl*.78+.22); vec3 tr=vec3(1.05,1.25,.45)*pow(max(0.,dot(-vTo,uSun)),3.)*.35;
     c*=uSunC*sh*(w+tr*.6)+uSky*(.70+.45*N.y)*1.35; c+=pow(a.rgb,vec3(2.2))*vec3(1.,.66,.36)*uNight*.16*(1.-vC.y); c=haze(c,vD,uHaze,uHazeK); gl_FragColor=vec4(c,clamp(al,0.,1.));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }` };
-export const treeDepth = { vertex: /* glsl */`${SPRITE} uniform vec3 uSun; varying vec2 vZW; void main(){ float sp=floor(aI.w), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz, R, Up; vec3 w=place(uSun,h,sp,b,R,Up); vS=vec2(sp,rnd); vE=cells(uSun.y); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); vZW=gl_Position.zw; }`,
+export const treeDepth = { vertex: /* glsl */`${SPRITE} uniform vec3 uSun; varying vec2 vZW; void main(){ float sp=mod(floor(aI.w),4.), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz, R, Up; vec3 w=place(uSun,h,sp,b,R,Up); vS=vec2(sp,rnd); vE=cells(uSun.y); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); vZW=gl_Position.zw; }`,
   fragment: /* glsl */`#include <packing>\nuniform sampler2D tTA; varying vec2 vC, vZW; flat varying vec2 vS; flat varying vec3 vE; void main(){ vec2 c=(vec2(vE.z<.5?vE.x:vE.y,vS.x)+clamp(vec2(vC.x,1.-vC.y),.004,.996))*.25; if(texture2D(tTA,c).a<.4) discard; gl_FragColor=packDepthToRGBA(.5*vZW.x/vZW.y+.5); }` };

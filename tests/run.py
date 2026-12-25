@@ -8,7 +8,8 @@ Run:    python3 tests/run.py [map|theme|location|mobile]   (no argument: all)
 Screenshots land in tests/shots/ (git-ignored).
 """
 import warnings; warnings.filterwarnings('ignore', category=DeprecationWarning)
-import http.server, threading, functools, os, sys, json, time, math, re, io
+import http.server, threading, functools, os, sys, json, time, math, re, io, tempfile
+import numpy as np
 from PIL import Image, ImageChops, ImageStat
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -717,6 +718,9 @@ with sync_playwright() as p:
     # ------------------------------------------------------------------ photo: satellite globe, terrain, Blender-made streets
     if want('photo'):
         for line in subprocess.run(['node', os.path.join(ROOT, 'tests', 'citygen_check.mjs')], capture_output=True, text=True).stdout.splitlines(): check(*json.loads(line))
+        with tempfile.TemporaryDirectory() as raw:  # the stand-in satellite pictures, as plain bytes for Node
+            for x, y in ((12916, 8126), (12917, 8126)): open(os.path.join(raw, f'{x}_{y}.raw'), 'wb').write(Image.open(os.path.join(ROOT, 'tests', 'real-tiles', '14', str(x), f'{y}.jpg')).convert('RGB').tobytes())
+            r = subprocess.run(['node', os.path.join(ROOT, 'tests', 'ground_check.mjs'), raw], capture_output=True, text=True); lines = r.stdout.splitlines(); check('ground: all checks ran', len(lines) == 8, (len(lines), r.stderr[-300:])); [check(*json.loads(l)) for l in lines]
         PH = f'{BASE}/index.html?debug&life=off'; STREET = '16.30/1.45600/103.81750/-28.0/62'
         streets = "__w.photo.city.C.state==='ready' && !__w.photo.city.busy && __w.photo.city.C.grow===1 && __w.photo.city.C.frames>2"
         box = lambda im, b: [sum(px[i] for px in im.crop(b).getdata()) / ((b[2] - b[0]) * (b[3] - b[1])) for i in range(3)]
@@ -757,6 +761,24 @@ with sync_playwright() as p:
         lctx = browser.new_context(viewport={'width': 1000, 'height': 700}, geolocation={'latitude': 46.0, 'longitude': 8.0, 'accuracy': 10}, permissions=['geolocation']); net = new_net(); ctx, page, errs, net = open_page(browser, ctx=lctx, url=f'{PH}#view=12.50/46.00000/8.00000/0.0/60', net=net); ev = page.evaluate
         idle(page); page.click('.w-locate'); page.wait_for_function("__w.loc.craft.state === 'ready'", timeout=60000); page.wait_for_timeout(3000); idle(page); z = ev("({ e: __w.map.queryTerrainElevation([8, 46]), layer: !!__w.map.getLayer('me-craft3d') })")
         im = shot(page, '24_photo_pin_on_terrain'); check('photo: live location and the Starship work on 3D terrain, with no errors', z['layer'] and z['e'] > 900 and not errs, (z, errs[:2])); ctx.close()
+
+        # sharp ground: the satellite's 10 m dots become forest, lawn and earth with real borders
+        G_ = '15.60/1.45350/103.83350/20.0/45'; edge = lambda im: (lambda a: float(np.abs(a[1:, 1:] * 2 - a[1:, :-1] - a[:-1, 1:]).mean()))(np.asarray(im.convert('L'), dtype=np.float32))
+        for ok in (True, False):
+            net = new_net(); net['real'] = True; ctx = browser.new_context(viewport={'width': 900, 'height': 700})
+            if not ok: net['photo_fail'] = {'satellite'}
+            ctx, page, errs, net = open_page(browser, ctx=ctx, url=f'{PH}#view={G_}', net=net); ev = page.evaluate
+            page.wait_for_function(streets, timeout=200000); idle(page)
+            if ok:
+                q = ev("(() => { const c = __w.photo.city, C = c.C, e = C.view.eye, d = Math.hypot(e[0] - C.view.cx, e[1], e[2] - C.view.cz), k = c.U().uHazeK.value; return { tiles: C.tiles.size, land: [...C.tiles.values()].filter((t) => t.land).length, haze: 1 - Math.exp(-d * d * k * k), d: Math.round(d) }; })()")
+                shot(page, '26_photo_sharp_ground'); check('ground: every tile draws the sorted ground', q['tiles'] >= 2 and q['land'] == q['tiles'], q); check('ground: haze stays under 6 % at the middle of the view, so parks are not greyed out', q['haze'] < 0.06, q)
+                al = ev("new Promise((ok) => { const m = __w.map, gl = m.getCanvas().getContext('webgl2'); m.once('render', () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, d = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) n++; ok(n); }); m.triggerRepaint(); })"); check('ground: tree edges leave no see-through dots (they showed as pale outlines)', al == 0, al)
+                # the bare ground alone, then the plain satellite picture under it, as it was before
+                bare = "(b) => { for (const t of __w.photo.city.C.tiles.values()) t.group.children.forEach((m, i) => { m.visible = !i && b; }); __w.map.triggerRepaint(); }"; page.evaluate(bare, True); page.wait_for_timeout(1500); fine = shot(page, '27_photo_bare_ground'); page.evaluate(bare, False); page.wait_for_timeout(1500); plain = shot(page, '28_photo_plain_satellite'); f = (300, 330, 860, 620); e1, e0 = edge(fine.crop(f)), edge(plain.crop(f))
+                check('ground: open land has at least twice the fine detail of the plain satellite picture', e1 > e0 * 2, (round(e1, 2), round(e0, 2))); check('ground: and keeps the colours of the satellite', max(abs(p - q) for p, q in zip(box(fine, (815, 470, 890, 560)), box(plain, (815, 470, 890, 560)))) < 14, (box(fine, (815, 470, 890, 560)), box(plain, (815, 470, 890, 560))))  # a lawn with no building or tree shadows on it
+            check(f'ground: no console errors {"with" if ok else "without"} the satellite picture', not [e for e in errs if ok or 'satellite' not in e.lower() and '503' not in e], errs[:2])
+            if not ok: check('ground: if the satellite picture fails, the streets still rise on the simple ground', ev("[...__w.photo.city.C.tiles.values()].every((t) => !t.land)") and ev('__w.photo.city.C.buildings') > 200, ev("[...__w.photo.city.C.tiles.values()].map((t) => !!t.land)"))
+            ctx.close()
 
         # failures: each part gives way on its own
         net = new_net(); net['real'] = True; ctx = browser.new_context(viewport={'width': 1000, 'height': 700}); ctx.route('**/assets/photo/kit/**', lambda r: r.fulfill(status=404, body='gone')); ctx, page, errs, net = open_page(browser, ctx=ctx, url=f'{PH}#view={STREET}', net=net); ev = page.evaluate

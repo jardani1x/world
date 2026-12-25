@@ -5,6 +5,8 @@ import { loadThree, sharedRenderer, takeOver, eyeOf } from '../gl.js';
 import { clamp, metresPerPx, smooth, reducedMotion } from '../util.js';
 import { CIRC } from './citygen.js';
 import * as G from './shaders.js';
+import { PHOTO } from './photostyle.js';
+import { reliefNoise } from './groundmap.js';
 
 export const CITY_LAYER = 'photo-city';
 const Z0 = 13.7; // streets begin here
@@ -20,11 +22,11 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
 
   /* ---------------- assets ---------------- */
   async function image(url) { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); const b = await r.blob(); return self.createImageBitmap ? createImageBitmap(b) : new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(b); }); }
-  async function layers(name, size, srgb) { // one image per layer → one texture array, with mipmaps
-    const n = 23, ims = await Promise.all(Array.from({ length: n }, (_, i) => image(`${base}/kit/${phone ? 512 : 1024}/${name}_${String(i).padStart(2, '0')}.webp`)));
+  async function layers(name, size, mean) { // one image per layer → one texture array, with mipmaps
+    const n = 24, ims = await Promise.all(Array.from({ length: n }, (_, i) => image(`${base}/kit/${phone ? 512 : 1024}/${name}_${String(i).padStart(2, '0')}.webp`)));
     const cv = document.createElement('canvas'); cv.width = cv.height = size; const cx = cv.getContext('2d', { willReadFrequently: true }), data = new Uint8Array(size * size * 4 * n);
-    ims.forEach((im, i) => { cx.drawImage(im, 0, 0, size, size); data.set(cx.getImageData(0, 0, size, size).data, size * size * 4 * i); im.close && im.close(); });
-    const t = new T.DataArrayTexture(data, size, size, n); t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = phone ? 4 : 8; t.needsUpdate = true; void srgb; return t;
+    ims.forEach((im, i) => { cx.drawImage(im, 0, 0, size, size); const d = cx.getImageData(0, 0, size, size).data; data.set(d, size * size * 4 * i); im.close && im.close(); if (mean) { const s = [0, 0, 0]; let k = 0; for (let o = 0; o < d.length; o += 4 * 7, k++) for (let c = 0; c < 3; c++) s[c] += d[o + c]; mean[i].set(...s.map((v) => v / k / 255)); } });
+    const t = new T.DataArrayTexture(data, size, size, n); t.format = T.RGBAFormat; t.type = T.UnsignedByteType; t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = phone ? 4 : 8; t.needsUpdate = true; return t;
   }
   async function picture(url) { const im = await image(url), t = new T.Texture(im); t.flipY = false; t.generateMipmaps = true; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = 4; t.needsUpdate = true; return t; }
 
@@ -34,12 +36,12 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     return (loading = (async () => {
       T = await loadThree();
       const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js'), hdr = (n) => new RGBELoader().loadAsync(`${base}/sky/${n}.hdr`);
-      const [tA, tB, tTA, tTN, day, night] = await Promise.all([layers('a', phone ? 512 : 1024), layers('b', phone ? 256 : 512), sprite('trees_a'), sprite('trees_n'), hdr('day'), hdr('night')]);
+      const mean = Array.from({ length: 24 }, () => new T.Vector3(0.5, 0.5, 0.5)), [tA, tB, tTA, tTN, day, night] = await Promise.all([layers('a', phone ? 512 : 1024, mean), layers('b', phone ? 256 : 512), sprite('trees_a'), sprite('trees_n'), hdr('day'), hdr('night')]);
       scene = new T.Scene(); cam = new T.Camera(); cam.matrixAutoUpdate = false; cam.matrixWorldAutoUpdate = false;
       sun = new T.DirectionalLight(0xffffff, 1); sun.castShadow = true; const sz = phone ? 1024 : 2048; sun.shadow.mapSize.set(sz, sz); sun.shadow.autoUpdate = false; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.9; scene.add(sun, sun.target);
       C.sky = { day, night };
-      U = { tA: { value: tA }, tB: { value: tB }, tTA: { value: tTA }, tTN: { value: tTN }, tSky: { value: day }, uGrow: { value: 0 }, uNight: { value: 0 }, uHaze: { value: new T.Color() }, uHazeK: { value: 0 }, uSun: { value: new T.Vector3() }, uSunC: { value: new T.Vector3() }, uSky: { value: new T.Vector3() }, uEye: { value: new T.Vector3() }, uFade: { value: 0 }, uAmb: { value: 0.4 }, uT: { value: 0 }, uLod: { value: 0 } };
-      const lit = (s, o) => new T.ShaderMaterial({ vertexShader: s.vertex, fragmentShader: s.fragment, uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.lights), ...U }, lights: true, depthTest: false, depthWrite: false, ...o });
+      U = { tA: { value: tA }, tB: { value: tB }, tTA: { value: tTA }, tTN: { value: tTN }, tSky: { value: day }, uGrow: { value: 0 }, uNight: { value: 0 }, uHaze: { value: new T.Color() }, uHazeK: { value: 0 }, uSun: { value: new T.Vector3() }, uSunC: { value: new T.Vector3() }, uSky: { value: new T.Vector3() }, uEye: { value: new T.Vector3() }, uFade: { value: 0 }, uAmb: { value: 0.4 }, uT: { value: 0 }, uLod: { value: 0 }, uMean: { value: mean }, tNoise: { value: relief() } };
+      const lit = (s, o, more) => new T.ShaderMaterial({ vertexShader: s.vertex, fragmentShader: s.fragment, uniforms: { ...T.UniformsUtils.clone(T.UniformsLib.lights), ...U, ...more }, lights: true, depthTest: false, depthWrite: false, ...o });
       const over = { blending: T.CustomBlending, blendSrc: T.SrcAlphaFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor };
       mats = {
         wall: G.patchWalls(new T.MeshStandardMaterial({ side: T.DoubleSide, envMapIntensity: 1 }), U),
@@ -47,14 +49,17 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         base: lit(G.base, { depthTest: true, depthWrite: true, depthFunc: T.AlwaysDepth, /* the map's terrain writes the ground about a metre too high; set it right for wheels, feet and shadows */ blending: T.CustomBlending, blendSrc: T.DstColorFactor, blendDst: T.SrcColorFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor }),
         ground: lit(G.ground, { ...over, side: T.DoubleSide }), water: lit(G.water, { ...over, side: T.DoubleSide }),
         contact: new T.ShaderMaterial({ vertexShader: G.contact.vertex, fragmentShader: G.contact.fragment, uniforms: { uFade: U.uFade }, depthTest: false, depthWrite: false, side: T.DoubleSide, ...over }),
-        tree: lit(G.tree, { depthTest: true, depthWrite: true, side: T.DoubleSide, alphaToCoverage: true }),
+        tree: lit(G.tree, { depthTest: true, depthWrite: true, side: T.DoubleSide, alphaToCoverage: true, /* leave the page's own transparency alone, or its background shines through leaf edges as a pale outline */ blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.ZeroFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor }),
         treeDepth: new T.ShaderMaterial({ vertexShader: G.treeDepth.vertex, fragmentShader: G.treeDepth.fragment, uniforms: { uGrow: U.uGrow, uSun: U.uSun, tTA: U.tTA }, side: T.DoubleSide }),
       };
+      // one ground material per tile, each with its own pictures; put back on the shelf when the tile goes
+      C.shelf = []; C.landMat = () => C.shelf.pop() || lit(G.land, { defines: phone ? { LITE: 1 } : {}, depthTest: true, depthWrite: true, depthFunc: T.AlwaysDepth, side: T.DoubleSide, ...over }, { tCol: { value: null }, tKind: { value: null }, tPal: { value: null }, uTile: { value: new T.Vector2() }, uTexel: { value: 1 / 256 } });
       C.quad = new T.PlaneGeometry(1, 1);
       for (let i = 0; i < (phone ? 1 : 2); i++) { const u = new URL('./worker.js', import.meta.url); u.search = new URL(import.meta.url).search; const w = new Worker(u, { type: 'module' }); /* same ?v= as this file */ w.onmessage = ({ data }) => got(data); w.onerror = (e) => { C.error = e.message || 'worker failed'; console.warn('[world] photoreal streets worker:', C.error); }; workers.push(w); }
       C.state = 'ready'; setLook(C.look); attach(); update(); onState(C);
     })().catch((e) => { C.state = 'failed'; C.error = String(e && (e.message || e)); console.warn('[world] photoreal streets unavailable:', C.error); onState(C); }));
   }
+  const relief = () => { const t = new T.DataTexture(reliefNoise(256), 256, 256); t.wrapS = t.wrapT = T.RepeatWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; };
   const sprite = (n) => picture(`${base}/kit/${phone ? 512 : 1024}/${n}.webp`);
 
   function setLook(l) {
@@ -72,7 +77,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     const c = map.getCenter(), n = 2 ** src.max, cx = ((c.lng + 180) / 360 % 1 + 1) % 1 * n, s = Math.sin(clamp(c.lat, -85, 85) * Math.PI / 180), cy = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n, S = CIRC * Math.cos(c.lat * Math.PI / 180) / n, b = map.getBearing() * Math.PI / 180, r = reach(), ahead = r * 0.35 * Math.min(1, map.getPitch() / 60), fx = cx + Math.sin(b) * ahead / S, fy = cy - Math.cos(b) * ahead / S, list = [];
     for (let y = Math.floor(fy - r / S); y <= fy + r / S; y++) for (let x = Math.floor(fx - r / S); x <= fx + r / S; x++) { if (y < 0 || y >= n) continue; const dx = Math.max(0, Math.abs(x + 0.5 - cx) - 0.5), dy = Math.max(0, Math.abs(y + 0.5 - cy) - 0.5), d = Math.hypot(dx, dy) * S; if (d < r) list.push({ key: `${src.max}/${(x % n + n) % n}/${y}`, id: { z: src.max, x: (x % n + n) % n, y }, d: Math.hypot(x + 0.5 - fx, y + 0.5 - fy) }); }
     list.sort((p, o) => p.d - o.d); wanted = list.slice(0, maxTiles).map((t) => t.key);
-    for (const t of list.slice(0, maxTiles)) if (!C.tiles.has(t.key) && !q.has(t.key) && !(failed.get(t.key) > performance.now())) { const w = workers[seq % workers.length], n = ++seq; q.set(t.key, { w, n }); w.postMessage({ key: t.key, n, id: t.id, url: src.url.replace('{z}', t.id.z).replace('{x}', t.id.x).replace('{y}', t.id.y), opt: { maxTrees: phone ? 2600 : 7500 } }); }
+    for (const t of list.slice(0, maxTiles)) if (!C.tiles.has(t.key) && !q.has(t.key) && !(failed.get(t.key) > performance.now())) { const w = workers[seq % workers.length], n = ++seq; q.set(t.key, { w, n }); w.postMessage({ key: t.key, n, id: t.id, url: src.url.replace('{z}', t.id.z).replace('{x}', t.id.x).replace('{y}', t.id.y), sat: PHOTO.satellite.tiles[0].replace('{z}', t.id.z).replace('{x}', t.id.x).replace('{y}', t.id.y), opt: { maxTrees: phone ? 2600 : 7500 } }); }
     for (const k of [...q.keys()]) if (!wanted.includes(k)) cancel(k);
     const spare = [...C.tiles.keys()].filter((k) => !wanted.includes(k)); while (C.tiles.size > maxTiles + 1 && spare.length) drop(spare.shift());
     grow(); onState(C);
@@ -89,7 +94,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     const A = (a, n, norm) => new T.BufferAttribute(a, n, !!norm), S = city.size, g = new T.Group(), nC = Math.sqrt(city.chunks.length), own = [];
     const mk = (attrs, idx, sphere) => { const o = new T.BufferGeometry(); for (const k in attrs) o.setAttribute(k, attrs[k]); if (idx) o.setIndex(new T.BufferAttribute(idx, 1)); o.boundingSphere = sphere; own.push(o); return o; };
     const whole = () => new T.Sphere(new T.Vector3(0, 0, 0), S * 0.72), add = (geo, mat, order) => { const m = new T.Mesh(geo, mat); m.renderOrder = order; m.matrixAutoUpdate = false; m.receiveShadow = true; g.add(m); return m; };
-    const h = S / 2; add(mk({ position: A(new Float32Array([-h, 0, -h, h, 0, -h, h, 0, h, -h, 0, h]), 3) }, new Uint16Array([0, 2, 1, 0, 3, 2]), whole()), mats.base, -20); mats.base.side = T.DoubleSide;
+    const h = S / 2, e = h + (city.gmap ? G.HEM : 0); add(mk({ position: A(new Float32Array([-e, 0, -e, e, 0, -e, e, 0, e, -e, 0, e]), 3) }, new Uint16Array([0, 2, 1, 0, 3, 2]), whole()), city.gmap ? landFor(city, own) : mats.base, -20); mats.base.side = T.DoubleSide;
     if (city.ground.i.length) { const at = { position: A(city.ground.p, 3), aM: A(city.ground.m, 4), aR: A(city.ground.r, 3) }, sp = city.ground.split; if (sp) add(mk(at, city.ground.i.subarray(0, sp), whole()), mats.ground, -19); if (sp < city.ground.i.length) add(mk(at, city.ground.i.subarray(sp), whole()), mats.ground, -17); }
     if (city.water.i.length) add(mk({ position: A(city.water.p, 3) }, city.water.i, whole()), mats.water, -18);
     if (city.ao.i.length) add(mk({ position: A(city.ao.p, 3), aA: A(city.ao.a, 1, true) }, city.ao.i, whole()), mats.contact, -16);
@@ -98,10 +103,16 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       if (c.i.length) { const m = add(mk({ position: A(c.p, 3), normal: A(c.n, 4, true), aUv: A(c.u, 2), aM: A(c.m, 4), aT: A(c.t, 4, true) }, c.i, new T.Sphere(new T.Vector3(cx, c.top / 2, cz), Math.hypot(r, c.top / 2))), mats.wall, 0); m.castShadow = true; m.customDepthMaterial = mats.wallDepth; }
       const t = city.trees[i]; if (t.length) { const o = new T.InstancedBufferGeometry(); o.index = C.quad.index; o.setAttribute('position', C.quad.attributes.position); o.setAttribute('aI', new T.InstancedBufferAttribute(t, 4)); o.instanceCount = t.length / 4; o.boundingSphere = new T.Sphere(new T.Vector3(cx, 8, cz), r + 12); own.push(o); const m = add(o, mats.tree, 1); m.castShadow = true; m.customDepthMaterial = mats.treeDepth; m.frustumCulled = true; }
     });
-    const n = 2 ** city.id.z; Object.assign(city, { group: g, mx: (city.id.x + 0.5) / n, my: (city.id.y + 0.5) / n, own }); city.chunks = city.trees = city.ground = city.water = city.ao = null;
+    const n = 2 ** city.id.z; Object.assign(city, { group: g, mx: (city.id.x + 0.5) / n, my: (city.id.y + 0.5) / n, own }); city.chunks = city.trees = city.ground = city.water = city.ao = city.gmap = null;
     scene.add(g); C.tiles.set(key, city); C.error = ''; dirtyShadow(); grow(); map.triggerRepaint(); onState(C);
   }
-  function drop(k) { const t = C.tiles.get(k); if (!t) return; scene.remove(t.group); for (const o of t.own) o.dispose(); C.tiles.delete(k); dirtyShadow(); }
+  /** the ground of one tile: the satellite picture sorted into kinds by groundmap.js */
+  function landFor(city, own) {
+    const { n, m, col, kind, pal } = city.gmap, mat = C.landMat(), tex = (t, mip) => { t.minFilter = mip ? T.LinearMipmapLinearFilter : T.LinearFilter; t.magFilter = T.LinearFilter; t.generateMipmaps = mip; t.needsUpdate = true; own.push(t); return t; }, u = mat.uniforms;
+    u.tCol.value = tex(new T.DataTexture(col, n, n), true); u.tKind.value = tex(new T.DataTexture(kind, n, n), true); u.tPal.value = tex(new T.DataArrayTexture(pal, m, m, 4), false);
+    u.uTile.value.set(city.size, Math.max(1, Math.round(city.size / 252)) * 252); u.uTexel.value = 1 / n; city.land = mat; return mat;
+  }
+  function drop(k) { const t = C.tiles.get(k); if (!t) return; scene.remove(t.group); for (const o of t.own) o.dispose(); if (t.land) C.shelf.push(t.land); C.tiles.delete(k); dirtyShadow(); }
 
   /* ---------------- drawing ---------------- */
   let shadow = null; const dirtyShadow = () => { shadow = null; };
@@ -117,7 +128,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     const s = 1 / (CIRC * Math.cos(c.lat * Math.PI / 180)); // mercator units per metre here
     const tr = map.transform, pd = args.defaultProjectionData, main = tr.isGlobeRendering && pd.fallbackMatrix ? pd.fallbackMatrix : pd.mainMatrix;
     const P = new T.Matrix4().fromArray(main).multiply(new T.Matrix4().makeTranslation(origin.x, origin.y, 0)).multiply(new T.Matrix4().set(s, 0, 0, 0, 0, 0, s, 0, 0, s, 0, 0, 0, 0, 0, 1));
-    const eye = eyeOf(P.elements); cam.matrixWorld.makeTranslation(...eye); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.projectionMatrix.copy(P).multiply(cam.matrixWorld); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); U.uEye.value.fromArray(eye); U.uT.value = now / 1000 % 1000;
+    const eye = eyeOf(P.elements); cam.matrixWorld.makeTranslation(...eye); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.projectionMatrix.copy(P).multiply(cam.matrixWorld); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); U.uEye.value.fromArray(eye); U.uHazeK.value = Math.min(k.hazeK, 0.22 / Math.max(1, Math.hypot(eye[0] - (mc.x - origin.x) / s, eye[1], eye[2] - (mc.y - origin.y) / s))); /* at most 5 % at the middle of the view: the satellite picture has no haze of ours to match */ U.uT.value = now / 1000 % 1000;
     C.view = { origin, s, P, eye, cam, U, sun, cx: (mc.x - origin.x) / s, cz: (mc.y - origin.y) / s, exposure: k.exposure, night: k.night, streets: C.grow > 0 && C.tiles.size > 0 }; // life.js draws with the same camera, light and shadows
     if (!C.view.streets) return;
     const r = sharedRenderer(T, map, gl);
