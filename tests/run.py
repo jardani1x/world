@@ -311,6 +311,22 @@ with sync_playwright() as p:
         check('map: a style that cannot load is reported in plain words', 'Could not load the map style' in page.text_content('#status'), page.text_content('#status'))
         ctx.close()
 
+    # ------------------------------------------------------------------ fresh: updates show at once
+    if want('fresh'):
+        st = subprocess.run(['node', os.path.join(ROOT, 'tools', 'stamp.mjs'), '--check'], capture_output=True, text=True); V = re.search(r'site-version" content="(\w+)"', open(os.path.join(ROOT, 'index.html')).read())[1]
+        check('fresh: index.html carries the version of the files as they are now', st.returncode == 0, (st.stdout + st.stderr).strip())
+        # a browser holding old copies of the scripts (from before this version) must still get the new ones
+        net = new_net(); net['real'] = True; got = []; ctx = browser.new_context(viewport={'width': 1000, 'height': 700})
+        ctx.route(re.compile(re.escape(BASE) + r'/src/.*'), lambda r: (got.append(r.request.url), r.continue_() if f'?v={V}' in r.request.url or r.request.url.endswith('/lib/earcut.js') else r.fulfill(body='throw new Error("stale copy used")', headers={'content-type': 'application/javascript'}))[1])
+        ctx, page, errs, net = open_page(browser, ctx=ctx, url=f'{BASE}/index.html?debug&look=photo&life=off#view=16.30/1.45600/103.81750/-28.0/62', net=net); ev = page.evaluate
+        page.wait_for_function("__w.photo.city.C.state==='ready' && !__w.photo.city.busy && __w.photo.city.C.grow===1", timeout=200000); names = {u.split('/src/')[1].split('?')[0] for u in got}
+        check('fresh: every script, the style sheet and the background worker are asked for by version, so old cached copies are never used', not errs and {'main.js', 'style.css', 'photo/city.js', 'photo/worker.js', 'photo/citygen.js', 'util.js'} <= names, (sorted(names), [e[-200:] for e in errs[:2]]))
+        ev('__w.fresh.check()'); page.wait_for_timeout(300); check('fresh: no notice while this is the latest version; the version is named under Places', ev("document.getElementById('newVersion').hidden") and V in ev("document.getElementById('siteVersion').textContent"))
+        page.route(re.compile(r'.*[?&]fresh=\d+.*'), lambda r: r.fulfill(body='<meta name="site-version" content="abcd1234">', headers={'content-type': 'text/html'}))
+        ev('window.__old = true; __w.fresh.check()'); page.wait_for_selector('#newVersion:not([hidden])', timeout=5000); shot(page, '30_new_version'); page.click('#newVersion'); page.wait_for_function('!window.__old && window.__w && __w.styleReady()', timeout=30000)
+        check('fresh: when a newer version is published a button offers it, and tapping reloads the page on the same view', '#view=16.30/1.45600/103.81750' in page.url, page.url)
+        ctx.close()
+
     # ------------------------------------------------------------------ theme
     if want('theme'):
         ctx, page, errs, net = open_page(browser, 1440, 900, scheme='dark')
@@ -701,7 +717,7 @@ with sync_playwright() as p:
     # ------------------------------------------------------------------ photo: satellite globe, terrain, Blender-made streets
     if want('photo'):
         for line in subprocess.run(['node', os.path.join(ROOT, 'tests', 'citygen_check.mjs')], capture_output=True, text=True).stdout.splitlines(): check(*json.loads(line))
-        PH = f'{BASE}/index.html?debug'; STREET = '16.30/1.45600/103.81750/-28.0/62'
+        PH = f'{BASE}/index.html?debug&life=off'; STREET = '16.30/1.45600/103.81750/-28.0/62'
         streets = "__w.photo.city.C.state==='ready' && !__w.photo.city.busy && __w.photo.city.C.grow===1 && __w.photo.city.C.frames>2"
         box = lambda im, b: [sum(px[i] for px in im.crop(b).getdata()) / ((b[2] - b[0]) * (b[3] - b[1])) for i in range(3)]
         net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, 1280, 800, url=PH, net=net); ev = page.evaluate
@@ -752,6 +768,35 @@ with sync_playwright() as p:
         pctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, color_scheme='light'); net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, ctx=pctx, url=f'{PH}#view=16.60/1.45270/103.81950/30.0/60', net=net); ev = page.evaluate; got = []; page.on('request', lambda r: got.append(r.url))
         page.wait_for_function(streets, timeout=200000); idle(page); ph = ev("(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return [b.left, b.right, b.height]; }; return { phone: __w.photo.phone, tiles: __w.photo.city.C.tiles.size, tri: __w.photo.city.C.info.triangles, search: r('.search'), seg: r('#themeSwitch'), look: r('#btnLook'), over: document.getElementById('topbar').scrollWidth > innerWidth }; })()"); shot(page, '25_photo_phone_streets')
         check('photo: a phone gets the light version (small textures, at most 5 tiles) and the top bar still fits', ph['phone'] and ph['tiles'] <= 5 and not ph['over'] and ph['seg'][1] <= 390 and ph['search'][1] - ph['search'][0] > 80 and not any('/kit/1024/' in u for u in got) and not errs, (ph, errs[:2])); ctx.close()
+
+    # ------------------------------------------------------------------ life: traffic, people, animals, birds, planes
+    if want('life'):
+        for line in subprocess.run(['node', os.path.join(ROOT, 'tests', 'life_check.mjs')], capture_output=True, text=True).stdout.splitlines(): check(*json.loads(line))
+        LF = f'{BASE}/index.html?debug&look=photo'; CROSS = '18.60/1.45230/103.82020/300.0/58'; READY = "__w.photo.life.L.state==='ready' && __w.photo.city.C.grow===1 && !__w.photo.city.busy && __w.photo.life.sim.S.cars.length>20 && __w.photo.life.L.frames>6"
+        SEEN = "(() => { const L = __w.photo.life, d = L.L.drawn, n = (...k) => k.reduce((a, b) => a + (d[b] || 0), 0); return { state: L.L.state, error: L.L.error, cars: n('sedan', 'hatch', 'suv', 'van', 'truck', 'bus', 'bus2', 'motorbike'), people: n('man', 'woman', 'student'), birds: n('bird'), planes: n('airliner'), tris: L.L.info && L.L.info.triangles, calls: L.L.info && L.L.info.calls, frames: L.L.frames }; })()"
+        net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, 1280, 800, url=f'{LF}#view={CROSS}', net=net); ev = page.evaluate; page.wait_for_function(READY, timeout=240000); ev('__w.photo.life.L.fixed = true'); s = ev(SEEN)
+        check('life: a street in Sembawang has traffic and people on it, on by default', s['state'] == 'ready' and s['cars'] > 15 and s['people'] > 15 and s['calls'] < 60, s)
+        a = shot(page, '40_life_street_day'); where = "__w.photo.life.sim.S.cars.map((c) => [c.id, c.T.id, c.e, Math.round(c.d * 10)])"; p0 = {c[0]: c[1:] for c in ev(where)}; page.wait_for_timeout(2500); p1 = {c[0]: c[1:] for c in ev(where)}; both = [k for k in p0 if k in p1]; moved = sum(p0[k] != p1[k] for k in both)
+        check('life: they move', moved > len(both) * 0.5 and len(both) > 10, (moved, len(both)))
+        page.keyboard.press('m'); page.wait_for_timeout(300); f0 = ev('__w.photo.life.L.frames'); idle(page); o = ev("({ layer: !!__w.map.getLayer('photo-life'), pressed: document.querySelector('.w-life').getAttribute('aria-pressed'), saved: JSON.parse(localStorage.getItem('world-3d')).life, frames: __w.photo.life.L.frames })")
+        check('life: M or the button clears the streets, stops the constant redrawing, and is remembered', not o['layer'] and o['pressed'] == 'false' and o['saved'] is False and o['frames'] == f0, o)
+        page.click('.w-life'); page.wait_for_function('__w.photo.life.L.frames > %d && __w.photo.life.sim.S.cars.length > 15' % (f0 + 3), timeout=60000); check('life: the button brings them back', ev("document.querySelector('.w-life').getAttribute('aria-pressed')") == 'true')
+        for t in ('dark', 'light', 'dark'): ev(f"document.querySelector('[data-theme-pref={t}]').click()"); page.wait_for_timeout(120)
+        f0 = ev('__w.photo.life.L.frames'); page.wait_for_function(f"__w.styleReady() && !!__w.map.getLayer('photo-life') && __w.photo.life.L.frames > {f0} + 6", timeout=90000); n = shot(page, '41_life_street_night'); st = ev("({ order: ['photo-city', 'photo-life'].map((i) => __w.map.style._order.indexOf(i)), night: __w.photo.life.sim.S.night, birds: __w.photo.life.sim.S.flocks.length })")
+        check('life: at night the streets are quieter and darker, and the movers are drawn over the streets', st['night'] == 1 and 0 < st['order'][0] < st['order'][1] and mean_lum(n, (100, 120, 1100, 740)) < mean_lum(a, (100, 120, 1100, 740)) * 0.6, st)
+        ev("__w.setLook('map')"); page.wait_for_function('__w.styleReady()', timeout=30000); idle(page); check('life: the drawn map has no movers and hides the button', not ev("!!__w.map.getLayer('photo-life') || !!__w.map.getLayer('photo-flights')") and not page.is_visible('.w-life')); check('life: no console errors on the street', not errs, [e[-300:] for e in errs[:3]]); ctx.close()
+
+        net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, 1280, 800, url=LF, net=net); ev = page.evaluate; page.wait_for_function("__w.photo.flights.Q.state==='ready' && __w.photo.flights.Q.frames>4", timeout=90000); g = ev("({ seen: __w.photo.flights.Q.seen, all: __w.photo.flights.list.length, u: __w.photo.flights.list.map((f) => f.u), order: ['photo-globe', 'photo-flights'].map((i) => __w.map.style._order.indexOf(i)) })"); shot(page, '42_life_globe'); page.wait_for_timeout(1500); u = ev('__w.photo.flights.list.map((f) => f.u)')
+        check('life: airliners fly over the globe, hidden on the far side, and move', 20 < g['seen'] < g['all'] and 0 <= g['order'][0] < g['order'][1] and sum(x != y for x, y in zip(g['u'], u)) > 80, {k: g[k] for k in ('seen', 'all', 'order')})
+        ev("__w.setProjection('mercator')"); page.wait_for_timeout(1500); f0 = ev('__w.photo.flights.Q.frames'); page.wait_for_function(f'__w.photo.flights.Q.frames > {f0} + 2', timeout=30000); shot(page, '43_life_flat'); check('life: they fly over the flat map too', ev('__w.photo.flights.Q.seen') > 60); ev("__w.setProjection('globe')")
+        ev('__w.map.jumpTo({ center: [103.85, 1.40], zoom: 11.6, pitch: 55 })'); page.wait_for_function("__w.photo.life.L.state==='ready' && __w.photo.life.sim.S.planes.length >= 4", timeout=90000); page.wait_for_function('__w.photo.life.L.drawn.airliner > 0', timeout=90000); f0 = ev('__w.photo.flights.Q.frames'); page.wait_for_timeout(900); shot(page, '44_life_planes'); check('life: closer in, single airliners cross the sky instead', ev('__w.photo.flights.Q.frames') == f0 and ev('__w.photo.life.sim.S.cars.length') == 0); check('life: no console errors on the globe', not [e for e in errs if 'calculateFogMatrix' not in e], errs[:3]); ctx.close()
+
+        rctx = browser.new_context(viewport={'width': 900, 'height': 600}, reduced_motion='reduce'); net = new_net(); ctx, page, errs, net = open_page(browser, ctx=rctx, url=LF, net=net); page.wait_for_timeout(500); check('life: it starts switched off when your device asks for less motion', page.evaluate("document.querySelector('.w-life').getAttribute('aria-pressed') === 'false' && !__w.map.getLayer('photo-flights')")); ctx.close()
+        fctx = browser.new_context(viewport={'width': 900, 'height': 600}); fctx.route('**/life/life.bin*', lambda r: r.fulfill(status=404, body='gone')); net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, ctx=fctx, url=f'{LF}#view=16.30/1.45600/103.81750/-28.0/62', net=net); page.wait_for_function("__w.photo.life.L.state === 'failed' && __w.photo.city.C.grow === 1 && __w.photo.city.C.frames > 2", timeout=200000); check('life: if the models cannot load, the streets still work without them', not [e for e in errs if 'pageerror' in e], errs[:2]); ctx.close()
+
+        pctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, geolocation={'latitude': 1.4523, 'longitude': 103.8202, 'accuracy': 12}, permissions=['geolocation']); net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, ctx=pctx, url=f'{LF}#view={CROSS}', net=net); ev = page.evaluate; page.wait_for_function(READY.replace('>20', '>5'), timeout=240000); s = ev(SEEN); page.tap('.w-locate'); page.wait_for_selector('#speedo:not([hidden])', timeout=60000); page.wait_for_timeout(1500)
+        r = ev("(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); }; return { life: r('.w-life'), speedo: r('#speedo'), locate: r('.w-locate'), cap: [__w.photo.life.sim.S.caps.cars, __w.photo.life.sim.S.caps.people], ms: __w.photo.life.L.minMs }; })()"); shot(page, '45_life_phone')
+        check('life: a phone draws fewer movers at about 30 frames a second, and the button clears the speedometer', r['cap'][0] <= 110 and r['cap'][1] <= 110 and r['ms'] == 33 and r['life'][3] <= r['speedo'][1] and r['life'][2] - r['life'][0] >= 28 and not errs, (r, s, errs[:2])); ctx.close()
 
     if want('mobile'):
         mctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, color_scheme='dark',

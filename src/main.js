@@ -12,6 +12,7 @@ import { createLocation } from './location.js';
 import { createNews } from './news.js';
 import { createSpeedo } from './speedo.js';
 import { createPhoto, buildPhotoStyle } from './photo/index.js';
+import { watchForUpdates } from './fresh.js';
 
 const store = createStore(CFG.store);
 const saved = store.get();
@@ -104,6 +105,10 @@ const theme = createTheme({
   onChange: (t) => { loc.setTheme(t); photo.setLook(t); loadStyle(t); },
 });
 loc.setTheme(theme.resolved); photo.setLook(theme.resolved);
+/* moving things in the photo view: on unless you turned them off, or your device asks for less motion */
+const lifeParam = (/[?&]life=(on|off)\b/.exec(location.search) || [])[1];
+let life = lifeParam ? lifeParam === 'on' : typeof saved.life === 'boolean' ? saved.life : !reducedMotion();
+photo.setLife(life);
 document.body.classList.toggle('photo', look === 'photo'); photo.setOn(look === 'photo');
 loadStyle(theme.resolved);
 
@@ -115,6 +120,14 @@ function setLook(l) {
 }
 btnLook.addEventListener('click', () => setLook(look === 'photo' ? 'map' : 'photo')); syncLookButton();
 map.on('zoom', photo.onZoom);
+
+/* ---------------- street life on / off: a map button under ◎, photo view only ---------------- */
+const btnLife = document.createElement('button'); btnLife.type = 'button'; btnLife.className = 'w-life';
+btnLife.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="13.4" cy="4.4" r="2.1" fill="currentColor"/><path d="M12.6 8.2l-1.5 5.6 3 3.1.8 4.6M11.1 13.8l-1.4 3.9-3 3.4M12.4 8.4l-3.3 1.8-1 3.1M12.9 8.6l2.2 2.9 3 .8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+map.addControl({ onAdd() { const d = document.createElement('div'); d.className = 'maplibregl-ctrl maplibregl-ctrl-group w-lifebox'; d.appendChild(btnLife); return d; }, onRemove() {} }, 'top-right');
+function syncLife() { btnLife.setAttribute('aria-pressed', String(life)); btnLife.title = life ? 'Traffic, people, animals and planes are moving (M): tap to clear them' : 'Tap for moving traffic, people, animals and planes (M)'; btnLife.setAttribute('aria-label', btnLife.title); }
+function setLife(v) { life = !!v; store.set({ life }); photo.setLife(life); syncLife(); }
+btnLife.addEventListener('click', () => setLife(!life)); syncLife();
 
 /* ---------------- globe / flat ---------------- */
 const btnProj = $('#btnProj');
@@ -153,6 +166,7 @@ function goTo(p) {
 const search = createSearch({ goTo, isNarrow: () => innerWidth <= 760 });
 const news = createNews({ map, loc, store }); // live news near you, or wherever you tap
 const speedo = createSpeedo({ loc }); // mini speedometer while location is on
+const fresh = watchForUpdates(); // "New version ready" when the site has been updated since this page loaded
 
 /* ---------------- zoom hint, view link and remembered view ---------------- */
 const hint = $('#zoomHint');
@@ -190,6 +204,7 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'g' || e.key === 'G') btnProj.click();
   else if (e.key === 'n' || e.key === 'N') news.toggle();
   else if (e.key === 'p' || e.key === 'P') btnLook.click();
+  else if ((e.key === 'm' || e.key === 'M') && look === 'photo') btnLife.click();
   else if (e.key === 'Escape' && news.N.open) news.close();
 });
 
@@ -204,5 +219,5 @@ document.body.classList.add('ready');
 
 /* debug / test hooks (?debug) */
 if (/[?&]debug\b/.test(location.search)) {
-  window.__w = { map, PLACES, CFG, goTo, theme, loc, setProjection, fitZoom, styleReady: () => styleReady, styleUrl: () => styleUrl, BUILDINGS_ID, search, news, speedo, photo, setLook, look: () => look };
+  window.__w = { map, PLACES, CFG, goTo, theme, loc, setProjection, fitZoom, styleReady: () => styleReady, styleUrl: () => styleUrl, BUILDINGS_ID, search, news, speedo, photo, fresh, setLook, setLife, look: () => look };
 }

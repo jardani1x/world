@@ -1,0 +1,61 @@
+# Publishes the site to GitHub Pages together with fresh news snapshots (news/<cc>.json).
+# Runs on every push to main and hourly, so headlines are at most about an hour old.
+# One-time setup: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+name: Deploy site with fresh news
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 * * * *' # hourly, off the top of the hour when GitHub's scheduler is busiest
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check that Pages is set to GitHub Actions
+        # while the source is still "Deploy from a branch", do nothing instead of failing every hour
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          type=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null) || type=unknown
+          echo "type=$type" >> "$GITHUB_OUTPUT"
+          if [ "$type" = legacy ]; then echo '::notice::Nothing was deployed. Set Settings > Pages > Source to "GitHub Actions" to publish hourly headlines.'; fi
+      - uses: actions/checkout@v7
+        if: steps.source.outputs.type != 'legacy'
+      - uses: actions/setup-node@v7
+        if: steps.source.outputs.type != 'legacy'
+        with:
+          node-version: 24
+      - name: Stamp the version, so browsers never mix old and new files
+        if: steps.source.outputs.type != 'legacy'
+        run: node tools/stamp.mjs
+      - name: Fetch news snapshots (Google News RSS)
+        if: steps.source.outputs.type != 'legacy'
+        # a failed fetch keeps the snapshots already live; the site deploys either way
+        continue-on-error: true
+        run: node tools/build_news.mjs --out news
+      - uses: actions/configure-pages@v6
+        if: steps.source.outputs.type != 'legacy'
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.source.outputs.type != 'legacy'
+        with:
+          path: .
+      - id: deployment
+        if: steps.source.outputs.type != 'legacy'
+        uses: actions/deploy-pages@v5

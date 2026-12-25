@@ -25,6 +25,12 @@ const EARTH_F = /* glsl */`uniform sampler2D tDay,tNight,tCloud,tRelief; uniform
 const AIR_F = /* glsl */`uniform vec3 uEye,uSun; uniform float uFade,uR; varying vec3 vP;
   void main(){ vec3 ro=uEye, rd=normalize(vP*uR-uEye); float b=dot(ro,rd); vec3 p=ro-rd*b; float h=length(p); float t=clamp((h-1.)/(uR-1.),0.,1.); vec3 n=p/h; float mu=dot(n,uSun); float dens=exp(-t*5.2)*(1.-t)*smoothstep(.975,.995,h); vec3 air=mix(vec3(1.,.36,.12),vec3(.25,.52,1.),smoothstep(-.10,.24,mu)); float day=smoothstep(-.24,.16,mu); vec3 col=air*dens*day*1.35; col=1.-exp(-col*1.6); col=pow(col,vec3(1./2.2))*uFade; gl_FragColor=vec4(col,max(col.r,max(col.g,col.b))); }`;
 
+/** the sun stands over the viewer's shoulder by day; in dark mode it has nearly set, leaving a lit rim and the city lights */
+export function sunFor(eye, look, out) {
+  const l = Math.hypot(...eye), v = eye.map((q) => q / l), h = Math.hypot(v[0], v[2]), e = h > 1e-3 ? [v[2] / h, 0, -v[0] / h] : [1, 0, 0], n = [v[1] * e[2] - v[2] * e[1], v[2] * e[0] - v[0] * e[2], v[0] * e[1] - v[1] * e[0]], k = look === 'night' ? [-0.56, -0.80, 0.22] : [0.80, -0.52, 0.30];
+  return out.set(...[0, 1, 2].map((i) => v[i] * k[0] + e[i] * k[1] + n[i] * k[2])).normalize();
+}
+
 export function createGlobe({ map, phone, base = 'assets/photo', onState = () => {} }) {
   const E = { state: 'idle', look: 'day', on: true, clouds: true, frames: 0 }; let T, scene, cam, U, loading = null, m1, m2;
   async function tex(n, srgb) { const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(`${n} did not load`)); i.src = `${base}/earth/${n}.webp`; }), t = new T.Texture(im); t.flipY = false; t.wrapS = T.RepeatWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = phone ? 4 : 8; t.needsUpdate = true; void srgb; return t; }
@@ -42,9 +48,7 @@ export function createGlobe({ map, phone, base = 'assets/photo', onState = () =>
   function render(gl, args) {
     const z = map.getZoom(), tr = map.transform; if (!tr.isGlobeRendering || z > FADE[1]) return; const f = 1 - smooth(FADE[0], FADE[1], z); if (f <= 0) return;
     const P = new T.Matrix4().fromArray(args.defaultProjectionData.mainMatrix), eye = eyeOf(P.elements); cam.matrixWorld.makeTranslation(...eye); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.projectionMatrix.copy(P).multiply(cam.matrixWorld); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); U.uEye.value.fromArray(eye);
-    // the sun stands over the viewer's shoulder by day; in dark mode it has nearly set, leaving a lit rim and the city lights
-    const v = new T.Vector3(...eye).normalize(), east = new T.Vector3(v.z, 0, -v.x); if (east.lengthSq() < 1e-6) east.set(1, 0, 0); east.normalize(); const north = new T.Vector3().crossVectors(v, east), nt = E.look === 'night';
-    if (nt) U.uSun.value.copy(v).multiplyScalar(-0.56).addScaledVector(east, -0.80).addScaledVector(north, 0.22).normalize(); else U.uSun.value.copy(v).multiplyScalar(0.80).addScaledVector(east, -0.52).addScaledVector(north, 0.30).normalize();
+    sunFor(eye, E.look, U.uSun.value);
     U.uFade.value = f; U.uCloud.value = E.clouds ? smooth(4.6, 2.6, z) || (z < 2.6 ? 1 : 0) : 0; const r = sharedRenderer(T, map, gl); r.shadowMap.enabled = false; takeOver(r, gl, { tone: T.ACESFilmicToneMapping, exposure: 1.0 }); r.render(scene, cam); r.resetState(); E.frames++;
   }
   return { load, attach, E, setLook(l) { E.look = l; map.triggerRepaint(); }, setOn(v) { E.on = v; if (!v) { try { if (map.getLayer(GLOBE_LAYER)) map.removeLayer(GLOBE_LAYER); } catch (e) { /* mid-swap */ } } else attach(); } };
