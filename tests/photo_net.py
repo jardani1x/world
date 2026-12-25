@@ -18,6 +18,8 @@ def _sample(a, lon, lat):
     g = lambda yy, xx: a[np.clip(yy, 0, h - 1)][:, xx % w].astype(np.float32); return (g(y0, x0) * (1 - tx) + g(y0, x0 + 1) * tx) * (1 - ty) + (g(y0 + 1, x0) * (1 - tx) + g(y0 + 1, x0 + 1) * tx) * ty
 
 def picture(kind, z, x, y):
+    f = os.path.join(ROOT, 'tests', 'real-tiles', str(z), str(x), f'{y}.jpg')
+    if kind == 'satellite' and os.path.exists(f): return open(f, 'rb').read()  # drawn by tests/make_satellite.mjs, not a real picture
     lon, lat = _grid(z, x, y); a = _sample(_img('day_4k', 'RGB') if kind != 'lights' else _img('night_4k', 'RGB'), lon, lat)
     if kind == 'satellite' and z >= 9:  # 10 m texture so close views are not one flat colour
         a = np.full_like(a, 0) + np.array([104, 112, 92], np.float32); rng = np.random.default_rng((z * 7919 + x) * 104729 + y); n = np.zeros((256, 256), np.float32)
