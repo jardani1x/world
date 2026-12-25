@@ -8,7 +8,7 @@ import trees as TR
 A = argparse.ArgumentParser(); A.add_argument('city'); A.add_argument('out'); A.add_argument('shots', nargs='*', default=['day', 'dusk']); A.add_argument('--width', type=int, default=1920); A.add_argument('--samples', type=int, default=64); A.add_argument('--trees', type=int, default=14000); A = A.parse_args(); os.makedirs(A.out, exist_ok=True)
 KIT = os.path.join(OUT, 'kit', '1024'); BAY = [3.0, 3.6, 4.0, 3.4, 3.0, 3.0, 3.6, 6.0, 4.0, 4.0]; SPAN = [24, 24, 4, 4, 8, 24, 10, 6, 18, 18, 14, 6, 24]
 #          camera lon, lat, height m · looks at lon, lat, height m · lens · sun elevation, azimuth
-SHOTS = {'day': dict(cam=(103.8172, 1.4478, 205), at=(103.8203, 1.4545, 5), lens=30, el=25, az=244, lit=0.0), 'dusk': dict(cam=(103.8236, 1.4478, 120), at=(103.8184, 1.4534, 18), lens=28, el=1.2, az=287, lit=1.0)}
+SHOTS = {'day': dict(cam=(5.11053, 52.0621, 330), at=(5.11568, 52.06618, 0), lens=30, el=28, az=244, lit=0.0), 'dusk': dict(cam=(5.11654, 52.06262, 210), at=(5.11332, 52.06618, 0), lens=30, el=1.2, az=287, lit=1.0)}  # Utrecht, along its canals; move these for another place
 
 man = json.load(open(os.path.join(A.city, 'city.json'))); T0 = man[0]; TY = {'Float32Array': np.float32, 'Uint8Array': np.uint8, 'Int8Array': np.int8, 'Uint32Array': np.uint32}
 def arr(t, k, w): return np.fromfile(os.path.join(A.city, f"{t['name']}.{k}"), TY[t['parts'][k][0]]).reshape(-1, w)
@@ -106,7 +106,8 @@ def city(shot):
         o = off(t); p, m, r, i = to_b(arr(t, 'gp', 3), o), arr(t, 'gm', 4), arr(t, 'gr', 3), arr(t, 'gi', 3).astype(np.int64); order = np.arange(len(i)) / max(1, len(i)); sp = t['split'] // 3; z = np.where(np.arange(len(i)) < sp, 0.01 + 0.03 * np.arange(len(i)) / max(1, sp), 0.08 + 0.14 * order)
         for l in np.unique(m[i[:, 0], 0]):
             s = m[i[:, 0], 0] == l; tri = i[s]; v = p[tri].reshape(-1, 3).copy(); v[:, 2] = np.repeat(z[s], 3); G.setdefault(int(l), []).append((v, m[tri].reshape(-1, 4), r[tri].reshape(-1, 3)))
-        if len(arr(t, 'wi', 3)): v = to_b(arr(t, 'wp', 3), o); v[:, 2] = 0.055; mesh('water', v, arr(t, 'wi', 3)[:, ::-1], wm)
+        if len(arr(t, 'wi', 3)):  # a canal can be mapped as an area and as a line: keep the two apart and facing up, or Cycles draws one of them black
+            v = to_b(arr(t, 'wp', 3), o); v[:, 2] = 0.055 + np.linspace(0, 0.05, len(v)); q = arr(t, 'wi', 3)[:, ::-1].copy(); a, b, c = v[q[:, 0]], v[q[:, 1]], v[q[:, 2]]; down = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]) < 0; q[down] = q[down][:, ::-1]; mesh('water', v, q, wm)
         ks = m[:, 2] & 15; roads.append((p, ks, r, i))
     for l, parts in G.items(): v, m, r = (np.concatenate(q) for q in zip(*parts)); mesh(f'ground{l}', v, np.arange(len(v)).reshape(-1, 3), ground_material(l, lit), {'al': r[:, 0], 'ac': r[:, 1], 'hw': r[:, 2], 'kind': (m[:, 2] & 15) * 1.0})
     return roads
@@ -171,6 +172,6 @@ def build(name):
     roads = city(k); plant(cam, aim); cars(roads, cam, k['lit'])
     if k['lit']: lamps(roads, cam); s.cycles.use_light_tree = True
     s.cycles.max_bounces = 5; s.cycles.diffuse_bounces = 2; s.cycles.glossy_bounces = 3; s.cycles.transmission_bounces = 2; s.cycles.sample_clamp_indirect = 4; s.view_settings.exposure = 0.6 if k['lit'] else 0.25
-    im = s.render.image_settings; im.file_format = 'PNG'; im.color_mode = 'RGB'; s.render.filepath = os.path.join(A.out, f'sembawang_{name}.png'); bpy.ops.render.render(write_still=True); print(f'[city] {name} → {s.render.filepath}', flush=True)
+    im = s.render.image_settings; im.file_format = 'PNG'; im.color_mode = 'RGB'; s.render.filepath = os.path.join(A.out, f'town_{name}.png'); bpy.ops.render.render(write_still=True); print(f'[city] {name} → {s.render.filepath}', flush=True)
 
 for q in A.shots: build(q)

@@ -79,8 +79,8 @@ from datetime import datetime, timezone, timedelta
 def reverse_for(lat, lon):
     if 1.445 < lat < 1.46 and 103.76 < lon < 103.785:  # the shape that tripped the first version: a statistical region, no city
         return {'place_id': 4, 'address': {'road': 'Woodlands Avenue 3', 'suburb': 'Woodlands', 'state': 'North Region', 'postcode': '730000', 'country': 'Singapore', 'country_code': 'sg'}}
-    if 1.40 < lat < 1.50 and 103.75 < lon < 103.88:
-        return {'place_id': 1, 'address': {'road': 'Admiralty Link', 'suburb': 'Sembawang', 'city': 'Singapore', 'postcode': '750437', 'country': 'Singapore', 'country_code': 'sg'}}
+    if 1.23 < lat < 1.34 and 103.80 < lon < 103.92:
+        return {'place_id': 1, 'address': {'road': 'Bayfront Avenue', 'suburb': 'Marina Bay', 'city': 'Singapore', 'postcode': '018956', 'country': 'Singapore', 'country_code': 'sg'}}
     if 25.9 < lat < 26.1 and -97.3 < lon < -97.0:
         return {'place_id': 2, 'address': {'town': 'Starbase', 'county': 'Cameron County', 'state': 'Texas', 'country': 'United States', 'country_code': 'us'}}
     if -60 < lat < 60 and (-150 < lon < -110 or 160 < lon <= 180):
@@ -92,12 +92,12 @@ def arts(tag, n, start=3, step=37, extra=()):
     out = [{'url': f'https://news.example/{tag.lower().replace(" ", "-")}/{i}', 'url_mobile': '', 'title': f'{tag} story {i}', 'seendate': seen(start + i * step),
             'socialimage': f'https://news.example/img/{i}.jpg', 'domain': 'news.example', 'language': 'English', 'sourcecountry': 'Singapore'} for i in range(n)]
     return list(extra) + out
-XSS = '<img src=x onerror="window.__xss=1">Sembawang &amp; the park connector'
+XSS = '<img src=x onerror="window.__xss=1">Marina Bay &amp; the park connector'
 def gdelt_answer(q):
-    if '"Sembawang"' in q:  # two stories, one syndicated twice, one hostile title
-        return {'articles': arts('Sembawang', 1, extra=[
-            {'url': 'https://news.example/sem/xss', 'title': XSS, 'seendate': seen(1), 'domain': 'news.example', 'sourcecountry': 'Singapore', 'language': 'English', 'socialimage': 'javascript:alert(1)'},
-            {'url': 'https://other.example/sem/syndicated', 'title': 'Sembawang story 0', 'seendate': seen(2), 'domain': 'other.example', 'sourcecountry': 'Singapore', 'language': 'English', 'socialimage': ''},
+    if '"Marina Bay"' in q:  # two stories, one syndicated twice, one hostile title
+        return {'articles': arts('Marina Bay', 1, extra=[
+            {'url': 'https://news.example/bay/xss', 'title': XSS, 'seendate': seen(1), 'domain': 'news.example', 'sourcecountry': 'Singapore', 'language': 'English', 'socialimage': 'javascript:alert(1)'},
+            {'url': 'https://other.example/bay/syndicated', 'title': 'Marina Bay story 0', 'seendate': seen(2), 'domain': 'other.example', 'sourcecountry': 'Singapore', 'language': 'English', 'socialimage': ''},
             {'url': 'javascript:alert(1)', 'title': 'bad link', 'seendate': seen(2), 'domain': 'x', 'sourcecountry': '', 'language': 'English', 'socialimage': ''}])}
     if '"Singapore"' in q: return {'articles': arts('Singapore', 8)}
     if '"Starbase"' in q: return {'articles': arts('Starbase', 6)}
@@ -206,7 +206,7 @@ def offset(lat, lon, metres, bearing):  # destination point on a sphere
 
 only = sys.argv[1:]
 want = lambda k: not only or k in only
-HOME = (1.4599, 103.8130)  # lat, lon — the open square in the fixture's tower block
+HOME = (1.2834, 103.8607)  # lat, lon — the open square in the fixture's tower block
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path=CHROME, args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
@@ -237,7 +237,7 @@ with sync_playwright() as p:
               (round(mean_lum(g0, (cx - 40, cy - 40, cx + 40, cy + 40)), 1), round(mean_lum(g0, (5, 70, 85, 150)), 1)))
 
         # 3D buildings at the fixture's tower block
-        ev("__w.map.jumpTo({ center: [103.8130, 1.4599], zoom: 16, pitch: 60, bearing: -20 })"); idle(page); page.wait_for_timeout(300)
+        ev("__w.map.jumpTo({ center: [103.8607, 1.2834], zoom: 16, pitch: 60, bearing: -20 })"); idle(page); page.wait_for_timeout(300)
         b1 = shot(page, '02_buildings_light')
         globe_close = ev("!!__w.map.transform.isGlobeRendering")
         # MapLibre 5.24.1 does not return 3D features from queryRenderedFeatures under the globe projection, so query on the flat map
@@ -319,13 +319,13 @@ with sync_playwright() as p:
         # a browser holding old copies of the scripts (from before this version) must still get the new ones
         net = new_net(); net['real'] = True; got = []; ctx = browser.new_context(viewport={'width': 1000, 'height': 700})
         ctx.route(re.compile(re.escape(BASE) + r'/src/.*'), lambda r: (got.append(r.request.url), r.continue_() if f'?v={V}' in r.request.url or r.request.url.endswith('/lib/earcut.js') else r.fulfill(body='throw new Error("stale copy used")', headers={'content-type': 'application/javascript'}))[1])
-        ctx, page, errs, net = open_page(browser, ctx=ctx, url=f'{BASE}/index.html?debug&look=photo&life=off#view=16.30/1.45600/103.81750/-28.0/62', net=net); ev = page.evaluate
+        ctx, page, errs, net = open_page(browser, ctx=ctx, url=f'{BASE}/index.html?debug&look=photo&life=off#view=16.30/52.06938/5.12402/-28.0/62', net=net); ev = page.evaluate
         page.wait_for_function("__w.photo.city.C.state==='ready' && !__w.photo.city.busy && __w.photo.city.C.grow===1", timeout=200000); names = {u.split('/src/')[1].split('?')[0] for u in got}
         check('fresh: every script, the style sheet and the background worker are asked for by version, so old cached copies are never used', not errs and {'main.js', 'style.css', 'photo/city.js', 'photo/worker.js', 'photo/citygen.js', 'util.js'} <= names, (sorted(names), [e[-200:] for e in errs[:2]]))
         ev('__w.fresh.check()'); page.wait_for_timeout(300); check('fresh: no notice while this is the latest version; the version is named under Places', ev("document.getElementById('newVersion').hidden") and V in ev("document.getElementById('siteVersion').textContent"))
         page.route(re.compile(r'.*[?&]fresh=\d+.*'), lambda r: r.fulfill(body='<meta name="site-version" content="abcd1234">', headers={'content-type': 'text/html'}))
         ev('window.__old = true; __w.fresh.check()'); page.wait_for_selector('#newVersion:not([hidden])', timeout=5000); shot(page, '30_new_version'); page.click('#newVersion'); page.wait_for_function('!window.__old && window.__w && __w.styleReady()', timeout=30000)
-        check('fresh: when a newer version is published a button offers it, and tapping reloads the page on the same view', '#view=16.30/1.45600/103.81750' in page.url, page.url)
+        check('fresh: when a newer version is published a button offers it, and tapping reloads the page on the same view', '#view=16.30/52.06938/5.12402' in page.url, page.url)
         ctx.close()
 
     # ------------------------------------------------------------------ theme
@@ -338,7 +338,7 @@ with sync_playwright() as p:
         check('theme: dark style (no 3D layer of its own) gets w-3d under its first label layer', 'w-3d' in ids and ids.index('w-3d') == ids.index('water_name') - 1 and ids.index('w-3d') > ids.index('building'), ids)
         gd = shot(page, '05_globe_dark')
         page.fill('#search', 'to'); page.wait_for_timeout(200); shot(page, '05b_search_dark'); page.keyboard.press('Escape')
-        ev("__w.map.jumpTo({ center: [103.8130, 1.4599], zoom: 16, pitch: 60, bearing: -20 })"); idle(page); page.wait_for_timeout(300)
+        ev("__w.map.jumpTo({ center: [103.8607, 1.2834], zoom: 16, pitch: 60, bearing: -20 })"); idle(page); page.wait_for_timeout(300)
         bd = shot(page, '06_buildings_dark')
         cam0 = ev("({ c: __w.map.getCenter().toArray(), z: __w.map.getZoom(), b: __w.map.getBearing(), p: __w.map.getPitch() })")
         col_dark = ev("JSON.stringify(__w.map.getPaintProperty('w-3d', 'fill-extrusion-color'))")
@@ -380,14 +380,14 @@ with sync_playwright() as p:
         check('location: 3D Starship loaded as a custom layer; flat rocket hidden; credit shown', s['craft'] == 'ready' and s['layer'] and s['svg'] == 'none' and 'Clarence365' in s['attr'] and 'CC BY 4.0' in s['attr'], s)
         check('location: accuracy circle drawn; chip says where you are and the pin size', s['acc'] == 'Polygon' and '±25 m' in s['chip'] and 'Starship' in s['chip'], s['chip'])
         check('location: your position is kept out of the view link while following', s['hash'] == hash0, (s['hash'], hash0))
-        L = ev("__w.loc.craft.lengthM()"); mpp = ev("2 * Math.PI * 6371008.8 * Math.cos(1.4599 * Math.PI / 180) / (512 * 2 ** __w.map.getZoom())")
+        L = ev("__w.loc.craft.lengthM()"); mpp = ev("2 * Math.PI * 6371008.8 * Math.cos(1.2834 * Math.PI / 180) / (512 * 2 ** __w.map.getZoom())")
         check('location: Starship drawn at true size unless under 100 px (then enlarged)', abs(L - max(124, 100 * mpp)) < 0.01, (round(L, 2), round(100 * mpp, 2)))
         # is it actually drawn? compare with the custom layer hidden
         on = shot(page, '08_starship_light')
         ev("__w.map.setLayoutProperty('me-craft3d', 'visibility', 'none')"); page.wait_for_timeout(300); idle(page)
         off = shot(page)
         ev("__w.map.setLayoutProperty('me-craft3d', 'visibility', 'visible')"); idle(page)
-        dot = ev("(() => { const p = __w.map.project([103.8130, 1.4599]), r = __w.map.getContainer().getBoundingClientRect(); return [p.x + r.left, p.y + r.top]; })()")
+        dot = ev("(() => { const p = __w.map.project([103.8607, 1.2834]), r = __w.map.getContainer().getBoundingClientRect(); return [p.x + r.left, p.y + r.top]; })()")
         n, bb = changed(on, off, (dot[0] - 200, dot[1] - 260, dot[0] + 200, dot[1] + 10))
         check('location: the Starship is drawn above the dot (side-on, centred over it)', n > 400 and bb and bb[3] < dot[1] and abs((bb[0] + bb[2]) / 2 - dot[0]) < 40 and bb[2] - bb[0] > 80, {'px': n, 'bbox': bb, 'dot': dot})
         # walk 60 m north-east: heading from successive fixes, nose turns, engines fire
@@ -479,7 +479,7 @@ with sync_playwright() as p:
 
     # ------------------------------------------------------------------ news
     if want('news'):
-        ctx, page, errs, net = open_page(browser, 1280, 800, url=f'{BASE}/index.html?debug&look=map#view=15.00/1.45990/103.81300/0.0/0')
+        ctx, page, errs, net = open_page(browser, 1280, 800, url=f'{BASE}/index.html?debug&look=map#view=15.00/1.28340/103.86070/0.0/0')
         ev = page.evaluate; idle(page)
         # the pure parts, against address shapes from Nominatim's docs and forum posts (not live calls)
         u = ev('''(async () => { const m = await import('/src/news.js');
@@ -487,7 +487,7 @@ with sync_playwright() as p:
           const bham = { village: 'Wylde Green', town: 'Sutton Coldfield', city: 'City of Birmingham', county: 'West Midlands (county)', postcode: 'B72', country: 'United Kingdom' };
           const bk = { house_number: '1301', road: '37th Street', neighbourhood: 'Parkville', suburb: 'Brooklyn', county: 'Kings County', city: 'New York City', state: 'New York', country: 'United States' };
           const dc = { suburb: 'Mount Vernon Square', hamlet: 'Washington City', state: 'District of Columbia', country: 'United States' };
-          const sg = { suburb: 'Sembawang', city: 'Singapore', country: 'Singapore' };
+          const sg = { suburb: 'Marina Bay', city: 'Singapore', country: 'Singapore' };
           const jp = { quarter: '西新宿', city: 'Shinjuku', province: 'Tokyo', country: 'Japan' };
           const tb = (a, z) => { const t = m.placeTiers(a); return m.gdeltQuery(t, m.startTier(t, z), true); };
           return { bham: T(bham), bk: T(bk), dc: T(dc), sg: T(sg), jp: T(jp), qbk: tb(bk, 15), qbk8: tb(bk, 8), qbham: tb(bham, 15), qdc: tb(dc, 15), qjp: tb(jp, 15), qsg2: tb(sg, 2),
@@ -496,7 +496,7 @@ with sync_playwright() as p:
             clean: m.cleanArticles([{ url: 'https://a.b/1', title: 'A&amp;B', seendate: '20261201T000000Z' }, { url: 'https://a.b/2', title: 'A&amp;B', seendate: '20261202T000000Z' }, { url: 'ftp://x', title: 'no' }, { url: 'https://a.b/3', title: '' }]).map((a) => a.title + '@' + a.url) }; })()''')
         check('news unit: place ladders from real Nominatim address shapes ("City of …" tidied, village before town, no non-Latin names)',
               u['bham'] == ['local:Wylde Green', 'city:Birmingham', 'country:United Kingdom'] and u['bk'] == ['local:Brooklyn', 'city:New York City', 'country:United States']
-              and u['dc'] == ['local:Mount Vernon Square', 'region:District of Columbia', 'country:United States'] and u['sg'] == ['local:Sembawang', 'city:Singapore'] and u['jp'] == ['city:Shinjuku', 'country:Japan'], {k: u[k] for k in ('bham', 'bk', 'dc', 'sg', 'jp')})
+              and u['dc'] == ['local:Mount Vernon Square', 'region:District of Columbia', 'country:United States'] and u['sg'] == ['local:Marina Bay', 'city:Singapore'] and u['jp'] == ['city:Shinjuku', 'country:Japan'], {k: u[k] for k in ('bham', 'bk', 'dc', 'sg', 'jp')})
         check('news unit: queries pin a neighbourhood to the broad name of its area ("Brooklyn" + "New York"), cities stand alone, the globe gets the country',
               u['qbk'] == '"Brooklyn" "New York" sourcelang:english' and u['qbk8'] == '"New York City" sourcelang:english' and u['qbham'] == '"Wylde Green" "Birmingham" sourcelang:english'
               and u['qdc'] == '"Mount Vernon Square" "District of Columbia" sourcelang:english' and u['qjp'] == '"Shinjuku" sourcelang:english' and u['qsg2'] == '"Singapore" sourcelang:english', {k: u[k] for k in ('qbk', 'qbk8', 'qbham', 'qdc', 'qjp', 'qsg2')})
@@ -514,23 +514,23 @@ with sync_playwright() as p:
           ctrlRight: getComputedStyle(document.querySelector('.maplibregl-ctrl-top-right')).right, privacy: document.getElementById('newsPrivacy').hidden }; })()""")
         r0 = net['rev'][0] if net['rev'] else None
         check('news: tapping the map opens the panel with a pin there and names the place (Nominatim reverse, 3 decimals)',
-              st['open'] and st['pin'] and r0 and abs(r0[2] - 1.46) < 0.01 and abs(r0[3] - 103.81) < 0.01 and re.search(r'lat=\d+\.\d{1,3}&lon=\d+\.\d{1,3}&', r0[1]) and 'zoom=14' in r0[1] and st['ctrlRight'] == '384px' and st['privacy'], {**st, 'rev': r0 and r0[1]})
+              st['open'] and st['pin'] and r0 and abs(r0[2] - 1.283) < 0.01 and abs(r0[3] - 103.861) < 0.01 and re.search(r'lat=\d+\.\d{1,3}&lon=\d+\.\d{1,3}&', r0[1]) and 'zoom=14' in r0[1] and st['ctrlRight'] == '384px' and st['privacy'], {**st, 'rev': r0 and r0[1]})
         qs = [g[1] for g in net['gdelt']]
         check('news: zoomed in, it starts with the neighbourhood (pinned to its city) and asks GDELT newest-first, last 7 days, English',
-              qs and qs[0] == '"Sembawang" "Singapore" sourcelang:english' and net['gdelt'][0][2].get('sort') == ['DateDesc'] and net['gdelt'][0][2].get('timespan') == ['7d'] and net['gdelt'][0][2].get('mode') == ['ArtList'] and net['gdelt'][0][2].get('format') == ['json'], qs)
-        check('news: too few stories for Sembawang, so it widens to Singapore and lists both sections', st['sections'] == [['Sembawang', 2], ['Singapore', 8]] and len(qs) == 2 and qs[1] == '"Singapore" sourcelang:english' and st['chips'] == [['Sembawang', 'true'], ['Singapore', 'true']], st)
+              qs and qs[0] == '"Marina Bay" "Singapore" sourcelang:english' and net['gdelt'][0][2].get('sort') == ['DateDesc'] and net['gdelt'][0][2].get('timespan') == ['7d'] and net['gdelt'][0][2].get('mode') == ['ArtList'] and net['gdelt'][0][2].get('format') == ['json'], qs)
+        check('news: too few stories for Marina Bay, so it widens to Singapore and lists both sections', st['sections'] == [['Marina Bay', 2], ['Singapore', 8]] and len(qs) == 2 and qs[1] == '"Singapore" sourcelang:english' and st['chips'] == [['Marina Bay', 'true'], ['Singapore', 'true']], st)
         gap = net['gdelt'][1][0] - net['gdelt'][0][0] if len(net['gdelt']) > 1 else 0
         check('news: GDELT requests are spaced at least 5 s apart (its rate limit)', gap >= 5.3, round(gap, 2))
         li = ev("""(() => { const as = [...document.querySelectorAll('#newsList a')]; return { n: as.length, first: as[0] && { title: as[0].querySelector('.ti').textContent, meta: as[0].querySelector('.meta').textContent, target: as[0].target, rel: as[0].rel, href: as[0].href },
           xss: window.__xss || 0, badImg: document.querySelectorAll('#newsList img[src="x"], #newsList img[src^="javascript"]').length, jsLinks: as.filter((a) => !/^https?:/.test(a.href)).length, imgs: document.querySelectorAll('#newsList img').length }; })()""")
         check('news: headlines are safe text (hostile markup shown as text, never run), duplicates and non-http links dropped, newest first',
-              li['xss'] == 0 and li['badImg'] == 0 and li['jsLinks'] == 0 and li['first']['title'] == 'Sembawang & the park connector' and li['n'] == 10, li)
+              li['xss'] == 0 and li['badImg'] == 0 and li['jsLinks'] == 0 and li['first']['title'] == 'Marina Bay & the park connector' and li['n'] == 10, li)
         check('news: each headline opens the publisher in a new tab (noopener), with source, country and age', li['first']['target'] == '_blank' and 'noopener' in li['first']['rel'] and re.search(r'news\.example · Singapore · (just now|\d+ min ago)', li['first']['meta']), li['first'])
         shot(page, '16_news_light')
         ev("__w.news.limiter.gap = 250")  # the 5 s spacing is proven above; keep the rest of the run quick
         # pick one rung only
         n0 = len(net['gdelt']); page.click('#newsTiers .chip:nth-child(1)'); page.wait_for_function("/stor/.test(document.getElementById('newsStatus').textContent) && __w.news.N.sections.length === 1", timeout=15000)
-        check('news: tapping a place chip shows that area only (no widening)', ev("__w.news.N.sections.map((s) => __w.news.N.tiers[s.tier].name)") == ['Sembawang'] and len(net['gdelt']) == n0, (ev("__w.news.N.sections.map((s) => __w.news.N.tiers[s.tier].name)"), len(net['gdelt']) - n0, 'served from the 5-minute cache'))
+        check('news: tapping a place chip shows that area only (no widening)', ev("__w.news.N.sections.map((s) => __w.news.N.tiers[s.tier].name)") == ['Marina Bay'] and len(net['gdelt']) == n0, (ev("__w.news.N.sections.map((s) => __w.news.N.tiers[s.tier].name)"), len(net['gdelt']) - n0, 'served from the 5-minute cache'))
         # English toggle
         page.click('#newsEnglish'); page.wait_for_function("__w.news.N.sections.length >= 1 && /stor/.test(document.getElementById('newsStatus').textContent)", timeout=15000)
         check('news: unticking English-only searches all languages, and is remembered', 'sourcelang' not in net['gdelt'][-1][1] and ev("JSON.parse(localStorage.getItem('world-3d')).newsEnglish") is False, net['gdelt'][-1][1])
@@ -546,7 +546,7 @@ with sync_playwright() as p:
         after = [g[1] for g in net['gdelt'] if g[0] >= t0]
         check('news: tapping again while the service is busy replaces the waiting request (only the latest is sent)', after and all('Starbase' not in q for q in after) and after[0] == '"Testville" sourcelang:english', after)
         check('news: nothing for a city → widens to its country', ev("__w.news.N.sections.map((s) => [__w.news.N.tiers[s.tier].name, s.articles.length])") == [['Testville', 0], ['Testland', 3]], ev("__w.news.N.sections.map((s) => [__w.news.N.tiers[s.tier].name, s.articles.length])"))
-        ev("__w.news.limiter.gap = 250; __w.news.showAt([103.8130, 1.4599], 'point', 3)")
+        ev("__w.news.limiter.gap = 250; __w.news.showAt([103.8607, 1.2834], 'point', 3)")
         page.wait_for_function("/stor/.test(document.getElementById('newsStatus').textContent) && __w.news.N.ll[0] > 100", timeout=30000)
         check("news: on the globe (zoom 3) a tap gets the country's news, not the neighbourhood's", ev("__w.news.N.sections.map((s) => __w.news.N.tiers[s.tier].name)") == ['Singapore'] and ev("document.getElementById('newsWhere').textContent") == 'Singapore', ev("__w.news.N.sections.map((s) => __w.news.N.tiers[s.tier].name)"))
         # sea + space
@@ -591,7 +591,7 @@ with sync_playwright() as p:
         r = net['rev'][-1]
         nm = ev("({ loc: document.querySelector('.w-locate').dataset.state, where: document.getElementById('newsWhere').textContent, privacy: !document.getElementById('newsPrivacy').hidden, pin: !!document.querySelector('.news-pin') })")
         check('news: Near me turns location on, sends your position rounded to 2 decimals (~1 km), and says so',
-              re.search(r'lat=1\.46&lon=103\.81&', r[1]) and nm['loc'] in ('follow', 'free') and nm['privacy'] and nm['where'].startswith('Near you') and not nm['pin'], {**nm, 'rev': r[1]})
+              re.search(r'lat=1\.28&lon=103\.86&', r[1]) and nm['loc'] in ('follow', 'free') and nm['privacy'] and nm['where'].startswith('Near you') and not nm['pin'], {**nm, 'rev': r[1]})
         idle(page); page.wait_for_timeout(400); shot(page, '17_news_near_me_dark')
         # move 1.5 km: re-checks once the minimum interval has passed
         ev("__w.news.N.loadedAt = Date.now() - 3 * 60e3"); nr = len(net['rev'])
@@ -649,7 +649,7 @@ with sync_playwright() as p:
         check('snap: when GDELT answers, its live local stories go on top of the headlines, with no widening requests', st['sections'][0][0] == 'live' and st['sections'][0][1] == 'Woodlands · live search' and [x[0] for x in st['sections'][1:]] == ['named', 'top'] and st['live'] and len(net['gdelt']) == 2, st)
         shot(page, '20_news_snapshot_live')
         # a globe tap: the country's headlines only, no live search
-        ev("__w.news.showAt([103.8130, 1.4599], 'point', 3)"); page.wait_for_function("/stories/.test(document.getElementById('newsStatus').textContent) && __w.news.N.zoom === 3", timeout=15000)
+        ev("__w.news.showAt([103.8607, 1.2834], 'point', 3)"); page.wait_for_function("/stories/.test(document.getElementById('newsStatus').textContent) && __w.news.N.zoom === 3", timeout=15000)
         check('snap: a tap on the globe shows the country\'s top stories without asking GDELT', ev("__w.news.N.sections.map((s) => s.kind)") == ['top'] and len(net['gdelt']) == 2, ev("__w.news.N.sections.map((s) => [s.kind, s.title])"))
         # no snapshot for the country and GDELT down: a plain error with Try again
         net['gdelt_mode'] = 'cors'; ev("__w.news.N.gdeltDownUntil = 0; __w.news.showAt([10, 50], 'point', 15)")  # Testland: no snapshot
@@ -679,7 +679,7 @@ with sync_playwright() as p:
         ctx, page, errs, net = open_page(browser, ctx=sctx)
         ev = page.evaluate; idle(page)
         u = ev('''(async () => { const m = await import('/src/speedo.js');
-          const f = (dlat, t, acc = 5) => ({ ll: [103.813, 1.4599 + dlat], acc, t });
+          const f = (dlat, t, acc = 5) => ({ ll: [103.8607, 1.2834 + dlat], acc, t });
           return { walk: m.windowSpeed([f(0, 0), f(10 / 111195, 8000)]), jitter: m.windowSpeed([f(0, 0, 10), f(6 / 111195, 4000, 10)]), short: m.windowSpeed([f(0, 0), f(0.001, 300)]), one: m.windowSpeed([f(0, 0)]),
             ranges: [m.rangeFor(0), m.rangeFor(15), m.rangeFor(19.5), m.rangeFor(36), m.rangeFor(90), m.rangeFor(900), m.rangeFor(5000)] }; })()''')
         check('speedo unit: 10 m in 8 s = 1.25 m/s; 6 m of jitter at ±10 m accuracy = standing still; too short or one fix = unknown',
@@ -702,7 +702,7 @@ with sync_playwright() as p:
         page.wait_for_timeout(1500)
         check('speedo: standing still reads 0', ev("+document.querySelector('#speedo b').textContent") == 0, ev("document.querySelector('#speedo b').textContent"))
         # the device's own GPS speed wins when it reports one
-        ev("__w.speedo.feed({ ll: [103.813, 1.46], acc: 5, speed: 2.5, t: Date.now() })"); page.wait_for_timeout(4000)
+        ev("__w.speedo.feed({ ll: [103.8607, 1.2835], acc: 5, speed: 2.5, t: Date.now() })"); page.wait_for_timeout(4000)
         sp = ev("({ n: +document.querySelector('#speedo b').textContent, src: __w.speedo.S.source, hi: document.getElementById('speedo').dataset.range })")
         check('speedo: a device-reported GPS speed (2.5 m/s) is used directly: 9 km/h', sp['n'] == 9 and sp['src'] == 'device', sp)
         # no fix for 8 s: falls to 0 and dims
@@ -719,9 +719,9 @@ with sync_playwright() as p:
     if want('photo'):
         for line in subprocess.run(['node', os.path.join(ROOT, 'tests', 'citygen_check.mjs')], capture_output=True, text=True).stdout.splitlines(): check(*json.loads(line))
         with tempfile.TemporaryDirectory() as raw:  # the stand-in satellite pictures, as plain bytes for Node
-            for x, y in ((12916, 8126), (12917, 8126)): open(os.path.join(raw, f'{x}_{y}.raw'), 'wb').write(Image.open(os.path.join(ROOT, 'tests', 'real-tiles', '14', str(x), f'{y}.jpg')).convert('RGB').tobytes())
+            for x, y in ((8425, 5406), (8426, 5406)): open(os.path.join(raw, f'{x}_{y}.raw'), 'wb').write(Image.open(os.path.join(ROOT, 'tests', 'real-tiles', '14', str(x), f'{y}.jpg')).convert('RGB').tobytes())
             r = subprocess.run(['node', os.path.join(ROOT, 'tests', 'ground_check.mjs'), raw], capture_output=True, text=True); lines = r.stdout.splitlines(); check('ground: all checks ran', len(lines) == 8, (len(lines), r.stderr[-300:])); [check(*json.loads(l)) for l in lines]
-        PH = f'{BASE}/index.html?debug&life=off'; STREET = '16.30/1.45600/103.81750/-28.0/62'
+        PH = f'{BASE}/index.html?debug&life=off'; STREET = '16.30/52.06938/5.12402/-28.0/62'
         streets = "__w.photo.city.C.state==='ready' && !__w.photo.city.busy && __w.photo.city.C.grow===1 && __w.photo.city.C.frames>2"
         box = lambda im, b: [sum(px[i] for px in im.crop(b).getdata()) / ((b[2] - b[0]) * (b[3] - b[1])) for i in range(3)]
         net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, 1280, 800, url=PH, net=net); ev = page.evaluate
@@ -734,11 +734,11 @@ with sync_playwright() as p:
         m = ev("({ look: __w.look(), g: !!__w.map.getLayer('photo-globe'), w: !!__w.map.getLayer('w-3d'), t: !!__w.map.terrain, saved: JSON.parse(localStorage.getItem('world3d') || localStorage.getItem(Object.keys(localStorage)[0])).look })")
         check('photo: P (or the Photo button) switches to the drawn map and is remembered', m['look'] == 'map' and not m['g'] and m['w'] and not m['t'] and m['saved'] == 'map', m)
         page.click('#btnLook'); page.wait_for_function("__w.styleReady() && !!__w.map.getLayer('photo-globe')", timeout=30000)
-        ev("__w.map.jumpTo({ center: [103.8175, 1.4560], zoom: 16.3, pitch: 62, bearing: -28 })"); page.wait_for_function("document.getElementById('zoomHint').textContent.startsWith('Building the streets') && !document.getElementById('zoomHint').classList.contains('off')", timeout=30000)
+        ev("__w.map.jumpTo({ center: [5.12402, 52.06938], zoom: 16.3, pitch: 62, bearing: -28 })"); page.wait_for_function("document.getElementById('zoomHint').textContent.startsWith('Building the streets') && !document.getElementById('zoomHint').classList.contains('off')", timeout=30000)
         check('photo: arriving in a city says "Building the streets…" while textures load', True)
         page.wait_for_function(streets, timeout=200000); idle(page)
         s1 = ev("(() => { const C = __w.photo.city.C, m = __w.map; return { b: C.buildings, tri: C.info.triangles, calls: C.info.calls, ex: m.terrain.exaggeration, layer: !!m.getLayer('photo-city'), hint: document.getElementById('zoomHint').className, tiles: C.tiles.size, stand: m.getLayoutProperty('w-3d', 'visibility') }; })()")
-        check('photo: Sembawang rises from real map data: over 2,000 textured buildings, terrain eased flat, hint gone', s1['b'] > 2000 and s1['tri'] > 150000 and s1['calls'] < 160 and s1['ex'] == 0 and s1['layer'] and s1['hint'] == 'off' and s1['stand'] == 'none', s1)
+        check('photo: a real town (Utrecht) rises from map data: over 2,000 textured buildings, terrain eased flat, hint gone', s1['b'] > 2000 and s1['tri'] > 150000 and s1['calls'] < 160 and s1['ex'] == 0 and s1['layer'] and s1['hint'] == 'off' and s1['stand'] == 'none', s1)
         d = shot(page, '21_photo_streets_day')
         ev("document.querySelector('[data-theme-pref=dark]').click()"); page.wait_for_function("__w.styleReady() && !!__w.map.getLayer('photo-city')", timeout=30000); f0 = ev('__w.photo.city.C.frames'); page.wait_for_function(f'__w.photo.city.C.frames > {f0} + 2', timeout=60000); idle(page)
         n = shot(page, '22_photo_streets_night'); lit = sum(r > 150 and r > b + 25 for r, _, b in n.crop((0, 60, 1240, 760)).getdata()); L = (mean_lum(d, (100, 120, 1100, 740)), mean_lum(n, (100, 120, 1100, 740)))
@@ -763,7 +763,7 @@ with sync_playwright() as p:
         im = shot(page, '24_photo_pin_on_terrain'); check('photo: live location and the Starship work on 3D terrain, with no errors', z['layer'] and z['e'] > 900 and not errs, (z, errs[:2])); ctx.close()
 
         # sharp ground: the satellite's 10 m dots become forest, lawn and earth with real borders
-        G_ = '15.60/1.45350/103.83350/20.0/45'; edge = lambda im: (lambda a: float(np.abs(a[1:, 1:] * 2 - a[1:, :-1] - a[:-1, 1:]).mean()))(np.asarray(im.convert('L'), dtype=np.float32))
+        G_ = '15.60/52.07262/5.14819/20.0/45'; edge = lambda im: (lambda a: float(np.abs(a[1:, 1:] * 2 - a[1:, :-1] - a[:-1, 1:]).mean()))(np.asarray(im.convert('L'), dtype=np.float32))
         for ok in (True, False):
             net = new_net(); net['real'] = True; ctx = browser.new_context(viewport={'width': 900, 'height': 700})
             if not ok: net['photo_fail'] = {'satellite'}
@@ -775,7 +775,7 @@ with sync_playwright() as p:
                 al = ev("new Promise((ok) => { const m = __w.map, gl = m.getCanvas().getContext('webgl2'); m.once('render', () => { const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, d = new Uint8Array(w * h * 4); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, d); let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 250) n++; ok(n); }); m.triggerRepaint(); })"); check('ground: tree edges leave no see-through dots (they showed as pale outlines)', al == 0, al)
                 # the bare ground alone, then the plain satellite picture under it, as it was before
                 bare = "(b) => { for (const t of __w.photo.city.C.tiles.values()) t.group.children.forEach((m, i) => { m.visible = !i && b; }); __w.map.triggerRepaint(); }"; page.evaluate(bare, True); page.wait_for_timeout(1500); fine = shot(page, '27_photo_bare_ground'); page.evaluate(bare, False); page.wait_for_timeout(1500); plain = shot(page, '28_photo_plain_satellite'); f = (300, 330, 860, 620); e1, e0 = edge(fine.crop(f)), edge(plain.crop(f))
-                check('ground: open land has at least twice the fine detail of the plain satellite picture', e1 > e0 * 2, (round(e1, 2), round(e0, 2))); check('ground: and keeps the colours of the satellite', max(abs(p - q) for p, q in zip(box(fine, (815, 470, 890, 560)), box(plain, (815, 470, 890, 560)))) < 14, (box(fine, (815, 470, 890, 560)), box(plain, (815, 470, 890, 560))))  # a lawn with no building or tree shadows on it
+                check('ground: open land has at least twice the fine detail of the plain satellite picture', e1 > e0 * 2, (round(e1, 2), round(e0, 2))); check('ground: and keeps the colours of the satellite', max(abs(p - q) for p, q in zip(box(fine, (170, 200, 330, 280)), box(plain, (170, 200, 330, 280)))) < 14, (box(fine, (170, 200, 330, 280)), box(plain, (170, 200, 330, 280))))  # a lawn with no building or tree shadows on it
             check(f'ground: no console errors {"with" if ok else "without"} the satellite picture', not [e for e in errs if ok or 'satellite' not in e.lower() and '503' not in e], errs[:2])
             if not ok: check('ground: if the satellite picture fails, the streets still rise on the simple ground', ev("[...__w.photo.city.C.tiles.values()].every((t) => !t.land)") and ev('__w.photo.city.C.buildings') > 200, ev("[...__w.photo.city.C.tiles.values()].map((t) => !!t.land)"))
             ctx.close()
@@ -787,17 +787,17 @@ with sync_playwright() as p:
         page.wait_for_function("/Satellite pictures are not loading/.test(document.getElementById('status').textContent)", timeout=60000); page.click('#btnLook'); page.wait_for_function('__w.styleReady()', timeout=30000); check('photo: if satellite pictures fail, a note points to the drawn map, and switching clears it', ev("document.getElementById('status').hidden") and ev('__w.look()') == 'map'); ctx.close()
 
         # phone
-        pctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, color_scheme='light'); net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, ctx=pctx, url=f'{PH}#view=16.60/1.45270/103.81950/30.0/60', net=net); ev = page.evaluate; got = []; page.on('request', lambda r: got.append(r.url))
+        pctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, color_scheme='light'); net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, ctx=pctx, url=f'{PH}#view=16.60/52.07113/5.12227/30.0/60', net=net); ev = page.evaluate; got = []; page.on('request', lambda r: got.append(r.url))
         page.wait_for_function(streets, timeout=200000); idle(page); ph = ev("(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return [b.left, b.right, b.height]; }; return { phone: __w.photo.phone, tiles: __w.photo.city.C.tiles.size, tri: __w.photo.city.C.info.triangles, search: r('.search'), seg: r('#themeSwitch'), look: r('#btnLook'), over: document.getElementById('topbar').scrollWidth > innerWidth }; })()"); shot(page, '25_photo_phone_streets')
         check('photo: a phone gets the light version (small textures, at most 5 tiles) and the top bar still fits', ph['phone'] and ph['tiles'] <= 5 and not ph['over'] and ph['seg'][1] <= 390 and ph['search'][1] - ph['search'][0] > 80 and not any('/kit/1024/' in u for u in got) and not errs, (ph, errs[:2])); ctx.close()
 
     # ------------------------------------------------------------------ life: traffic, people, animals, birds, planes
     if want('life'):
         for line in subprocess.run(['node', os.path.join(ROOT, 'tests', 'life_check.mjs')], capture_output=True, text=True).stdout.splitlines(): check(*json.loads(line))
-        LF = f'{BASE}/index.html?debug&look=photo'; CROSS = '18.60/1.45230/103.82020/300.0/58'; READY = "__w.photo.life.L.state==='ready' && __w.photo.city.C.grow===1 && !__w.photo.city.busy && __w.photo.life.sim.S.cars.length>20 && __w.photo.life.L.frames>6"
+        LF = f'{BASE}/index.html?debug&look=photo'; CROSS = '18.60/52.07138/5.12204/300.0/58'; READY = "__w.photo.life.L.state==='ready' && __w.photo.city.C.grow===1 && !__w.photo.city.busy && __w.photo.life.sim.S.cars.length>20 && __w.photo.life.L.frames>6"
         SEEN = "(() => { const L = __w.photo.life, d = L.L.drawn, n = (...k) => k.reduce((a, b) => a + (d[b] || 0), 0); return { state: L.L.state, error: L.L.error, cars: n('sedan', 'hatch', 'suv', 'van', 'truck', 'bus', 'bus2', 'motorbike'), people: n('man', 'woman', 'student'), birds: n('bird'), planes: n('airliner'), tris: L.L.info && L.L.info.triangles, calls: L.L.info && L.L.info.calls, frames: L.L.frames }; })()"
         net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, 1280, 800, url=f'{LF}#view={CROSS}', net=net); ev = page.evaluate; page.wait_for_function(READY, timeout=240000); ev('__w.photo.life.L.fixed = true'); s = ev(SEEN)
-        check('life: a street in Sembawang has traffic and people on it, on by default', s['state'] == 'ready' and s['cars'] > 15 and s['people'] > 15 and s['calls'] < 60, s)
+        check('life: a street in Utrecht has traffic and people on it, on by default', s['state'] == 'ready' and s['cars'] > 15 and s['people'] > 15 and s['calls'] < 60, s)
         a = shot(page, '40_life_street_day'); where = "__w.photo.life.sim.S.cars.map((c) => [c.id, c.T.id, c.e, Math.round(c.d * 10)])"; p0 = {c[0]: c[1:] for c in ev(where)}; page.wait_for_timeout(2500); p1 = {c[0]: c[1:] for c in ev(where)}; both = [k for k in p0 if k in p1]; moved = sum(p0[k] != p1[k] for k in both)
         check('life: they move', moved > len(both) * 0.5 and len(both) > 10, (moved, len(both)))
         page.keyboard.press('m'); page.wait_for_timeout(300); f0 = ev('__w.photo.life.L.frames'); idle(page); o = ev("({ layer: !!__w.map.getLayer('photo-life'), pressed: document.querySelector('.w-life').getAttribute('aria-pressed'), saved: JSON.parse(localStorage.getItem('world-3d')).life, frames: __w.photo.life.L.frames })")
@@ -814,9 +814,9 @@ with sync_playwright() as p:
         ev('__w.map.jumpTo({ center: [103.85, 1.40], zoom: 11.6, pitch: 55 })'); page.wait_for_function("__w.photo.life.L.state==='ready' && __w.photo.life.sim.S.planes.length >= 4", timeout=90000); page.wait_for_function('__w.photo.life.L.drawn.airliner > 0', timeout=90000); f0 = ev('__w.photo.flights.Q.frames'); page.wait_for_timeout(900); shot(page, '44_life_planes'); check('life: closer in, single airliners cross the sky instead', ev('__w.photo.flights.Q.frames') == f0 and ev('__w.photo.life.sim.S.cars.length') == 0); check('life: no console errors on the globe', not [e for e in errs if 'calculateFogMatrix' not in e], errs[:3]); ctx.close()
 
         rctx = browser.new_context(viewport={'width': 900, 'height': 600}, reduced_motion='reduce'); net = new_net(); ctx, page, errs, net = open_page(browser, ctx=rctx, url=LF, net=net); page.wait_for_timeout(500); check('life: it starts switched off when your device asks for less motion', page.evaluate("document.querySelector('.w-life').getAttribute('aria-pressed') === 'false' && !__w.map.getLayer('photo-flights')")); ctx.close()
-        fctx = browser.new_context(viewport={'width': 900, 'height': 600}); fctx.route('**/life/life.bin*', lambda r: r.fulfill(status=404, body='gone')); net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, ctx=fctx, url=f'{LF}#view=16.30/1.45600/103.81750/-28.0/62', net=net); page.wait_for_function("__w.photo.life.L.state === 'failed' && __w.photo.city.C.grow === 1 && __w.photo.city.C.frames > 2", timeout=200000); check('life: if the models cannot load, the streets still work without them', not [e for e in errs if 'pageerror' in e], errs[:2]); ctx.close()
+        fctx = browser.new_context(viewport={'width': 900, 'height': 600}); fctx.route('**/life/life.bin*', lambda r: r.fulfill(status=404, body='gone')); net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, ctx=fctx, url=f'{LF}#view=16.30/52.06938/5.12402/-28.0/62', net=net); page.wait_for_function("__w.photo.life.L.state === 'failed' && __w.photo.city.C.grow === 1 && __w.photo.city.C.frames > 2", timeout=200000); check('life: if the models cannot load, the streets still work without them', not [e for e in errs if 'pageerror' in e], errs[:2]); ctx.close()
 
-        pctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, geolocation={'latitude': 1.4523, 'longitude': 103.8202, 'accuracy': 12}, permissions=['geolocation']); net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, ctx=pctx, url=f'{LF}#view={CROSS}', net=net); ev = page.evaluate; page.wait_for_function(READY.replace('>20', '>5'), timeout=240000); s = ev(SEEN); page.tap('.w-locate'); page.wait_for_selector('#speedo:not([hidden])', timeout=60000); page.wait_for_timeout(1500)
+        pctx = browser.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, is_mobile=True, has_touch=True, geolocation={'latitude': 52.07138, 'longitude': 5.12204, 'accuracy': 12}, permissions=['geolocation']); net = new_net(); net['real'] = True; ctx, page, errs, net = open_page(browser, ctx=pctx, url=f'{LF}#view={CROSS}', net=net); ev = page.evaluate; page.wait_for_function(READY.replace('>20', '>5'), timeout=240000); s = ev(SEEN); page.tap('.w-locate'); page.wait_for_selector('#speedo:not([hidden])', timeout=60000); page.wait_for_timeout(1500)
         r = ev("(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round); }; return { life: r('.w-life'), speedo: r('#speedo'), locate: r('.w-locate'), cap: [__w.photo.life.sim.S.caps.cars, __w.photo.life.sim.S.caps.people], ms: __w.photo.life.L.minMs }; })()"); shot(page, '45_life_phone')
         check('life: a phone draws fewer movers at about 30 frames a second, and the button clears the speedometer', r['cap'][0] <= 110 and r['cap'][1] <= 110 and r['ms'] == 33 and r['life'][3] <= r['speedo'][1] and r['life'][2] - r['life'][0] >= 28 and not errs, (r, s, errs[:2])); ctx.close()
 
@@ -840,7 +840,7 @@ with sync_playwright() as p:
         page.tap('#placeList button[data-id="dubai"]'); page.wait_for_timeout(300)
         check('mobile: places panel spans the screen and closes after a pick', pl[0] <= 8 and pl[1] >= 382 and ev("document.getElementById('places').hidden"), pl)
         idle(page); shot(page, '15_mobile_dark_dubai')
-        ev("__w.news.limiter.gap = 250; __w.map.jumpTo({ center: [103.8130, 1.4599], zoom: 15, pitch: 0 })"); idle(page)
+        ev("__w.news.limiter.gap = 250; __w.map.jumpTo({ center: [103.8607, 1.2834], zoom: 15, pitch: 0 })"); idle(page)
         page.tap('#map', position={'x': 195, 'y': 300}); page.wait_for_function("/stories/.test(document.getElementById('newsStatus').textContent)", timeout=30000); page.wait_for_timeout(300)
         sh = ev("(() => { const b = document.getElementById('news').getBoundingClientRect(), z = document.querySelector('.maplibregl-ctrl-top-right').getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), bottom: Math.round(b.bottom), top: Math.round(b.top), h: innerHeight, ctrlRight: Math.round(z.right) }; })()")
         check('mobile: tapping the map opens news as a bottom sheet (full width, lower half), map controls stay put', sh['l'] == 0 and sh['r'] == 390 and sh['bottom'] == sh['h'] and sh['top'] > sh['h'] * 0.4 and sh['ctrlRight'] >= 380, sh)

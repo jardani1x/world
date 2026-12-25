@@ -1,5 +1,5 @@
 /* World 3D — a 3D globe of OpenStreetMap with extruded buildings, dark and light mode, live
-   location shown by the Starship pin from jardani1x/sembawang, and live news near you or wherever you tap.
+   location shown by the Starship pin, and live news near you or wherever you tap.
    MapLibre GL JS 5 (globe projection) + OpenFreeMap vector tiles + three.js r160 for the pin and the photoreal look
    (src/photo: satellite ground, shaded globe, and streets textured with assets made in Blender).
    This module wires the parts together: map, style/theme, projection, view link, search, location. */
