@@ -1,6 +1,6 @@
 # World 3D
 
-A photorealistic 3D map of the whole Earth, built from satellite pictures, OpenStreetMap and textures made in Blender. From space it is a sunlit globe with clouds and city lights. Zoom in and mountains stand up in 3D, then streets rise with textured buildings, trees, water and shadows, in any mapped town. It has dark (night) and light (day) mode, it can track your live location with the **Starship + Super Heavy** 3D pin, and it shows **live news** for where you are or wherever you tap.
+A photorealistic 3D map of the whole Earth, built from satellite pictures, OpenStreetMap and textures made in Blender. From space it is a sunlit globe with clouds and city lights. Zoom in and mountains stand up in 3D, then streets rise with textured buildings, trees, water and shadows, in any mapped town. It has dark (night) and light (day) mode, you can **drive a car** through it, it can track your live location with the **Starship + Super Heavy** 3D pin, and it shows **live news** for where you are or wherever you tap.
 
 It is a static site with no build step and no API keys. It uses [MapLibre GL JS](https://maplibre.org) 5.24.1 in globe projection, vector tiles from [OpenFreeMap](https://openfreemap.org), [three.js](https://threejs.org) r160 for the photo view and the pin, satellite pictures from [EOX](https://s2maps.eu) and [NASA GIBS](https://www.earthdata.nasa.gov/gibs), and the [GDELT Project](https://www.gdeltproject.org/)'s news index for headlines.
 
@@ -22,7 +22,7 @@ The **Photo** button (or <kbd>P</kbd>) switches between the photo view and the d
 
 Known limits:
 
-- Buildings stand on level ground: OpenStreetMap has no ground height for them, so the terrain eases flat where a town rises, and the 3D mountains return when you leave.
+- Buildings stand on level ground: OpenStreetMap has no ground height for them, so the terrain eases flat where a town rises, and the 3D mountains return when you leave. (While you drive, streets and buildings do follow the real hills.)
 - The satellite has one dot per 10 m. The map sorts those dots into forest, grass, earth and paving and draws each with its own texture, so the ground is sharp, but leaves, bushes, worn patches and the exact line of an edge are invented (right to about 10 m). Things smaller than that (a playground, parked cars) show only if OpenStreetMap maps them.
 - Landmarks are plain blocks of the right outline and height unless OpenStreetMap maps their parts.
 - If the textures cannot load, plain 3D buildings stand in. If satellite pictures fail, a note points to the drawn map.
@@ -57,9 +57,39 @@ In the photo view the streets are alive. The walking-person button under ◎ (or
 
 It keeps the map redrawing, so it uses more battery: about 30 frames a second on a phone, up to 60 on a computer. A device that cannot keep up gets fewer movers. The models add 0.5 MB.
 
+### Drive
+
+![Driving through a town by day and by night, on a phone](docs/drive.jpg)
+
+![The car, made in Blender, in the light of the street](docs/drive_car.jpg)
+
+The car button under the walking person (or <kbd>D</kbd>) puts you in a car on the nearest road, in any mapped town. Zoom in to a town first. The first drive fetches about 2.5 MB of libraries, car and sounds.
+
+| | Touch | Keys | Game controller |
+|---|---|---|---|
+| Steer | left pad | <kbd>A</kbd> <kbd>D</kbd> or ← → | left stick |
+| Accelerate | right pedal | <kbd>W</kbd> or ↑ | right trigger |
+| Brake, then reverse | left pedal | <kbd>S</kbd> or ↓ | left trigger |
+| Handbrake · horn | the two small buttons | <kbd>Space</kbd> · <kbd>H</kbd> | A · X |
+| Self-driving | wheel button | <kbd>T</kbd> | Back |
+| Go somewhere | tap the small map, then a street | | |
+| View: behind, high, bonnet | camera button | <kbd>C</kbd> | Y |
+| Lights · sound · paint | buttons | <kbd>L</kbd> · <kbd>M</kbd> · <kbd>V</kbd> | left bumper |
+| Back onto the road | arrow button | <kbd>R</kbd> | B |
+| Stop | × | <kbd>Esc</kbd> | Start |
+
+- **The car** is simulated 60 times a second by [Jolt Physics](https://github.com/jrouwe/JoltPhysics) in its own WebAssembly build: springs, anti-roll bars, a six-speed automatic, tyres that slip. 0 to 100 km/h takes 6.6 s and 100 to 0 takes 44 m. Grass has less grip than the road, and water drags. Walls and tree trunks are solid; cars you hit are knocked away.
+- **Self-driving and routes** use [Recast Navigation](https://github.com/recastnavigation/recastnavigation) through [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js). A route over the road network respects one-way streets and speeds. Recast builds a mesh of the drivable ground around the car, tile by tile, with buildings, trunks and water left out; it brings the car back from a yard or a car park. The car keeps its distance, stops at red lights and hands over when you touch the wheel. With no destination it goes for a tour.
+- **Hills** are real: streets, buildings, trees and traffic rise and fall with the elevation tiles. [Terrain3D](https://github.com/TokisanGames/Terrain3D) is an add-on for the Godot engine and cannot run in a web page, so its method is rebuilt here: height maps, rings of ground around the car that get coarser with distance (a geometry clipmap), and collision made only where the car is.
+- **The look:** the car was modelled in Blender (`tools/blender/drivecar.py`), an original design. Its materials are physically based and every surface is worked out in the shader, without pictures: metal-flake paint under clear coat, tyre tread and side walls, brushed rims, grained seats, mud after a drive over grass. The sun is the key light, dimmed by the same shadow map as the streets; the sky fills and a rim light picks out the edges. At night the lights are the headlamps and passing street lamps.
+- **The sounds** are synthesised in Python (`tools/sound/make_sounds.py`: numpy and Spotify's [pedalboard](https://github.com/spotify/pedalboard)), with no recordings: seven engine loops from 900 to 6,300 rpm, blended live by revs and load, plus tyres, gravel, wind, horn, bumps and crashes.
+- **The street reacts.** Traffic stops behind you and honks if you block it. People and animals step aside: nobody on foot can be hit. Motorbikes stay away while you drive.
+
+What it is not: the traffic lights, traffic and people are simulated, speed limits are guessed from the kind of road, and bridges and tunnels lie on the ground. The elevation data has one dot per 10 to 20 m and bumps from roofs, so it is smoothed; small dips and embankments are missing. Do not use it for real directions.
+
 ### Made in Blender
 
-Everything in `assets/photo` except the Earth pictures was modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
+Everything in `assets/photo` except the Earth pictures, and the car in `assets/drive`, was modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
 
 ```sh
 pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/ && pip install numpy pillow opencv-python OpenEXR
@@ -68,6 +98,8 @@ python3 tools/blender/trees.py                   # 4 trees from 4 heights
 python3 tools/blender/canopy.py                  # forest from above, made of the same trees
 python3 tools/blender/sky.py                     # day and night skies
 python3 tools/blender/life.py --sheet life.png   # 19 moving things: vehicles, people, animals, a bird, an airliner
+python3 tools/blender/drivecar.py --preview      # the car you drive → car_raw.glb, slimmed by the next line
+npx @gltf-transform/cli meshopt assets/drive/car_raw.glb assets/drive/car.glb --level medium && rm assets/drive/car_raw.glb
 python3 tools/blender/earth_textures.py SRC      # Earth textures from NASA pictures
 python3 tools/blender/earth.py SRC OUT           # stills of the Earth
 node tools/blender/export_city.mjs CITY tests/real-tiles/14/8425/5406.pbf tests/real-tiles/14/8424/5406.pbf tests/real-tiles/14/8425/5407.pbf tests/real-tiles/14/8424/5407.pbf
@@ -127,6 +159,7 @@ Live location, the dot and the Starship use your position only in your browser. 
 | My location on/off | ◎ | ◎ | <kbd>L</kbd> |
 | Photo view / drawn map | Photo button | Photo button | <kbd>P</kbd> |
 | Street life on/off (photo view) | walking-person button | walking-person button | <kbd>M</kbd> |
+| Drive (photo view), see [Drive](#drive) | car button | car button | <kbd>D</kbd> |
 | Globe / flat map | Globe button | Globe button | <kbd>G</kbd> |
 | News for a place | click the map | tap the map | |
 | News panel on/off | News button | News button | <kbd>N</kbd>, <kbd>Esc</kbd> closes |
@@ -173,6 +206,14 @@ src/
     groundmap.js      satellite picture → clean colours, sorted into canopy, grass, earth, paving (pure)
     shaders.js        GLSL for walls, ground, water, trees
     lib/earcut.js     polygon triangulation (Mapbox, ISC)
+  drive/              the driving simulator; loaded on the first drive, except these small modules themselves
+    index.js          runs it: start and stop, the frame loop, cameras, hills, traffic, where to
+    physics.js        the car, walls and crashes in Jolt Physics (pure; tested in Node)
+    streets.js        what lies under and around the car, and routes over the road network (pure; tested in Node)
+    nav.js            the Recast navigation mesh and the self-driver (pure; tested in Node)
+    relief.js         elevation tiles → smooth ground heights (pure; runs in the worker)
+    carview.js        the car: procedural materials, lights, shadow, tyre marks, smoke, the line to follow
+    hud.js, sound.js  the driving screen and controls; the sound mixer
   mapstyle.js         buildStyle(): turns an OpenFreeMap style into this app's style (3D buildings, sky, projection,
                       accuracy circle) before the first frame, for the first load and every theme switch
   theme.js            Auto / Light / Dark: <html data-theme>, theme-color, the segmented control, system changes
@@ -188,23 +229,26 @@ src/
 assets/
   starship-block3.glb the Starship + Super Heavy model (by Clarence365, CC BY 4.0)
   photo/              earth/ (NASA), kit/, sky/ and life/ (made in Blender)
-docs/                 Blender stills
+  drive/              car.glb (made in Blender) and sound/ (made in Python)
+docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 194 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 248 checks, screenshots to tests/shots/
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
   ground_check.mjs    checks of the sharp ground in Node
   make_satellite.mjs  draws the stand-in satellite pictures next to the real tiles (not real pictures)
   life_check.mjs      checks of the road network and the simulation in Node
+  drive_check.mjs     checks of the car, routes, self-driver, hills and sounds in Node
   real-tiles/         6 real OpenStreetMap tiles of Utrecht, the Netherlands (© OpenStreetMap contributors, ODbL)
   osm_layers.py, make_real_tiles.mjs   make such tiles for any place from an OpenStreetMap extract
   make_real_tiles.mjs how those were made
   make_tiles.mjs      synthetic OpenMapTiles-shaped vector tiles for the test (not real map data)
 tools/
-  blender/            scripts that made assets/photo and the stills
+  blender/            scripts that made assets/photo, the car and the stills
+  sound/              the script that made the car's sounds
   stamp.mjs           writes the version of src/ and assets/ into index.html
   build_news.mjs      hourly news snapshots: Google News RSS → news/<cc>.json + news/index.json (no dependencies)
-  fetch_vendor.sh     local MapLibre + three.js copies and tile tools for the tests
+  fetch_vendor.sh     local copies of MapLibre, three.js, Jolt and Recast, and tile tools for the tests
 .github/workflows/
   pages.yml           deploy to GitHub Pages with fresh news: on push to main and hourly
 ```
@@ -217,7 +261,7 @@ Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` i
 pip install playwright pillow && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 sh tools/fetch_vendor.sh
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | mobile
+python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | mobile
 ```
 
 The test is fully offline. It serves the CDN libraries from `vendor/` and answers OpenFreeMap requests with cut-down *Liberty*-shaped and *Dark*-shaped styles over synthetic tiles: two blocks of towers, at Marina Bay and at Starbase, and a few big water areas. Nominatim (search and reverse) and GDELT are mocked. It checks:
@@ -248,12 +292,16 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 - **Life:**
   - The simulation on real roads of Utrecht: a minute with no jumps, cars in lane and on the right (and on the left where people drive there), one-way streets, flow and overlaps, pavements, tile borders, animals by region, 50 cities' side of the road, flight routes.
   - In the page: movers drawn and moving, the button and <kbd>M</kbd>, night, the drawn map without them, flights on the globe and the flat map, airliners closer in, reduced motion, missing models, the phone version.
+- **Drive:**
+  - Without a browser: the car at rest, 0–100, top speed, braking, grass, steering, reversing, walls, rays, crashes, slopes; heights from elevation tiles with damaged dots; roads, walls and routes on real tiles of Utrecht; the navigation mesh going round buildings; 2.2 km of self-driving through town without a touch; finding the way out of yards; traffic stopping and people stepping aside; pitch, loudness and seams of every sound.
+  - In the page: nothing fetched early; a start on hilly ground with wheels and picture agreeing; keys, thumbs and the gauge; sound and mute; a route, self-driving and taking over; three views; night; the map restored after; a second drive; the physics missing; the phone's controls clear of each other; the small map.
 - **Mobile (390 × 844, dark):** the top bar fits; the globe fits; the Starship on tap; the places panel; the scale bar not covered; news as a bottom sheet with its chips intact; the speedometer clear of the chip, the buttons and the sheet.
 
 ## Known limitations
 
 - **Live tiles were not loaded during development.** The build sandbox could not reach `tiles.openfreemap.org`, so every check above ran on the synthetic fixture. The fixture styles mirror the real ones' structure (checked against the live *Dark* style JSON: vector source `openmaptiles`, a 2D `building` layer and no 3D layer of its own). Real-world colours, labels and the shaded-relief layer of the *Dark* style should still be looked over on the live site. The same goes for the photo view: EOX, NASA GIBS and the elevation tiles were out of reach, so it was tested with stand-in pictures cut from the NASA textures and with real OpenStreetMap tiles of Singapore. It was drawn by a software renderer, so speed on real phones is untested too.
 - **MapLibre is pinned to 5.24.1**, on purpose. MapLibre 6 (6.21.0 at the time of writing) is ESM-only with a separate worker, and moving to it needs its own testing.
+- **Driving was tested without a graphics chip.** Physics, routes and pictures were checked frame by frame in a headless browser. How smooth it is on a real phone, how it runs on live elevation and satellite tiles, and how the sounds feel by ear were not. A device that falls below about 30 frames a second gets fewer pixels while you drive.
 - The Starship placement on the globe uses `map.transform.getMatrixForModel()`, `isLocationOccluded()` and `map.style.projection.transitionState`. These are the calls MapLibre's own globe + three.js example uses, but they are not formally public. `craft.js` falls back to flat-map placement if a future version drops them.
 - In globe projection, MapLibre 5.24.1's `queryRenderedFeatures()` does not return 3D buildings, even when zoomed in. Nothing in the app needs it today. A future "tap a building" feature would need it, so the test queries buildings on the flat map.
 - Direction of travel comes from GPS (course or successive fixes), not the phone's compass, so it updates only while you move.
@@ -274,4 +322,4 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 >
 > Photo view: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2024), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so **this map is for non-commercial use**; for anything else, take a licence from EOX or change `PHOTO.satellite` in `src/photo/photostyle.js`. Blue Marble and city lights from [NASA GIBS](https://www.earthdata.nasa.gov/gibs), part of NASA's Earth Science Data and Information System (ESDIS). Elevation: [Tilezen terrain tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data ([sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). Globe pictures: NASA Visible Earth and NASA SVS ([Blue Marble](https://visibleearth.nasa.gov/images/57730/the-blue-marble-land-surface-ocean-color-and-sea-ice/82679l), [topography](https://visibleearth.nasa.gov/images/73934/topography/84331l), [clouds](https://visibleearth.nasa.gov/images/57747/blue-marble-clouds/57749l), [city lights](https://visibleearth.nasa.gov/images/55167/earths-city-lights/55169l), [ocean](https://svs.gsfc.nasa.gov/3487)), collected in [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth). The Utrecht test tiles come from an OpenStreetMap extract in the test data of [Valhalla](https://github.com/valhalla/valhalla). Polygon triangulation: [earcut](https://github.com/mapbox/earcut) (ISC). The `kit/` and `sky/` textures and the `life/` models were made for this project in Blender.
 >
-> [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and [three.js](https://github.com/mrdoob/three.js) (MIT) load from jsDelivr.
+> [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and [three.js](https://github.com/mrdoob/three.js) (MIT) load from jsDelivr. So do, for driving only, [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, through [JoltPhysics.js](https://github.com/jrouwe/JoltPhysics.js) 1.1.2) and [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (Zlib, through [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js) 0.44.0, MIT). The ground while driving follows the method of [Terrain3D](https://github.com/TokisanGames/Terrain3D) (MIT); none of its code is used. The car and its sounds were made for this project.

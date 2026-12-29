@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>World 3D · OpenStreetMap globe</title>
 <meta name="description" content="A photorealistic 3D globe built on satellite imagery and OpenStreetMap, with textured 3D streets anywhere, day and night, live news, and live location shown by a Starship pin.">
-<meta name="site-version" content="ce6a6500">
+<meta name="site-version" content="12d21810">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F5F5F7">
 <script>
@@ -17,8 +17,8 @@
   })();
 </script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css">
-<link rel="stylesheet" href="src/style.css?v=ce6a6500">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","./src/config.js":"./src/config.js?v=ce6a6500","./src/craft.js":"./src/craft.js?v=ce6a6500","./src/fresh.js":"./src/fresh.js?v=ce6a6500","./src/gl.js":"./src/gl.js?v=ce6a6500","./src/location.js":"./src/location.js?v=ce6a6500","./src/main.js":"./src/main.js?v=ce6a6500","./src/mapstyle.js":"./src/mapstyle.js?v=ce6a6500","./src/news.js":"./src/news.js?v=ce6a6500","./src/photo/city.js":"./src/photo/city.js?v=ce6a6500","./src/photo/citygen.js":"./src/photo/citygen.js?v=ce6a6500","./src/photo/flights.js":"./src/photo/flights.js?v=ce6a6500","./src/photo/globe.js":"./src/photo/globe.js?v=ce6a6500","./src/photo/groundmap.js":"./src/photo/groundmap.js?v=ce6a6500","./src/photo/index.js":"./src/photo/index.js?v=ce6a6500","./src/photo/lib/earcut.js":"./src/photo/lib/earcut.js?v=ce6a6500","./src/photo/life.js":"./src/photo/life.js?v=ce6a6500","./src/photo/lifenet.js":"./src/photo/lifenet.js?v=ce6a6500","./src/photo/lifeshaders.js":"./src/photo/lifeshaders.js?v=ce6a6500","./src/photo/lifesim.js":"./src/photo/lifesim.js?v=ce6a6500","./src/photo/models.js":"./src/photo/models.js?v=ce6a6500","./src/photo/photostyle.js":"./src/photo/photostyle.js?v=ce6a6500","./src/photo/shaders.js":"./src/photo/shaders.js?v=ce6a6500","./src/photo/vt.js":"./src/photo/vt.js?v=ce6a6500","./src/photo/worker.js":"./src/photo/worker.js?v=ce6a6500","./src/search.js":"./src/search.js?v=ce6a6500","./src/speedo.js":"./src/speedo.js?v=ce6a6500","./src/theme.js":"./src/theme.js?v=ce6a6500","./src/util.js":"./src/util.js?v=ce6a6500"}}</script>
+<link rel="stylesheet" href="src/style.css?v=12d21810">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/","jolt-physics":"https://cdn.jsdelivr.net/npm/jolt-physics@1.1.2/dist/jolt-physics.wasm.js","jolt-physics/":"https://cdn.jsdelivr.net/npm/jolt-physics@1.1.2/dist/","@recast-navigation/core":"https://cdn.jsdelivr.net/npm/@recast-navigation/core@0.44.0/dist/index.mjs","@recast-navigation/wasm":"https://cdn.jsdelivr.net/npm/@recast-navigation/wasm@0.44.0/dist/recast-navigation.wasm.js","./src/config.js":"./src/config.js?v=12d21810","./src/craft.js":"./src/craft.js?v=12d21810","./src/drive/carview.js":"./src/drive/carview.js?v=12d21810","./src/drive/hud.js":"./src/drive/hud.js?v=12d21810","./src/drive/index.js":"./src/drive/index.js?v=12d21810","./src/drive/nav.js":"./src/drive/nav.js?v=12d21810","./src/drive/physics.js":"./src/drive/physics.js?v=12d21810","./src/drive/relief.js":"./src/drive/relief.js?v=12d21810","./src/drive/sound.js":"./src/drive/sound.js?v=12d21810","./src/drive/streets.js":"./src/drive/streets.js?v=12d21810","./src/fresh.js":"./src/fresh.js?v=12d21810","./src/gl.js":"./src/gl.js?v=12d21810","./src/location.js":"./src/location.js?v=12d21810","./src/main.js":"./src/main.js?v=12d21810","./src/mapstyle.js":"./src/mapstyle.js?v=12d21810","./src/news.js":"./src/news.js?v=12d21810","./src/photo/city.js":"./src/photo/city.js?v=12d21810","./src/photo/citygen.js":"./src/photo/citygen.js?v=12d21810","./src/photo/flights.js":"./src/photo/flights.js?v=12d21810","./src/photo/globe.js":"./src/photo/globe.js?v=12d21810","./src/photo/groundmap.js":"./src/photo/groundmap.js?v=12d21810","./src/photo/index.js":"./src/photo/index.js?v=12d21810","./src/photo/lib/earcut.js":"./src/photo/lib/earcut.js?v=12d21810","./src/photo/life.js":"./src/photo/life.js?v=12d21810","./src/photo/lifenet.js":"./src/photo/lifenet.js?v=12d21810","./src/photo/lifeshaders.js":"./src/photo/lifeshaders.js?v=12d21810","./src/photo/lifesim.js":"./src/photo/lifesim.js?v=12d21810","./src/photo/models.js":"./src/photo/models.js?v=12d21810","./src/photo/photostyle.js":"./src/photo/photostyle.js?v=12d21810","./src/photo/shaders.js":"./src/photo/shaders.js?v=12d21810","./src/photo/vt.js":"./src/photo/vt.js?v=12d21810","./src/photo/worker.js":"./src/photo/worker.js?v=12d21810","./src/search.js":"./src/search.js?v=12d21810","./src/speedo.js":"./src/speedo.js?v=12d21810","./src/theme.js":"./src/theme.js?v=12d21810","./src/util.js":"./src/util.js?v=12d21810"}}</script>
 </head>
 <body>
 <header id="topbar">
@@ -81,6 +81,6 @@
 <div id="locChip" role="status" title="Your location stays on this device. Only News near me sends a position rounded to about 1 km, to name the place." hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
-<script type="module" src="src/main.js?v=ce6a6500"></script>
+<script type="module" src="src/main.js?v=12d21810"></script>
 </body>
 </html>

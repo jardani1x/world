@@ -135,6 +135,10 @@ class Grid {
   }
 }
 
+/** the same line with no piece longer than most metres, so that it can bend over hills */
+const dice = (p, most = 20) => { const o = [p[0], p[1]]; for (let i = 2; i < p.length; i += 2) { const x = p[i - 2], z = p[i - 1], n = Math.min(400, Math.ceil(Math.hypot(p[i] - x, p[i + 1] - z) / most)); for (let k = 1; k < n; k++) o.push(x + (p[i] - x) * k / n, z + (p[i + 1] - z) * k / n); o.push(p[i], p[i + 1]); } return o; };
+export const REACH = 1500; // building anchors are stored as a share of this many metres from the tile's centre
+
 /* ---------------- roads ---------------- */
 const ROAD = { motorway: [15, 5, 0], trunk: [13, 5, 0], primary: [11, 4, 1], secondary: [9.5, 4, 1], tertiary: [8, 3, 1], minor: [6.2, 1, 1], service: [4, 1, 0], busway: [6.5, 1, 0], raceway: [10, 1, 0], track: [2.8, 0, 0], path: [2.2, 0, 0], rail: [4.2, 6, 0], transit: [3.6, 6, 0] }; // width m, kind, pavement
 const USE = { industrial: 1, railway: 1, quarry: 1, commercial: 2, retail: 2, residential: 3, suburb: 3, neighbourhood: 3, school: 4, university: 4, college: 4, hospital: 4, military: 5, cemetery: 6, stadium: 4, pitch: 7, playground: 7, park: 7, garages: 1 };
@@ -148,7 +152,7 @@ export function buildCity(tile, id, opt = {}) {
   const feats = (n) => (tile[n] && tile[n].features) || [], ext = (n) => (tile[n] && tile[n].extent) || 4096;
   const toM = (rings, e) => rings.map((r) => { const o = new Array(r.length); for (let i = 0; i < r.length; i += 2) { o[i] = r[i] / e * S - H; o[i + 1] = r[i + 1] / e * S - H; } return o; });
 
-  const occ = new Grid(S, 1100), use = new Grid(S, 300), town = new Grid(S, 48);
+  const occ = new Grid(S, 1100), way = new Grid(S, 1100) /* carriageways only */, use = new Grid(S, 300), town = new Grid(S, 48);
   for (const f of feats('landuse')) if (f.type === 3 && USE[f.props.class]) for (const p of polygons(toM(f.rings, ext('landuse')))) use.poly(p, USE[f.props.class]);
 
   /* ground surface: pos(3) · mat(layer, opacity, kind, seed) · road(along, across, half width) */
@@ -186,7 +190,7 @@ export function buildCity(tile, id, opt = {}) {
   let waterA = 0;
   for (const f of feats('water')) { if (f.type !== 3 || f.props.brunnel === 'tunnel') continue; for (const p of polygons(toM(f.rings, ext('water')))) { waterA += p.reduce((a, r, i) => a + (i ? -1 : 1) * Math.abs(ringArea(r)), 0); fillPoly(p, L.water, 255); occ.poly(p, 3); } }
   const WW = { river: 14, canal: 9, stream: 2.4, drain: 2.6, ditch: 1.6 };
-  for (const f of feats('waterway')) { if (f.type !== 2 || f.props.brunnel === 'tunnel' || !WW[f.props.class]) continue; for (const l of toM(f.rings, ext('waterway'))) { ribbon(l, WW[f.props.class], L.water, 255, 0); occ.line(l, WW[f.props.class], 3); } }
+  for (const f of feats('waterway')) { if (f.type !== 2 || f.props.brunnel === 'tunnel' || !WW[f.props.class]) continue; for (const l of toM(f.rings, ext('waterway'))) { ribbon(dice(l), WW[f.props.class], L.water, 255, 0); occ.line(l, WW[f.props.class], 3); } }
 
   const split = gi.n; // cover below this index, roads above: water is drawn in between
   // roads: pavements first, then small roads, then big ones on top
@@ -198,16 +202,17 @@ export function buildCity(tile, id, opt = {}) {
     for (const l of toM(f.rings, ext('transportation'))) lines.push({ l, c, w, kind: d[1], pave: d[2] && !unpaved && !bridge, unpaved, ow: !!f.props.oneway, back: f.props.oneway === -1, rank: Object.keys(ROAD).indexOf(c) });
   }
   lines.sort((a, b) => b.rank - a.rank);
-  for (const r of lines) if (r.pave) ribbon(r.l, r.w + 4.4, L.paving, 235, 0);
+  for (const r of lines) if (r.pave) ribbon(dice(r.l), r.w + 4.4, L.paving, 235, 0);
   for (const r of lines) {
-    if (r.c === 'path' || r.c === 'track') ribbon(r.l, r.w, r.c === 'track' || r.unpaved ? L.soil : L.paving, 225, 0);
-    else if (r.kind === 6) ribbon(r.l, r.w, L.ballast, 255, 6);
-    else ribbon(r.l, r.w, r.unpaved ? L.soil : L.asphalt, 255, r.unpaved ? 0 : r.kind + (r.ow && r.kind > 1 ? 16 : 0));
-    occ.line(r.l, r.w + (r.pave ? 1.5 : 0.6), 2);
+    const rl = dice(r.l); if (r.c === 'path' || r.c === 'track') ribbon(rl, r.w, r.c === 'track' || r.unpaved ? L.soil : L.paving, 225, 0);
+    else if (r.kind === 6) ribbon(rl, r.w, L.ballast, 255, 6);
+    else ribbon(rl, r.w, r.unpaved ? L.soil : L.asphalt, 255, r.unpaved ? 0 : r.kind + (r.ow && r.kind > 1 ? 16 : 0));
+    occ.line(r.l, r.w + (r.pave ? 1.5 : 0.6), 2); if (r.kind && r.kind < 6) way.line(r.l, r.w - 0.5, 1);
   }
 
   /* buildings, split into nC x nC chunks so off-screen ones are skipped */
-  const chunks = Array.from({ length: nC * nC }, () => ({ p: new Buf(Float32Array), n: new Buf(Int8Array), u: new Buf(Float32Array), m: new Buf(Uint8Array), t: new Buf(Uint8Array), i: new Buf(Uint32Array), top: 0 }));
+  const chunks = Array.from({ length: nC * nC }, () => ({ p: new Buf(Float32Array), n: new Buf(Int8Array), u: new Buf(Float32Array), m: new Buf(Uint8Array), t: new Buf(Uint8Array), i: new Buf(Uint32Array), a: new Buf(Int16Array), top: 0 }));
+  const solid = new Buf(Float32Array); // walls a car can hit: x0, z0, x1, z1, outward normal x and z, height
   const ap = new Buf(Float32Array), aa = new Buf(Uint8Array), ai = new Buf(Uint32Array); // contact shadow on the ground around each building
   let count = 0, tallest = 0; const E = ext('building');
   for (const f of feats('building')) {
@@ -229,7 +234,7 @@ export function buildCity(tile, id, opt = {}) {
       const T = tint.map((v) => Math.max(0, Math.min(255, Math.round(v * 128)))), sd = Math.floor(r0 * 255);
       const urban = h > 9 && u !== 'industrial', shop = base < 1 && urban && !['metal', 'house'].includes(style) && (u === 'commercial' || u === 'retail' || (u !== 'residential' ? r2 < 0.6 : r2 < 0.22)) ? L.shop : 255;
       const C = chunks[Math.min(nC - 1, Math.max(0, Math.floor((cz + H) / S * nC))) * nC + Math.min(nC - 1, Math.max(0, Math.floor((cx + H) / S * nC)))];
-      C.top = Math.max(C.top, h); tallest = Math.max(tallest, h); count++;
+      C.top = Math.max(C.top, h); tallest = Math.max(tallest, h); count++; const v0a = C.p.n / 3;
       const sgn = Math.sign(ringArea(P[0])); // > 0: clockwise seen from above (z south)
       const vtx = (X, Y, Z, nx, ny, nz, U, V, lay, shp) => { C.p.push(X, Y, Z); C.n.push(nx * 127, ny * 127, nz * 127, 0); C.u.push(U, V); C.m.push(lay, shp, sd, 0); C.t.push(T[0], T[1], T[2], 255); return C.p.n / 3 - 1; };
       const quad = (a, b, c, d) => C.i.push(a, b, c, a, c, d);
@@ -255,6 +260,10 @@ export function buildCity(tile, id, opt = {}) {
             const nx = dz[i] * s2 * dir, nz = -dx[i] * s2 * dir, x0 = r[2 * i], z0 = r[2 * i + 1], x1 = r[2 * j], z1 = r[2 * j + 1];
             const a = vtx(x0, base, z0, nx, 0, nz, ua, v0, layer, shop), b = vtx(x1, base, z1, nx, 0, nz, ub, v0, layer, shop), c = vtx(x1, wallTop, z1, nx, 0, nz, ub, vEnd, layer, shop), d = vtx(x0, wallTop, z0, nx, 0, nz, ua, vEnd, layer, shop);
             quad(a, b, c, d);
+            if (base < 2.4) { // where a road runs through the building, the wall is open
+              const m = Math.max(1, Math.ceil(len[i] / 1.5)); let from = 0; const wall = (f, t) => { if (t > f) solid.push(x0 + (x1 - x0) * f / m, z0 + (z1 - z0) * f / m, x0 + (x1 - x0) * t / m, z0 + (z1 - z0) * t / m, nx, nz, h); };
+              for (let k = 0; k < m; k++) { const X = x0 + (x1 - x0) * (k + 0.5) / m, Z = z0 + (z1 - z0) * (k + 0.5) / m; if (way.at(X + nx, Z + nz) && way.at(X - nx, Z - nz)) { wall(from, k); from = k + 1; } } wall(from, m);
+            }
             if (base < 1 && !ri) { const o = ap.n / 3, w = Math.min(4.5, 1.2 + h * 0.22), A = Math.min(150, 70 + h * 4); ap.push(x0, 0, z0, x1, 0, z1, x1 + nx * w + dx[i] * w * 0.5, 0, z1 + nz * w + dz[i] * w * 0.5, x0 + nx * w - dx[i] * w * 0.5, 0, z0 + nz * w - dz[i] * w * 0.5); aa.push(A, A, 0, 0); ai.push(o, o + 1, o + 2, o, o + 2, o + 3); }
           }
           k += m;
@@ -293,6 +302,7 @@ export function buildCity(tile, id, opt = {}) {
         }
         if (style === 'glass' && h > 130 && r0 < 0.5) { const tx = cx, tz = cz; if (inRing(P[0], tx, tz)) { box(tx, tz, 0.5, 0.5, yr, h + 14 + 30 * r2, ang, L.metal, false); C.top = Math.max(C.top, h + 45); } }
       }
+      { const ax = Math.round(cx / REACH * 32767), az = Math.round(cz / REACH * 32767); for (let k = v0a; k < C.p.n / 3; k++) C.a.push(ax, az); } // the whole building stands at the height of its middle
       occ.poly(P, 1); { const r0 = P[0], ci = Math.floor((r0[0] + H) * town.k), cj = Math.floor((r0[1] + H) * town.k); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (ci + a >= 0 && cj + b >= 0 && ci + a < town.n && cj + b < town.n) town.a[(cj + b) * town.n + ci + a] = 1; }
     }
   }
@@ -335,7 +345,8 @@ export function buildCity(tile, id, opt = {}) {
     }
   }
 
-  const packed = chunks.map((c) => ({ p: c.p.done(), n: c.n.done(), u: c.u.done(), m: c.m.done(), t: c.t.done(), i: c.i.done(), top: c.top }));
+  const packed = chunks.map((c) => ({ p: c.p.done(), n: c.n.done(), u: c.u.done(), m: c.m.done(), t: c.t.done(), i: c.i.done(), a: c.a.done(), top: c.top }));
+  const wn = 550, wet = new Uint8Array(Math.ceil(wn * wn / 8)); for (let j = 0; j < wn; j++) for (let i = 0; i < wn; i++) if (occ.a[j * 2 * occ.n + i * 2] === 3) wet[(j * wn + i) >> 3] |= 1 << ((j * wn + i) & 7); // open water, one bit per 4 m
   plantAll(0.6);
   // yards, courtyards and car parks around buildings: single trees that no map records
   const yards = { NA: 0.34, EU_N: 0.30, EU_S: 0.16, EU_E: 0.36, MENA: 0.06, SASIA: 0.20, SEA: 0.32, SG: 0.46, HK: 0.16, EASIA: 0.18, OCEANIA: 0.34, LATAM: 0.18, AFRICA: 0.14 }[region], ST = 12.5;
@@ -352,8 +363,8 @@ export function buildCity(tile, id, opt = {}) {
   if (farmy) for (const f of feats('landcover')) if (f.type === 3 && f.props.class === 'farmland') for (const p of polygons(toM(f.rings, ext('landcover')))) land.poly(p, HABITAT.farm);
   net = buildNet({ lines, occ, land, town, H, lat, lon, rand: h2 }); }
 
-  return { id, size: S, lat, lon, region, net, chunks: packed, trees: trees.map((t) => t.done()), ground: { p: gp.done(), m: gm.done(), r: gr.done(), i: gi.done(), split }, water: { p: wp.done(), i: wi.done() }, ao: { p: ap.done(), a: aa.done(), i: ai.done() }, gmap, stats: { buildings: count, tallest, trees: nT, roads: lines.length, water: waterA / (S * S), triangles: packed.reduce((a, c) => a + c.i.length / 3, 0) } };
+  return { id, size: S, lat, lon, region, net, solid: solid.done(), wet, chunks: packed, trees: trees.map((t) => t.done()), ground: { p: gp.done(), m: gm.done(), r: gr.done(), i: gi.done(), split }, water: { p: wp.done(), i: wi.done() }, ao: { p: ap.done(), a: aa.done(), i: ai.done() }, gmap, stats: { buildings: count, tallest, trees: nT, roads: lines.length, water: waterA / (S * S), triangles: packed.reduce((a, c) => a + c.i.length / 3, 0) } };
 }
 /** every buffer in a built tile, for zero-copy transfer out of the worker */
-export function buffersOf(c) { const o = []; for (const k of c.chunks) o.push(k.p.buffer, k.n.buffer, k.u.buffer, k.m.buffer, k.t.buffer, k.i.buffer); for (const t of c.trees) o.push(t.buffer); for (const g of [c.ground, c.water, c.ao]) for (const k in g) if (g[k].buffer) o.push(g[k].buffer); if (c.gmap) o.push(c.gmap.col.buffer, c.gmap.kind.buffer, c.gmap.pal.buffer); if (c.net) for (const k in c.net) if (c.net[k] && c.net[k].buffer) o.push(c.net[k].buffer); return o; }
+export function buffersOf(c) { const o = []; for (const k of c.chunks) o.push(k.p.buffer, k.n.buffer, k.u.buffer, k.m.buffer, k.t.buffer, k.i.buffer, k.a.buffer); if (c.solid) o.push(c.solid.buffer, c.wet.buffer); for (const t of c.trees) o.push(t.buffer); for (const g of [c.ground, c.water, c.ao]) for (const k in g) if (g[k].buffer) o.push(g[k].buffer); if (c.gmap) o.push(c.gmap.col.buffer, c.gmap.kind.buffer, c.gmap.pal.buffer); if (c.net) for (const k in c.net) if (c.net[k] && c.net[k].buffer) o.push(c.net[k].buffer); return o; }
 export const TILE_LAYERS = ['building', 'transportation', 'water', 'waterway', 'landcover', 'landuse', 'park'];

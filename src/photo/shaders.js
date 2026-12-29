@@ -1,11 +1,24 @@
 /* GLSL for the photoreal streets. World frame: metres, x east, y up, z south. */
-import { BAY, STOREY, SPAN } from './citygen.js';
+import { BAY, STOREY, SPAN, REACH } from './citygen.js';
 const arr = (a) => `float[${a.length}](${a.map((v) => v.toFixed(3)).join(',')})`;
 
 export const COMMON = /* glsl */`
 float h11(float n){ return fract(sin(n*12.9898)*43758.5453); }
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+/* the player's headlights: uHeadP = lamp position, strength (0 = off); uHeadD = direction */
+uniform vec4 uHeadP; uniform vec3 uHeadD;
+vec3 headlight(vec3 w, vec3 n){ if(uHeadP.w<=0.) return vec3(0.); vec3 d=w-uHeadP.xyz; float r=length(d); d/=max(r,.01); float a=dot(d,uHeadD), c=smoothstep(.80,.985,a)*.55+smoothstep(.955,.998,a)*.9; return vec3(1.,.93,.80)*c*uHeadP.w*max(.12,-dot(n,d)*1.6)/(1.+r*r*.0042)*smoothstep(95.,40.,r); }
 vec3 haze(vec3 c, float d, vec3 col, float k){ float f=1.0-exp(-d*d*k*k); return mix(c,col,f); }
+`;
+
+/* Real relief, used while driving. tHgt is a square of ground heights in metres, uHgt = its corner x and z in the scene, cells per metre,
+   strength (0 = the level towns of the map); uHgt0 is the height that counts as zero. The same idea as Terrain3D's height maps. */
+export const HILLS = /* glsl */`
+uniform highp sampler2D tHgt; uniform vec4 uHgt; uniform float uHgt0;
+float hgt(vec2 p){ if(uHgt.w<=0.) return 0.; ivec2 n=textureSize(tHgt,0); vec2 q=clamp((p-uHgt.xy)*uHgt.z,vec2(0.),vec2(n)-1.001); ivec2 i=ivec2(floor(q)); vec2 f=fract(q);
+  float a=texelFetch(tHgt,i,0).r, b=texelFetch(tHgt,i+ivec2(1,0),0).r, c=texelFetch(tHgt,i+ivec2(0,1),0).r, d=texelFetch(tHgt,i+ivec2(1,1),0).r; return (mix(mix(a,b,f.x),mix(c,d,f.x),f.y)-uHgt0)*uHgt.w; }
+/* paint on a slope: pull it a little towards the eye so the ground under it never pokes through */
+vec4 lift(vec4 c){ if(uHgt.w>0.) c.z+=projectionMatrix[3][2]*.045; return c; }
 `;
 
 /* ---------------- buildings: MeshStandardMaterial with the kit's texture layers ---------------- */
@@ -13,10 +26,10 @@ export function patchWalls(m, U) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader.replace('#include <common>', /* glsl */`#include <common>
-      attribute vec2 aUv; attribute vec4 aM; attribute vec4 aT; uniform float uGrow; varying vec2 vU; flat varying vec4 vM; varying vec3 vT; varying float vY;`)
-      .replace('#include <begin_vertex>', 'vec3 transformed=vec3(position.x,position.y*uGrow,position.z); vU=aUv; vM=aM; vT=aT.rgb*1.9921875; vY=position.y;');
+      attribute vec2 aUv; attribute vec4 aM; attribute vec4 aT; attribute vec2 aAnchor; uniform float uGrow; ${HILLS} varying vec2 vU; flat varying vec4 vM; varying vec3 vT; varying float vY;`)
+      .replace('#include <begin_vertex>', `vec3 transformed=vec3(position.x,position.y*uGrow,position.z); if(uHgt.w>0.){ vec2 o=modelMatrix[3].xz; float h=hgt(o+aAnchor*${REACH}.); transformed.y=position.y<.01?min(h,hgt(o+position.xz))-.5:transformed.y+h; } vU=aUv; vM=aM; vT=aT.rgb*1.9921875; vY=position.y;`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
-      precision highp sampler2DArray; uniform sampler2DArray tA, tB; uniform float uNight, uHazeK, uLod; uniform vec3 uHaze; uniform sampler2D tSky; varying vec2 vU; flat varying vec4 vM; varying vec3 vT; varying float vY; ${COMMON}
+      precision highp sampler2DArray; uniform sampler2DArray tA, tB; uniform float uNight, uHazeK, uLod; uniform vec3 uHaze, uEye; uniform sampler2D tSky; varying vec2 vU; flat varying vec4 vM; varying vec3 vT; varying float vY; ${COMMON}
       const float SP[24]=float[24](${[...BAY.map(() => '0.'), ...SPAN.map((v) => v.toFixed(1))].join(',')});
       vec3 kA; vec3 kB; float kGlass; vec2 kCell; float kLit;`)
       .replace('#include <map_fragment>', /* glsl */`{
@@ -50,22 +63,22 @@ export function patchWalls(m, U) {
         float warm=h21(kCell*1.9+vM.z*2.); vec3 lc=warm<.55?vec3(1.,.66,.34):warm<.82?vec3(1.,.82,.58):vec3(.80,.90,1.); if(vM.x<2.) lc=mix(lc,vec3(.98,.93,.82),.6);
         float shop=(vM.y<100.&&vU.y<1.&&vM.w<.5)?1.:0.; float on=max(kLit*mix(.18,1.,pow(h21(kCell+7.),1.6)),shop*uNight*step(.35,warm)*.9); totalEmissiveRadiance+=on*kGlass*lc*(kA*1.9+.13)*(vM.x<.5?.62:1.);
         totalEmissiveRadiance+=uNight*diffuseColor.rgb*(1.-kGlass)*(vec3(1.,.66,.38)*.26*exp(-vY/8.)*step(vM.w,.5)+vec3(.050,.043,.052)); }`)
-      .replace('#include <opaque_fragment>', `outgoingLight=haze(outgoingLight,length(vViewPosition),uHaze,uHazeK);\n#include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', `outgoingLight+=diffuseColor.rgb*headlight(uEye-vViewPosition,normal)*1.4+kGlass*headlight(uEye-vViewPosition,normal)*.12; outgoingLight=haze(outgoingLight,length(vViewPosition),uHaze,uHazeK);\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'world-walls-2';
+  m.customProgramCacheKey = () => 'world-walls-3';
   return m;
 }
-export const wallDepth = { vertex: /* glsl */`uniform float uGrow; varying vec2 vZW; void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position.x,position.y*uGrow,position.z,1.); vZW=gl_Position.zw; }`,
+export const wallDepth = { vertex: /* glsl */`uniform float uGrow; attribute vec2 aAnchor; varying vec2 vZW; ${HILLS} void main(){ vec3 p=vec3(position.x,position.y*uGrow,position.z); if(uHgt.w>0.) p.y+=hgt(modelMatrix[3].xz+aAnchor*${REACH}.); gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.); vZW=gl_Position.zw; }`,
   fragment: /* glsl */`#include <packing>\nvarying vec2 vZW; void main(){ gl_FragColor=packDepthToRGBA(.5*vZW.x/vZW.y+.5); }` };
 
 /* ---------------- ground: roads, parks, pavements, contact shadows; "base" lays detail over the satellite picture ---------------- */
 const SHADOW_V = /* glsl */`#include <common>\n#include <shadowmap_pars_vertex>`;
 const SHADOW_F = /* glsl */`#include <common>\n#include <packing>\n#include <bsdfs>\n#include <lights_pars_begin>\n#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>`;
 export const ground = { vertex: /* glsl */`${SHADOW_V}
-  attribute vec4 aM; attribute vec3 aR; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM;
-  void main(){ vec4 worldPosition=modelMatrix*vec4(position,1.); vec3 transformedNormal=vec3(0.,1.,0.); vL=position.xz; vW=worldPosition.xyz; vR=aR; vM=aM;
+  attribute vec4 aM; attribute vec3 aR; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${HILLS}
+  void main(){ vec4 worldPosition=modelMatrix*vec4(position,1.); worldPosition.y+=hgt(worldPosition.xz); vec3 transformedNormal=vec3(0.,1.,0.); vL=position.xz; vW=worldPosition.xyz; vR=aR; vM=aM;
   #include <shadowmap_vertex>
-  gl_Position=projectionMatrix*viewMatrix*worldPosition; }`,
+  gl_Position=lift(projectionMatrix*viewMatrix*worldPosition); }`,
 fragment: /* glsl */`precision highp sampler2DArray;
 ${SHADOW_F}
   uniform sampler2DArray tA,tB; uniform vec3 uSun,uSunC,uSky,uEye,uHaze; uniform float uHazeK,uNight,uFade; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON}
@@ -83,16 +96,22 @@ ${SHADOW_F}
       float s=mod(al,34.)-17.; em=vec3(1.,.66,.36)*uNight*(.10+.95*exp(-s*s/70.))*(kind>1?1.15:.7);
     } else if(kind==6){ a=mix(a,vec3(.17,.14,.12),step(.55,fract(al/.65))*step(abs(ac),1.25)*.8); a=mix(a,vec3(.52,.5,.48),max(ln(ac-.72,.05),ln(ac+.72,.05))); }
     else if(lay==17.) em=vec3(1.,.70,.42)*uNight*.22;
-    float sh=getShadowMask(); float nl=max(0.,dot(n,uSun)); vec3 c=a*(uSunC*nl*sh+uSky)+a*em;
+    float sh=getShadowMask(); float nl=max(0.,dot(n,uSun)); vec3 c=a*(uSunC*nl*sh+uSky+headlight(vW,n))+a*em;
     c=haze(c,d,uHaze,uHazeK); gl_FragColor=vec4(c,op*uFade);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }` };
-export const base = { vertex: ground.vertex.replace('attribute vec4 aM; attribute vec3 aR;', '').replace('vR=aR; vM=aM;', 'vR=vec3(0.); vM=vec4(17.,0.,0.,0.);'),
+/* The bare ground is one flat square per tile on the map. While driving it is a clipmap, as in Terrain3D: rings of squares around the
+   car, each ring twice as coarse as the one inside it. position.y holds the size of the ring's squares; every ring snaps to its own grid. */
+export const base = { vertex: /* glsl */`${SHADOW_V}
+  varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; uniform vec2 uClip; ${HILLS}
+  void main(){ vec4 worldPosition=modelMatrix*vec4(position,1.); vec2 o=modelMatrix[3].xz; if(position.y>.5){ float c=position.y; worldPosition.xz=floor(uClip/(2.*c)+.5)*2.*c+position.xz*c; worldPosition.y=0.; } worldPosition.y+=hgt(worldPosition.xz); vec3 transformedNormal=vec3(0.,1.,0.); vL=worldPosition.xz-o; vW=worldPosition.xyz; vR=vec3(0.); vM=vec4(17.,0.,0.,0.);
+  #include <shadowmap_vertex>
+  gl_Position=projectionMatrix*viewMatrix*worldPosition; }`,
 fragment: /* glsl */`precision highp sampler2DArray;
 ${SHADOW_F}
-  uniform sampler2DArray tA; uniform vec3 uEye; uniform float uAmb,uFade; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM;
-  void main(){ float d=length(vW-uEye); float g=dot(texture(tA,vec3(vL/11.,16.)).rgb,vec3(.333))/.402, g2=dot(texture(tA,vec3(vL.yx/47.,20.)).rgb,vec3(.333))/.655, g3=dot(texture(tA,vec3(vL/7.3,18.)).rgb,vec3(.333))/.36;
+  uniform sampler2DArray tA; uniform vec3 uEye; uniform vec2 uTile; uniform float uAmb,uFade; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM;
+  void main(){ if(uTile.x>0.&&max(abs(vL.x),abs(vL.y))>uTile.x*.5) discard; float d=length(vW-uEye); float g=dot(texture(tA,vec3(vL/11.,16.)).rgb,vec3(.333))/.402, g2=dot(texture(tA,vec3(vL.yx/47.,20.)).rgb,vec3(.333))/.655, g3=dot(texture(tA,vec3(vL/7.3,18.)).rgb,vec3(.333))/.36;
     float det=mix(1.,g*mix(1.,g2,.6)*mix(1.,g3,.35),(1.-smoothstep(300.,1600.,d))*.85); float f=det*mix(uAmb,1.,getShadowMask()); gl_FragColor=vec4(vec3(clamp(mix(1.,f,uFade)*.5,0.,1.)),1.); }` };
 /* the same ground where the satellite picture has been sorted into kinds (groundmap.js): crisp edges, fine textures, the satellite's own colours.
    Lengths are stretched by up to 3 % so that every texture repeats a whole number of times per tile and neighbours join. */
@@ -100,11 +119,11 @@ export const HEM = 20; // metres a tile's ground reaches over its neighbour, fad
 export const land = { vertex: base.vertex,
 fragment: /* glsl */`precision highp sampler2DArray;
 ${SHADOW_F}
-  uniform sampler2DArray tA,tB,tPal; uniform sampler2D tCol,tKind,tNoise; uniform vec3 uSun,uMean[24]; uniform vec2 uTile; uniform float uAmb,uFade,uNight,uTexel; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM;
+  uniform sampler2DArray tA,tB,tPal; uniform sampler2D tCol,tKind,tNoise; uniform vec3 uSun,uMean[24]; uniform vec2 uTile; uniform float uAmb,uFade,uNight,uTexel; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON}
   vec3 rel(vec2 p,float sp,int lay){ return texture(tA,vec3(p/sp,float(lay))).rgb/uMean[lay]; }
   float lum(vec3 c){ return dot(c,vec3(.3,.55,.15)); }
   void main(){
-    vec2 q=vL/uTile.x+.5, p=q*uTile.y; vec3 nc=texture(tB,vec3(p/36.,23.)).rgb;
+    if(max(abs(vL.x),abs(vL.y))>uTile.x*.5+${HEM.toFixed(1)}) discard; vec2 q=vL/uTile.x+.5, p=q*uTile.y; vec3 nc=texture(tB,vec3(p/36.,23.)).rgb;
     vec4 A=texture2D(tNoise,p/252.)*2.-1., B=texture2D(tNoise,p.yx/63.)*2.-1.; float big=A.z, mid=B.z, fine=B.w; // relief of three sizes: about 60, 15 and 4 m
     vec2 uv=(q+(A.xy*11.+B.xy*6.)/uTile.x)/uTexel-.5; uv=(floor(uv)+smoothstep(.2,.8,fract(uv))+.5)*uTexel; uv=clamp(uv,uTexel*.5,1.-uTexel*.5); // change over from dot to dot within a few metres
     vec3 C=texture2D(tCol,uv).rgb; vec4 w=texture2D(tKind,uv); w/=max(.01,dot(w,vec4(1.))); float open=w.y+w.z, L0=lum(C);
@@ -121,10 +140,10 @@ ${SHADOW_F}
     c0*=1.+.16*big+.10*mid; c1*=vec3(1.+.12*fine+.07*mid+.04*big,1.+.10*fine+.04*mid,1.+.08*fine+.03*mid); c2*=1.+.13*fine-.08*mid; c3*=1.+.06*fine+.03*mid; // patches a few metres to a few tens of metres wide
     vec3 n=normalize(vec3(nc.r*2.-1.,.75,1.-nc.g*2.)); float lit=mix(1.,.45+.75*max(0.,dot(n,uSun)),.8);
     vec3 c=b.x*c0*tc*lit+b.y*c1*mix(vec3(1.),tg,.9)+b.z*c2*mix(vec3(1.),ts,.8)+b.w*c3*mix(vec3(1.),tp,.6);
-    // the same colour settings as the satellite layer around it (photostyle.js)
-    float av=(c.r+c.g+c.b)/3.; c+=(av-c)*mix(-.0627,.35,uNight); c=(c-.5)*mix(1.0638,1.1111,uNight)+.5; c*=mix(1.,.25,uNight);
+    vec3 day=c; // the same colour settings as the satellite layer around it (photostyle.js)
+    float av=(c.r+c.g+c.b)/3.; c+=(av-c)*mix(-.0627,.35,uNight); c=(c-.5)*mix(1.0638,1.1111,uNight)+.5; c*=mix(1.,.25,uNight); c+=day*min(vec3(1.),headlight(vW,vec3(0.,1.,0.))*.55);
     vec2 o=abs(vL)-uTile.x*.5; float out_=max(o.x,o.y)/${HEM.toFixed(1)}*(1.+.5*mid); gl_FragColor=vec4(clamp(c*mix(uAmb,1.,getShadowMask()),0.,1.),uFade*(1.-smoothstep(0.,1.,out_))); }` };
-export const contact = { vertex: /* glsl */`attribute float aA; varying float vA; void main(){ vA=aA; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`, fragment: /* glsl */`uniform float uFade; varying float vA; void main(){ gl_FragColor=vec4(0.02,0.022,0.028,vA*vA*uFade); }` };
+export const contact = { vertex: /* glsl */`attribute float aA; varying float vA; ${HILLS} void main(){ vA=aA; vec4 w=modelMatrix*vec4(position,1.); w.y+=hgt(w.xz); gl_Position=lift(projectionMatrix*viewMatrix*w); }`, fragment: /* glsl */`uniform float uFade; varying float vA; void main(){ gl_FragColor=vec4(0.02,0.022,0.028,vA*vA*uFade); }` };
 
 /* ---------------- water: rippled, reflecting the Blender sky, with sun glitter ---------------- */
 export const water = { vertex: ground.vertex.replace('attribute vec4 aM; attribute vec3 aR;', '').replace('vR=aR; vM=aM;', 'vR=vec3(0.); vM=vec4(22.,0.,0.,0.);'),
@@ -141,23 +160,23 @@ ${SHADOW_F}
   }` };
 
 /* ---------------- trees: camera-facing pictures of Blender trees, relit by the scene's sun ---------------- */
-const SPRITE = /* glsl */`attribute vec4 aI; uniform float uGrow; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE;
+const SPRITE = /* glsl */`${HILLS} attribute vec4 aI; uniform float uGrow; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE;
   vec3 place(vec3 toward, float h, float sp, vec3 b, out vec3 R, out vec3 Up){ R=normalize(cross(vec3(0.,1.,0.),toward)); Up=cross(toward,R); float span=h*1.16*(sp==1.?1.4:1.); vC=position.xy+.5; return b+vec3(0.,h*.5,0.)+R*position.x*span+Up*position.y*span; }
   vec3 cells(float y){ float e=degrees(asin(clamp(y,-1.,1.))); float k=e<32.?(e-8.)/24.:e<58.?1.+(e-32.)/26.:2.+(e-58.)/27.; k=clamp(k,0.,3.); float c=min(2.,floor(k)); return vec3(c,c+1.,k-c); }`;
-export const tree = { vertex: /* glsl */`${SHADOW_V}\n${SPRITE} uniform vec3 uEye,uSun; flat varying vec3 vRt,vUp,vTo; flat varying float vF; varying float vD;
-  void main(){ float sp=mod(floor(aI.w),4.), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz; vec3 to=normalize(uEye-b-vec3(0.,h*.5,0.)); vec3 R,Up; vec3 w=place(to,h,sp,b,R,Up); vS=vec2(sp,rnd); vF=step(4.,aI.w); vE=cells(to.y); vRt=R; vUp=Up; vTo=to; vD=length(uEye-w);
+export const tree = { vertex: /* glsl */`${SHADOW_V}\n${SPRITE} uniform vec3 uEye,uSun; flat varying vec3 vRt,vUp,vTo; flat varying float vF; varying float vD; varying vec3 vP;
+  void main(){ float sp=mod(floor(aI.w),4.), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz; b.y+=hgt(b.xz); vec3 to=normalize(uEye-b-vec3(0.,h*.5,0.)); vec3 R,Up; vec3 w=place(to,h,sp,b,R,Up); vS=vec2(sp,rnd); vF=step(4.,aI.w); vE=cells(to.y); vRt=R; vUp=Up; vTo=to; vD=length(uEye-w); vP=w;
   vec4 worldPosition=vec4(mix(w,b+vec3(0.,h*.6,0.),.35)+uSun*h*.62,1.); vec3 transformedNormal=uSun;
   #include <shadowmap_vertex>
   gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
 fragment: /* glsl */`
 ${SHADOW_F}
- uniform sampler2D tTA,tTN; uniform vec3 uSun,uSunC,uSky,uHaze; uniform float uHazeK,uNight; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE,vRt,vUp,vTo; flat varying float vF; varying float vD; ${COMMON}
+ uniform sampler2D tTA,tTN; uniform vec3 uSun,uSunC,uSky,uHaze; uniform float uHazeK,uNight; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE,vRt,vUp,vTo; flat varying float vF; varying float vD; varying vec3 vP; ${COMMON}
   vec2 cell(float c){ float x=vS.y>.5?1.-vC.x:vC.x; return (vec2(c,vS.x)+clamp(vec2(x,1.-vC.y),.004,.996))*.25; }
   void main(){ vec4 a=mix(texture2D(tTA,cell(vE.x)),texture2D(tTA,cell(vE.y)),vE.z); float al=a.a; al=(al-.42)/max(fwidth(al),.02)+.5; if(al<.04) discard; vec3 n=mix(texture2D(tTN,cell(vE.x)).rgb,texture2D(tTN,cell(vE.y)).rgb,vE.z)*2.-1.; if(vS.y>.5) n.x=-n.x; vec3 N=normalize(vRt*n.x+vUp*n.y+vTo*n.z);
     vec3 c=pow(a.rgb,vec3(2.2))*1.42; c=mix(vec3(dot(c,vec3(.3,.55,.15))),c,.80); float r=fract(vS.y*7.13); c*=mix(vec3(.80,.92,.72),vec3(1.22,1.08,.92),r)*mix(vec3(1.),vec3(.50,.56,.54),vF); float sh=getShadowMask(); float nl=dot(N,uSun); float w=max(0.,nl*.78+.22); vec3 tr=vec3(1.05,1.25,.45)*pow(max(0.,dot(-vTo,uSun)),3.)*.35;
-    c*=uSunC*sh*(w+tr*.6)+uSky*(.70+.45*N.y)*1.35; c+=pow(a.rgb,vec3(2.2))*vec3(1.,.66,.36)*uNight*.16*(1.-vC.y); c=haze(c,vD,uHaze,uHazeK); gl_FragColor=vec4(c,clamp(al,0.,1.));
+    c*=uSunC*sh*(w+tr*.6)+uSky*(.70+.45*N.y)*1.35; c+=pow(a.rgb,vec3(2.2))*(vec3(1.,.66,.36)*uNight*.16*(1.-vC.y)+headlight(vP,-uHeadD)*.9); c=haze(c,vD,uHaze,uHazeK); gl_FragColor=vec4(c,clamp(al,0.,1.));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }` };
-export const treeDepth = { vertex: /* glsl */`${SPRITE} uniform vec3 uSun; varying vec2 vZW; void main(){ float sp=mod(floor(aI.w),4.), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz, R, Up; vec3 w=place(uSun,h,sp,b,R,Up); vS=vec2(sp,rnd); vE=cells(uSun.y); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); vZW=gl_Position.zw; }`,
+export const treeDepth = { vertex: /* glsl */`${SPRITE} uniform vec3 uSun; varying vec2 vZW; void main(){ float sp=mod(floor(aI.w),4.), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz, R, Up; b.y+=hgt(b.xz); vec3 w=place(uSun,h,sp,b,R,Up); vS=vec2(sp,rnd); vE=cells(uSun.y); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); vZW=gl_Position.zw; }`,
   fragment: /* glsl */`#include <packing>\nuniform sampler2D tTA; varying vec2 vC, vZW; flat varying vec2 vS; flat varying vec3 vE; void main(){ vec2 c=(vec2(vE.z<.5?vE.x:vE.y,vS.x)+clamp(vec2(vC.x,1.-vC.y),.004,.996))*.25; if(texture2D(tTA,c).a<.4) discard; gl_FragColor=packDepthToRGBA(.5*vZW.x/vZW.y+.5); }` };

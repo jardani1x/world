@@ -11,7 +11,13 @@ async function picture(url, signal) {
     cx.drawImage(im, 0, 0, n, n); im.close(); return { n, data: cx.getImageData(0, 0, n, n).data };
   } catch (e) { return null; }
 }
+/** ground heights around a point, for driving: see src/drive/relief.js */
+async function heights({ n, mx, my, url, zoom }) {
+  try { const { plan, relief } = await import(`../drive/relief.js${self.location.search}`), p = plan(mx, my, zoom), got = new Map(); await Promise.all(p.tiles.map(async (t) => { const im = await picture(url.replace('{z}', zoom).replace('{x}', t.x).replace('{y}', t.y)); if (im) got.set(`${t.x}/${t.y}`, im.data); })); const r = relief(p, got); self.postMessage({ relief: r, n }, r ? [r.data.buffer] : []); }
+  catch (e) { self.postMessage({ relief: null, n }); }
+}
 self.onmessage = async ({ data }) => {
+  if (data.heights) { heights(data.heights); return; }
   if (data.cancel) { const c = jobs.get(data.cancel); if (c) c.abort(); return; }
   const { key, n, url, sat, id, opt } = data, ctl = new AbortController(); jobs.set(n, ctl);
   try {

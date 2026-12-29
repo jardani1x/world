@@ -23,7 +23,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), pickOf = (list, r) => li
 const weighted = (w, r) => { let t = 0; for (const k in w) t += w[k]; r *= t; for (const k in w) { r -= w[k]; if (r <= 0) return k; } return Object.keys(w)[0]; };
 
 export function createSim({ seed = 7 } = {}) {
-  const rnd = mulberry(seed), S = { tiles: new Map(), cars: [], people: [], animals: [], flocks: [], planes: [], t: 0, night: 0, cx: 0, cz: 0, r: 300, rp: 300, caps: { cars: 0, people: 0, animals: 0, flocks: 0, planes: 0 }, air: { r: 2000, alt: 600, rush: 1 } };
+  const rnd = mulberry(seed), S = { tiles: new Map(), cars: [], people: [], animals: [], flocks: [], planes: [], t: 0, night: 0, cx: 0, cz: 0, r: 300, rp: 300, caps: { cars: 0, people: 0, animals: 0, flocks: 0, planes: 0 }, air: { r: 2000, alt: 600, rush: 1 }, player: null /* { x, z, hx, hz, v, L, W }: the car you drive */, wrecks: [] /* cars you hit, moved by the driving physics */, honks: [] };
   let uid = 1, plan = { t: -9, roads: [], walks: [], spots: [], cars: 0, people: 0, animals: 0 };
 
   /* ---------------- tiles ---------------- */
@@ -70,7 +70,7 @@ export function createSim({ seed = 7 } = {}) {
   function red(a) { const n = a.T.net, nd = n.e[a.e * 6 + (a.dir ? 2 : 3)]; if (!n.sig[nd] || E(a, 4) < 2) return false; const x = n.n[2 * nd], z = n.n[2 * nd + 1], cell = Math.abs(Math.sin(Math.floor((x + 1e4) / 90) * 12.9 + Math.floor((z + 1e4) / 90) * 78.2)) * 30; along(a, len(a), 0, O1); const p = (S.t + cell) % 30, ns = Math.abs(O1.hz) > Math.abs(O1.hx); return ns ? p > 13 : p < 15 || p > 28; }
   const laneKey = (g) => `${g.T.id}:${g.e}:${g.dir}:${g.ln}`;
   function newCar(edge) {
-    const g = { T: edge.T, e: edge.e, dir: 0 }, one = E(g, 5) & F.ONEWAY; g.dir = one ? 0 : rnd() < 0.5 ? 0 : 1; const k = E(g, 4), mix = FLEET[g.T.region] || FLEET.any; let type = weighted(mix, rnd()); if (k < 3 && /^bus|truck/.test(type)) type = 'van'; const L = BODY[type]; g.lane = Math.floor(rnd() * 4); lane(g, g.lane); const d = rnd() * len(g);
+    const g = { T: edge.T, e: edge.e, dir: 0 }, one = E(g, 5) & F.ONEWAY; g.dir = one ? 0 : rnd() < 0.5 ? 0 : 1; const k = E(g, 4), mix = FLEET[g.T.region] || FLEET.any; let type = weighted(mix, rnd()); if (S.player && type === 'motorbike') type = 'hatch'; /* nobody on two wheels while someone is driving */ if (k < 3 && /^bus|truck/.test(type)) type = 'van'; const L = BODY[type]; g.lane = Math.floor(rnd() * 4); lane(g, g.lane); const d = rnd() * len(g);
     if (len(g) < L * 0.8 || S.cars.some((c) => c.T === g.T && c.e === g.e && c.dir === g.dir && c.ln === g.ln && Math.abs(c.d - d) < (c.L + L) / 2 + 5)) return null;
     { g.L = L; const p0 = pose(Object.assign(g, { turn: 7, prev: null, next: null }), d, {}); if (S.cars.some((c) => c.x !== undefined && Math.hypot(c.x - p0.x, c.z - p0.z) < (c.L + L) / 2 + 1.5 && Math.abs(p0.hx * (c.z - p0.z) - p0.hz * (c.x - p0.x)) < 2.2)) return null; g.x = p0.x; g.z = p0.z; }
     const taxi = (type === 'sedan') && rnd() < (g.T.region === 'SG' || g.T.region === 'NA' ? 0.16 : 0.07); let p = pickOf(PAINT, rnd()), t = rnd() * 99, i = 0; while (i < PAINT.length - 1 && (t -= PAINT[i][3]) > 0) i++; p = PAINT[i]; if (taxi) p = pickOf(TAXI[g.T.region] || TAXI.any, rnd()); if (/^bus/.test(type)) p = BUS[g.T.region] || BUS.any; if (type === 'van' || type === 'truck') p = rnd() < 0.7 ? PAINT[0] : p;
@@ -83,16 +83,19 @@ export function createSim({ seed = 7 } = {}) {
     const ahead = (c) => { // the nearest car in the way: following traffic always counts, crossing traffic gives way by number
       let best = 1e3, who = null; const gx = Math.floor(c.x / 12), gz = Math.floor(c.z / 12);
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const l = cells.get((gx + a) * 73856093 ^ (gz + b) * 19349663); if (l) for (const o of l) { if (o === c || (o.T === c.T && o.e === c.e && o.dir === c.dir)) continue; const dx = o.x - c.x, dz = o.z - c.z, f = dx * c.hx + dz * c.hz, w = Math.abs(dx * c.hz - dz * c.hx), same = c.hx * o.hx + c.hz * o.hz, need = (Math.abs(same) * o.L + c.L) / 2; if (f < 0.5 || f > need + 9 || w > 1.7 + (1 - Math.abs(same)) * o.L * 0.4 || same < -0.5) continue; if (same < 0.75 && o.id > c.id) continue; const g = f - need; if (g < best) { best = g; who = o; } } } return { gap: best, who }; };
+    const you = S.player, yours = (c) => { // your car counts whatever way it faces: metres until they would touch, or 1000
+      const dx = you.x - c.x, dz = you.z - c.z, f = dx * c.hx + dz * c.hz, w = Math.abs(dx * c.hz - dz * c.hx); if (f < 0 || f > 60) return 1e3; const same = Math.abs(c.hx * you.hx + c.hz * you.hz), across = Math.sqrt(Math.max(0, 1 - same * same)), need = (same * you.L + across * you.W + c.L) / 2; return f < need + 7 + c.v * 1.7 && w < 1.25 + (same * you.W + across * you.L) / 2 ? f - need : 1e3; };
     for (const r of rows.values()) for (let i = 0; i < r.length; i++) {
       const c = r[i], L = len(c); if (!c.next && !c.end) pickRoad(c); let v0 = SPEED[E(c, 4)] * c.mood, gap = 1e3, dv = 0; const left = L - c.d;
       if (i + 1 < r.length) { gap = r[i + 1].d - c.d - (r[i + 1].L + c.L) / 2; dv = c.v - r[i + 1].v; } else if (c.next) { const f = rows.get(laneKey(c.next)); if (f && f[0] !== c) { gap = left + f[0].d - (f[0].L + c.L) / 2; dv = c.v - f[0].v; } }
       if (c.next && c.bendy < 0.8) { const slow = c.bendy < 0.3 ? 5 : 8; if (left < 30) v0 = Math.min(v0, slow + Math.max(0, left - 6) * 0.35); } if (c.prev && c.d < c.turn && c.was < 0.8) v0 = Math.min(v0, 6); if (c.end === 'dead' && left < 14) v0 = Math.min(v0, 2.5);
       if (!(c.wait > 5)) { const a = ahead(c); if (a.who && a.gap < gap) { gap = a.gap; dv = c.v - a.who.v; } } c.wait = c.v < 0.25 && !red(c) ? (c.wait || 0) + dt : c.wait > 5 && c.v < 3 ? c.wait : 0; // nobody waits for ever
+      if (you) { const g = yours(c); if (g < gap) { gap = g; dv = c.v - (c.hx * you.hx + c.hz * you.hz) * you.v; c.wait = Math.min(c.wait, 5); if (c.v < 0.6 && Math.abs(you.v) < 1.5) { c.mad = (c.mad || 0) + dt; c.held = (c.held || 0) + dt; if (c.held > 11) c.off_ = true; /* gives up and turns off, or two cars could face each other for ever */ if (c.mad > 3.5) { c.mad = -4 - rnd() * 7; S.honks.push({ x: c.x, z: c.z, L: c.L }); } } } else { c.mad = 0; c.held = 0; } }
       const stop = left - Math.max(5, turnR(c, c.next || c, c.turn) + 1) - c.L / 2; if (stop > 0 && red(c)) { if (stop < gap && c.v * c.v / 7 < stop + 2) { gap = stop + 1.6; dv = c.v; } }
       const want = 2 + Math.max(0, c.v * 1.15 + c.v * dv / 4.2), acc = 1.9 * (1 - (c.v / Math.max(0.5, v0)) ** 4 - (want / Math.max(0.3, gap)) ** 2); c.v = clamp(c.v + clamp(acc, -8, 2) * dt, 0, 34); if (gap < 0.6) c.v = 0; c.brake = acc < -0.7 || c.v < 0.3;
     }
     for (const c of S.cars) {
-      c.d += c.v * dt; c.phase += c.v * dt; c.fade = Math.min(1, c.fade + dt * 1.4); const L = len(c); if (c.end === 'edge' && L - c.d < 6) { c.fade -= dt * 3.5; if (c.fade <= 0 || c.d > L) c.dead = true; }
+      c.d += c.v * dt; c.phase += c.v * dt; c.fade = Math.min(1, c.fade + dt * 1.4); if (c.off_) { c.fade -= dt * 3.4; if (c.fade <= 0) c.dead = true; } const L = len(c); if (c.end === 'edge' && L - c.d < 6) { c.fade -= dt * 3.5; if (c.fade <= 0 || c.d > L) c.dead = true; }
       if (c.d >= L && !c.dead) { if (c.next && !c.next.T.gone) { c.prev = { T: c.T, e: c.e, dir: c.dir, off: c.off }; c.was = c.bendy; Object.assign(c, { T: c.next.T, e: c.next.e, dir: c.next.dir, off: c.next.off, ln: c.next.ln, d: c.d - L, next: null }); if (E(c, 5) & F.ONEWAY && c.dir) c.dead = true; } else c.dead = true; }
     }
   }
@@ -108,10 +111,19 @@ export function createSim({ seed = 7 } = {}) {
   }
   function walk(dt) {
     for (const a of S.people) {
-      if (!a.next && !a.end) pickWalk(a); if (a.rest > 0) a.rest -= dt; else if (rnd() < dt * 0.006) a.rest = 3 + rnd() * 9; const v = a.rest > 0 ? 0 : a.pace; a.v += (v - a.v) * Math.min(1, dt * 4); a.d += a.v * dt; a.phase += a.v * dt * 4.1 / a.scale; a.amp = a.v / a.pace; a.fade = Math.min(1, a.fade + dt * 1.4); const L = len(a);
+      if (!a.next && !a.end) pickWalk(a); if (a.rest > 0) a.rest -= dt; else if (rnd() < dt * 0.006) a.rest = 3 + rnd() * 9; const v = a.rest > 0 ? 0 : a.pace; a.v += (v - a.v) * Math.min(1, dt * 4); a.d += a.v * dt; a.phase += a.v * dt * 4.1 / a.scale; a.amp = a.v / a.pace; a.fade = Math.min(1, a.fade + dt * 1.4); const L = len(a); if (S.player || a.ox) { pose(a, a.d, O1); aside(a, O1.x, O1.z, dt, 3.6); }
       if (a.end === 'edge' && L - a.d < 2) { a.fade -= dt * 3; if (a.fade <= 0) a.dead = true; a.d = Math.min(a.d, L); }
       if (a.d >= L && !a.dead) { if (a.next && !a.next.T.gone) { a.prev = { T: a.T, e: a.e, dir: a.dir, off: a.off }; a.side = a.next.s; Object.assign(a, { T: a.next.T, e: a.next.e, dir: a.next.dir, off: a.next.off, d: a.d - L, next: null }); } else if (a.end !== 'edge') { a.dir ^= 1; a.side = -a.side; footing(a, a); a.side = a.s; a.prev = null; a.d = 0; a.next = null; a.end = ''; } }
     }
+  }
+
+  /** keeps a person or an animal clear of your car: they step out of its way early, and are never inside its outline */
+  function aside(a, x, z, dt, quick) {
+    let ox = a.ox || 0, oz = a.oz || 0; const y = S.player; if (!y && !ox && !oz) return; if (y) {
+      const px = x + ox - y.x, pz = z + oz - y.z, f = px * y.hx + pz * y.hz, w = px * y.hz - pz * y.hx, v = y.v, reach = y.L / 2 + 0.7, far = reach + Math.abs(v) * 1.5, side = w >= 0 ? 1 : -1, need = y.W / 2 + 0.55 + Math.min(1.1, Math.abs(v) * 0.09); let to = 0;
+      if (Math.abs(w) < need && (v >= 0 ? f > -reach && f < far : f < reach && f > -far)) to = need - Math.abs(w); if (to > 0) { const step = Math.abs(f) < reach + Math.abs(v) * 0.35 ? to : Math.min(to, quick * dt); ox += y.hz * side * step; oz -= y.hx * side * step; a.scared = 1.5; }
+    }
+    if ((a.scared = (a.scared || 0) - dt) <= 0) { const l = Math.hypot(ox, oz), k = l < 0.02 ? 0 : Math.max(0, 1 - 1.1 * dt / l); ox *= k; oz *= k; } a.ox = ox; a.oz = oz;
   }
 
   /* ---------------- animals ---------------- */
@@ -123,7 +135,7 @@ export function createSim({ seed = 7 } = {}) {
       a.fade = Math.min(1, a.fade + dt * 1.4); const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz); let v = 0;
       if (a.rest > 0) { a.rest -= dt; if (a.rest <= 0) { const q = rnd() * 6.283, r = Math.sqrt(rnd()) * a.r * 0.85; a.tx = a.hx + Math.cos(q) * r; a.tz = a.hz + Math.sin(q) * r; } } else if (d < 0.25) a.rest = (a.type === 'cow' || a.type === 'sheep' ? 6 : 2) + rnd() * 10; else { const want = Math.atan2(dz, dx); let e = want - a.h; e = Math.atan2(Math.sin(e), Math.cos(e)); a.h += clamp(e, -dt * 2.6, dt * 2.6); v = WALK[a.type] * (Math.abs(e) > 0.7 ? 0.25 : 1); }
       a.v += (v - a.v) * Math.min(1, dt * 3); a.x += Math.cos(a.h) * a.v * dt; a.z += Math.sin(a.h) * a.v * dt; a.phase += a.v * dt * 5.4 / a.scale / ({ cow: 2.6, sheep: 1.5, deer: 2.2, dog: 1, cat: 0.6, fowl: 0.55 }[a.type]); a.amp = clamp(a.v / WALK[a.type], 0, 1);
-      const o = Math.hypot(a.x - a.hx, a.z - a.hz); if (o > a.r) { a.x = a.hx + (a.x - a.hx) / o * a.r; a.z = a.hz + (a.z - a.hz) / o * a.r; }
+      if (S.player || a.ox) aside(a, a.x + a.T.gx, a.z + a.T.gz, dt, 5); const o = Math.hypot(a.x - a.hx, a.z - a.hz); if (o > a.r) { a.x = a.hx + (a.x - a.hx) / o * a.r; a.z = a.hz + (a.z - a.hz) / o * a.r; }
     }
   }
 
@@ -161,8 +173,12 @@ export function createSim({ seed = 7 } = {}) {
   /** move the world's centre of interest; far jumps start afresh */
   function look({ cx, cz, r, rp = r, caps, night, air }) { S.jump = Math.hypot(cx - S.cx, cz - S.cz) > (S.r + r) * 0.9; Object.assign(S, { cx, cz, r, rp, night }); const woke = (!S.caps.cars && caps.cars > 0) || (!S.caps.people && caps.people > 0); Object.assign(S.caps, caps); Object.assign(S.air, air); if (S.jump || woke) plan.t = -9; } // a street you have just reached is already busy
   /** the scene's origin moved: tiles are re-placed by the caller, the sky moves here */
-  function shift(dx, dz) { for (const a of [...S.flocks, ...S.planes, ...S.cars]) { a.x += dx; a.z += dz; } S.cx += dx; S.cz += dz; }
+  function shift(dx, dz) { for (const a of [...S.flocks, ...S.planes, ...S.cars, ...S.wrecks]) { a.x += dx; a.z += dz; } S.cx += dx; S.cz += dz; }
+  /** hand a car over to the driving physics: it leaves the traffic and is drawn where the physics puts it */
+  function wreck(id) { const i = S.cars.findIndex((c) => c.id === id); if (i < 0) return null; const [c] = S.cars.splice(i, 1); Object.assign(c, { y: 0.01, h: Math.atan2(c.hz, c.hx), roll: 0, pitch: 0, fade: 1 }); S.wrecks.push(c); return c; }
+  /** no traffic within r of a place, for setting your car down */
+  function clearAround(x, z, r) { S.cars = S.cars.filter((c) => c.type !== 'motorbike' && !(c.x !== undefined && Math.hypot(c.x - x, c.z - z) < r)); }
   let due = 0;
   function step(dt) { dt = Math.min(0.1, dt); S.t += dt; const fresh = plan.t < 0; if (S.t - plan.t > 0.8 || fresh) survey(); if ((due -= dt) <= 0 || fresh) { populate(fresh); due = 0.25; } drive(dt); walk(dt); roam(dt); fly(dt); }
-  return { S, addTile, dropTile, look, shift, step, pose, len, get plan() { return plan; }, clear() { S.cars = []; S.people = []; S.animals = []; S.flocks = []; S.planes = []; plan.t = -9; } };
+  return { S, addTile, dropTile, look, shift, step, pose, len, red, wreck, clearAround, get plan() { return plan; }, clear() { S.cars = []; S.people = []; S.animals = []; S.flocks = []; S.planes = []; S.wrecks = []; S.honks = []; plan.t = -9; } };
 }
