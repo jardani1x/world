@@ -78,7 +78,7 @@ The car button under the walking person (or <kbd>D</kbd>) puts you in a car on t
 | Back onto the road | arrow button | <kbd>R</kbd> | B |
 | Stop | × | <kbd>Esc</kbd> | Start |
 
-- **The car** is simulated 60 times a second by [Jolt Physics](https://github.com/jrouwe/JoltPhysics) in its own WebAssembly build: springs, anti-roll bars, a six-speed automatic, tyres that slip. 0 to 100 km/h takes 6.6 s and 100 to 0 takes 44 m. Grass has less grip than the road, and water drags. Walls and tree trunks are solid; cars you hit are knocked away.
+- **The car** is simulated 60 times a second by [Jolt Physics](https://github.com/jrouwe/JoltPhysics) in its own WebAssembly build: springs, anti-roll bars, a six-speed automatic, tyres that slip. 0 to 100 km/h takes about 6 s and 100 to 0 takes 46 m. Grass has less grip than the road, and water drags. Walls and tree trunks are solid; cars you hit are knocked away.
 - **Self-driving and routes** use [Recast Navigation](https://github.com/recastnavigation/recastnavigation) through [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js). A route over the road network respects one-way streets and speeds. Recast builds a mesh of the drivable ground around the car, tile by tile, with buildings, trunks and water left out; it brings the car back from a yard or a car park. The car keeps its distance, stops at red lights and hands over when you touch the wheel. With no destination it goes for a tour.
 - **Hills** are real: streets, buildings, trees and traffic rise and fall with the elevation tiles. [Terrain3D](https://github.com/TokisanGames/Terrain3D) is an add-on for the Godot engine and cannot run in a web page, so its method is rebuilt here: height maps, rings of ground around the car that get coarser with distance (a geometry clipmap), and collision made only where the car is.
 - **The look:** the car was modelled in Blender (`tools/blender/drivecar.py`), an original design. Its materials are physically based and every surface is worked out in the shader, without pictures: metal-flake paint under clear coat, tyre tread and side walls, brushed rims, grained seats, mud after a drive over grass. The sun is the key light, dimmed by the same shadow map as the streets; the sky fills and a rim light picks out the edges. At night the lights are the headlamps and passing street lamps.
@@ -232,7 +232,7 @@ assets/
   drive/              car.glb (made in Blender) and sound/ (made in Python)
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 248 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 253 checks, screenshots to tests/shots/
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
   ground_check.mjs    checks of the sharp ground in Node

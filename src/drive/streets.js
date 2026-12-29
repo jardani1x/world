@@ -33,6 +33,13 @@ export function createStreets() {
       for (let j = Math.max(0, cj - r); j <= Math.min(T.W - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(T.W - 1, ci + r); i++) for (const v of T.segs.get(j * T.W + i) || []) { if (seen.has(v)) continue; seen.add(v); const e = v % 65536, p = (v - e) / 65536; if (!fit(n.e[e * 6 + 4], n.e[e * 6 + 5], n.w[e])) continue; const x0 = n.p[2 * p], z0 = n.p[2 * p + 1], dx = n.p[2 * p + 2] - x0, dz = n.p[2 * p + 3] - z0, l = Math.hypot(dx, dz) || 1e-6, t = Math.max(0, Math.min(1, ((lx - x0) * dx + (lz - z0) * dz) / l / l)), ex = lx - x0 - dx * t, ez = lz - z0 - dz * t, d = Math.hypot(ex, ez); if (d < bd) { bd = d; best = { T, e, d: n.c[p] + l * t, dist: d, off: (ex * dz - ez * dx) / l, hx: dx / l, hz: dz / l, cls: n.e[e * 6 + 4], flags: n.e[e * 6 + 5], w: n.w[e], x: x0 + dx * t + T.gx, z: z0 + dz * t + T.gz }; } } }
     return best;
   }
+  /** a good place to set a car down near (x, z): on a road, with a stretch of it ahead and behind, clear of junctions. Same shape as road() */
+  function spot(x, z, reach = 150, fit = (cls) => cls >= 2) {
+    let best = null, bd = reach; for (const T of S.tiles.values()) { const lx = x - T.gx, lz = z - T.gz; if (Math.abs(lx) > T.H + reach || Math.abs(lz) > T.H + reach) continue; const n = T.net;
+      for (let e = 0; e < n.w.length; e++) { const L = n.len[e]; if (L < 48 || !fit(n.e[e * 6 + 4], n.e[e * 6 + 5], n.w[e])) continue; const o = n.e[e * 6], c = n.e[e * 6 + 1];
+        for (let i = o; i < o + c - 1; i++) { const x0 = n.p[2 * i], z0 = n.p[2 * i + 1], dx = n.p[2 * i + 2] - x0, dz = n.p[2 * i + 3] - z0, l = Math.hypot(dx, dz); if (l < 0.5 || Math.hypot(x0 + dx / 2 - lx, z0 + dz / 2 - lz) > bd + l) continue; const lo = (22 - n.c[i]) / l, hi = (L - 22 - n.c[i]) / l; if (lo > 1 || hi < 0) continue; const t = Math.max(0, lo, Math.min(1, hi, ((lx - x0) * dx + (lz - z0) * dz) / l / l)), d = Math.hypot(lx - x0 - dx * t, lz - z0 - dz * t); if (d < bd) { bd = d; best = { T, e, d: n.c[i] + l * t, dist: d, off: 0, hx: dx / l, hz: dz / l, cls: n.e[e * 6 + 4], flags: n.e[e * 6 + 5], w: n.w[e], x: x0 + dx * t + T.gx, z: z0 + dz * t + T.gz }; } } } }
+    return best;
+  }
   /** what a wheel stands on: road, pave (pavement, path, yard), off (grass, earth) or wet */
   function surface(x, z) {
     const T = tileAt(x, z); if (!T) return 'off'; const lx = x - T.gx, lz = z - T.gz, n = T.net, l = T.segs.get(Math.floor((lz + T.H) / BIN) * T.W + Math.floor((lx + T.H) / BIN)); let pave = false;
@@ -65,7 +72,7 @@ export function createStreets() {
     { const k = endOf(start), g = cost(start, dir ? a.d / a.T.net.len[a.e] : 1 - a.d / a.T.net.len[a.e]); best.set(id(a.T, k), g); push({ T: a.T, k, g, f: g + h(a.T, k), via: start, from: null, m: first }); }
     const back = (c, whole) => { const out = []; for (let q = c; q; q = q.from) out.push(q.via); return { edges: out.reverse(), whole }; };
     let n = 0, near = null, nd = Infinity; while (open.length && n++ < 60000) { const c = pop(); if (c.done) return back(c, true); if (c.g > best.get(id(c.T, c.k)) + 1e-6) continue; { const q = c.f - c.g; if (q < nd) { nd = q; near = c; } }
-      for (const g of arms(c.T, c.k)) { if (g.T === c.via.T && g.e === c.via.e) continue; if (g.T === b.T && g.e === b.e) push({ done: true, f: c.g + swing(c.via, g) + cost(g, g.dir ? 1 - b.d / b.T.net.len[b.e] : b.d / b.T.net.len[b.e]), via: g, from: c }); const k = endOf(g), sw = swing(c.via, g), G = c.g + cost(g) + sw + (sw && c.m < 9 + v * 1.6 ? 40 : 0), i = id(g.T, k); if (G < (best.has(i) ? best.get(i) : Infinity) - 1e-6) { best.set(i, G); push({ T: g.T, k, g: G, f: G + h(g.T, k), via: g, from: c, m: c.m + g.T.net.len[g.e] }); } } }
+      for (const g of arms(c.T, c.k)) { if (g.T === c.via.T && g.e === c.via.e) continue; if (g.T === b.T && g.e === b.e) push({ done: true, f: c.g + swing(c.via, g) + cost(g, g.dir ? 1 - b.d / b.T.net.len[b.e] : b.d / b.T.net.len[b.e]), via: g, from: c }); const k = endOf(g), sw = swing(c.via, g), G = c.g + cost(g) + sw + (sw && c.m < 9 + v * 1.6 ? 150 : 0), i = id(g.T, k); if (G < (best.has(i) ? best.get(i) : Infinity) - 1e-6) { best.set(i, G); push({ T: g.T, k, g: G, f: G + h(g.T, k), via: g, from: c, m: c.m + g.T.net.len[g.e] }); } } }
     return near ? back(near, false) : null;
   }
   /** the line to drive along a list of edges (from place a, to place b if the way is whole), on the correct side: [{ x, z, v }] every few metres, corners rounded */
@@ -82,5 +89,5 @@ export function createStreets() {
     p.stops = []; { let i = 0; for (const g of edges.slice(0, -1)) { const n = g.T.net, k = endOf(g); if (!n.sig[k] || n.e[g.e * 6 + 4] < 2) continue; const [x, z] = at(g.T, k); let b = i, bd = 1e9; for (let j = i; j < p.length; j++) { const d = Math.hypot(p[j].x - x, p[j].z - z); if (d < bd) { bd = d; b = j; } else if (d > bd + 60) break; } i = b; p.stops.push({ s: p[b].s, key: g.T.key, e: g.e, dir: g.dir }); } }
     return p;
   }
-  return { S, sync, setFrame, road, surface, cells, solids, pieces, way, lineOf, arms, endOf, at, wet: (x, z) => { const T = tileAt(x, z); return T ? isWet(T, x - T.gx, z - T.gz) : false; } };
+  return { S, sync, setFrame, road, spot, surface, cells, solids, pieces, way, lineOf, arms, endOf, at, wet: (x, z) => { const T = tileAt(x, z); return T ? isWet(T, x - T.gx, z - T.gz) : false; } };
 }

@@ -39,8 +39,8 @@ export function createMesh(R, streets) {
 
 /** follows a line (from streets.lineOf) with the mesh's help. car: { x, z, hx, hz, v }; stops: how far to something in the way */
 export function createPilot({ streets, mesh = null }) {
-  const P = { line: null, i: 0, left: 0, off: 0, target: null, local: null, stuck: 0, tries: 0, state: '' }; let due = 0, best = 0, still = 0, back = 0, backSteer = 0, held = 0, mode = 1, modeT = 9, jam = 0, lost = 0;
-  function follow(line) { P.line = line; P.i = 0; P.local = null; P.stuck = P.tries = 0; due = best = still = back = held = jam = lost = 0; mode = 1; modeT = 9; }
+  const P = { line: null, i: 0, left: 0, off: 0, target: null, local: null, stuck: 0, tries: 0, state: '' }; let due = 0, best = 0, still = 0, back = 0, backSteer = 0, held = 0, mode = 1, modeT = 9, jam = 0, lost = 0, jams = 0;
+  function follow(line) { P.line = line; P.i = 0; P.local = null; P.stuck = P.tries = 0; due = best = still = back = held = jam = lost = jams = 0; mode = 1; modeT = 9; }
   function steer(car, dt, gap = 1e3, gapV = 0, red = false) {
     const l = P.line, out = { throttle: 0, brake: 1, steer: 0, hand: 0 }; if (!l || !l.length) return out;
     let bi = P.i, bd = Infinity; for (let i = P.i; i < Math.min(l.length, P.i + 60); i++) { const d = Math.hypot(l[i].x - car.x, l[i].z - car.z); if (d < bd) { bd = d; bi = i; } } P.i = bi; P.off = bd; P.left = l[l.length - 1].s - l[bi].s;
@@ -53,8 +53,8 @@ export function createPilot({ streets, mesh = null }) {
     held = v < 0.4 && car.v < 0.4 && gap < 8 && !red ? held + dt : v > 2 ? 0 : held; if (held > 5 && gap > 0.9) v = 1.8; // someone has to go first: creep, others give way if (P.left < 4) v = 0;
     const err = v - car.v; if (v < 0.4 && car.v < 1.2) { out.brake = 0; out.hand = 1; /* held still: the brake pedal would select reverse */ } else if (err > 0) { out.brake = 0; out.throttle = Math.min(0.85, 0.34 + car.v * 0.05, 0.12 + err * 0.22); /* a gentle foot when pulling away */ } else { out.throttle = 0; out.brake = err < -0.8 ? Math.min(1, -err * 0.16) : 0; }
     // off the road, often between walls: shunt backwards and forwards until the nose points along the path
-    if (bd > 3.5) { const u = car.u === undefined ? car.v : car.u; modeT += dt; lost += dt; jam = Math.abs(u) < 0.35 && modeT > 0.7 ? jam + dt : 0; if (mode > 0 ? jam > 0.6 || (Math.abs(ang) > 1.3 && modeT > 1.6) : jam > 0.6 || (Math.abs(ang) < 0.5 && modeT > 1.4) || modeT > 2.6) { mode = -mode; modeT = jam = 0; }
-      if (mode < 0) { out.throttle = out.hand = 0; out.brake = u < -2.2 ? 0 : 0.6; out.steer = ang > 0 ? -1 : 1; } if (lost > (P.shut ? 4 : 30)) { lost = 0; P.stuck = 1; } still = back = 0; } else { lost = 0; mode = 1; modeT = 9; }
+    if (bd > 3.5) { const u = car.u === undefined ? car.v : car.u; modeT += dt; lost += dt; jam = Math.abs(u) < 0.35 && modeT > 0.7 ? jam + dt : 0; if (mode > 0 ? jam > 0.6 || (Math.abs(ang) > 1.3 && modeT > 1.6) : jam > 0.6 || (Math.abs(ang) < 0.5 && modeT > 1.4) || modeT > 2.6) { if (jam > 0.6 && ++jams > 5) { jams = 0; P.stuck = 1; } mode = -mode; modeT = jam = 0; }
+      if (mode < 0) { out.throttle = out.hand = 0; out.brake = u < -2.2 ? 0 : 0.6; out.steer = ang > 0 ? -1 : 1; } if (lost > (P.shut ? 4 : 25)) { lost = 0; P.stuck = 1; } still = back = 0; } else { lost = jams = 0; mode = 1; modeT = 9; }
     // no headway although the way is free: back out with the wheels turned the other way, then try again
     if (l[bi].s > best + 1.5) { best = l[bi].s; still = P.stuck = 0; P.tries = 0; } else if (v > 1) still += dt; else still = Math.max(0, still - dt);
     if (back > 0) { back -= dt; out.throttle = 0; out.hand = 0; out.brake = 0.75; out.steer = backSteer; } else if (still > 3.2) { still = 0; if (++P.tries > 2) P.stuck = 1; else { back = 1.7; backSteer = out.steer > 0 ? -0.9 : 0.9; } }
