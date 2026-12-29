@@ -20,7 +20,7 @@ const fc = (features) => ({ type: 'FeatureCollection', features });
 const rect = (lon, lat, w, h) => { const dx = w / mLon(lat), dy = h / M_LAT; return [[lon, lat], [lon + dx, lat], [lon + dx, lat + dy], [lon, lat + dy], [lon, lat]]; };
 
 /* a block of towers around each test site: 30 m footprints on a 50 m grid, heights 8–180 m */
-const SITES = { home: [103.8130, 1.4599], starbase: [-97.1567, 25.9970] };
+const SITES = { home: [103.8607, 1.2834], starbase: [-97.1567, 25.9970] };
 const B = [];
 let hidden = 0;
 for (const [lon0, lat0] of Object.values(SITES)) {

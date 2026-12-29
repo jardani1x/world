@@ -2,14 +2,14 @@
 /* Draws stand-ins for the satellite picture of the test tiles: NOT real pictures. Forest, lawns, building sites, roofs, roads and
    shadows of the real map, in colours measured from the live site, at the real picture's 10 m per dot and softness.
      node tests/make_satellite.mjs     writes tests/real-tiles/14/<x>/<y>.ppm; turn them into .jpg (quality 88) for tests/photo_net.py */
-import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { decodeTile } from '../src/photo/vt.js'; import { hash, TILE_LAYERS } from '../src/photo/citygen.js';
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import { decodeTile } from '../src/photo/vt.js'; import { CIRC, hash, tileLat, TILE_LAYERS } from '../src/photo/citygen.js';
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'real-tiles', '14'), SS = 5, n = 256 * SS;
 const vn = (x, y, s) => { x /= s; y /= s; const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, f = (a, b) => hash((a * 73856093 ^ b * 19349663 ^ s * 77) | 0), U = u * u * (3 - 2 * u), V = v * v * (3 - 2 * v); return (f(i, j) * (1 - U) + f(i + 1, j) * U) * (1 - V) + (f(i, j + 1) * (1 - U) + f(i + 1, j + 1) * U) * V; };
 const WIDTH = { motorway: 13, trunk: 12, primary: 11, secondary: 9, tertiary: 8, minor: 6, service: 4, rail: 6 };
 const all = fs.readdirSync(DIR).flatMap((X) => fs.readdirSync(path.join(DIR, X)).filter((v) => v.endsWith('.pbf')).map((f) => [+X, +f.slice(0, -4)]));
 const groups = []; for (const t of all) { const near = groups.filter((g) => g.some((o) => Math.abs(o[0] - t[0]) + Math.abs(o[1] - t[1]) === 1)); for (const g of near) groups.splice(groups.indexOf(g), 1); groups.push([t, ...near.flat()]); }
 for (const g of groups) { // tiles that touch are drawn as one picture, so they meet at their borders as real ones do
-  const X0 = Math.min(...g.map((t) => t[0])), Y0 = Math.min(...g.map((t) => t[1])), W = (Math.max(...g.map((t) => t[0])) - X0 + 1) * n, H = (Math.max(...g.map((t) => t[1])) - Y0 + 1) * n, a = new Float32Array(W * H * 3), M = 2445 / n, wx = X0 * n, wy = Y0 * n;
+  const X0 = Math.min(...g.map((t) => t[0])), Y0 = Math.min(...g.map((t) => t[1])), W = (Math.max(...g.map((t) => t[0])) - X0 + 1) * n, H = (Math.max(...g.map((t) => t[1])) - Y0 + 1) * n, a = new Float32Array(W * H * 3), M = CIRC * Math.cos(tileLat(Y0 + 0.5, 14) * Math.PI / 180) / 16384 / n /* metres per point */, wx = X0 * n, wy = Y0 * n;
   const set = (x, y, c, k = 1) => { if (x >= 0 && y >= 0 && x < W && y < H) { const o = (y * W + x) * 3; for (let q = 0; q < 3; q++) a[o + q] = a[o + q] * (1 - k) + c[q] * k; } };
   const tiles = g.map(([X, Y]) => ({ t: decodeTile(fs.readFileSync(path.join(DIR, `${X}/${Y}.pbf`)), TILE_LAYERS), ox: (X - X0) * n, oy: (Y - Y0) * n }));
   const each = (k, fn) => { for (const T of tiles) if (T.t[k]) for (const f of T.t[k].features) fn(f, T, T.t[k].extent); };

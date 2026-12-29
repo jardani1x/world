@@ -1,5 +1,5 @@
 """Offline stand-ins for the photo view's tile services: satellite and night-light pictures cut from the site's own NASA
-Earth textures, elevation from the relief, and real OpenStreetMap tiles of Singapore (tests/real-tiles)."""
+Earth textures, elevation from the relief, and real OpenStreetMap tiles of Utrecht (tests/real-tiles)."""
 import io, math, os, re
 import numpy as np
 from PIL import Image
@@ -27,9 +27,9 @@ def picture(kind, z, x, y):
         a = a + n[..., None] * np.array([1.1, 1, .8], np.float32)
     b = io.BytesIO(); Image.fromarray(a.clip(0, 255).astype(np.uint8)).save(b, 'JPEG', quality=88); return b.getvalue()
 
-def elevation(z, x, y):
-    """an 1800 m ridge near 46 N 8 E for the terrain test; flat elsewhere"""
-    lon, lat = _grid(z, x, y); L, A = np.meshgrid(lon, lat); m = 1800 * np.exp(-(((L - 8) / .5) ** 2 + ((A - 46) / .35) ** 2)) * (.7 + .3 * np.sin(L * 60) * np.sin(A * 80)); v = m + 32768
+def elevation(z, x, y, hilly=False):
+    """an 1800 m ridge near 46 N 8 E for the terrain test; flat elsewhere, or rolling hills of about 30 m (made up) for the driving test"""
+    lon, lat = _grid(z, x, y); L, A = np.meshgrid(lon, lat); m = 1800 * np.exp(-(((L - 8) / .5) ** 2 + ((A - 46) / .35) ** 2)) * (.7 + .3 * np.sin(L * 60) * np.sin(A * 80)); v = m + 32768 + (100 + 16 * np.sin(L * 640) * np.cos(A * 1100) + 9 * np.sin(L * 1500 + A * 1700) if hilly else 0)
     b = io.BytesIO(); Image.fromarray(np.dstack([v // 256, v % 256, (v % 1) * 256]).astype(np.uint8)).save(b, 'PNG'); return b.getvalue()
 
 def wire_photo(page, net):
@@ -39,6 +39,6 @@ def wire_photo(page, net):
             m = re.search(rx, route.request.url); net['photo'][kind] += 1
             if kind in net['photo_fail'] or not m: return route.fulfill(status=503, body='busy', headers=H)
             a, b, c = map(int, m.groups()); z, x, y = (a, b, c) if kind == 'terrain' else (a, c, b)
-            route.fulfill(body=elevation(z, x, y) if kind == 'terrain' else picture(kind, z, x, y), headers={**H, 'content-type': 'image/png' if kind == 'terrain' else 'image/jpeg'})
+            route.fulfill(body=elevation(z, x, y, net.get('hilly')) if kind == 'terrain' else picture(kind, z, x, y), headers={**H, 'content-type': 'image/png' if kind == 'terrain' else 'image/jpeg'})
         return h
     page.route('https://tiles.maps.eox.at/**', go('satellite', r'/g/(\d+)/(\d+)/(\d+)\.jpg')); page.route('**/BlueMarble_ShadedRelief_Bathymetry/**', go('marble', r'/(\d+)/(\d+)/(\d+)\.jpeg')); page.route('**/VIIRS_CityLights_2012/**', go('lights', r'/(\d+)/(\d+)/(\d+)\.jpg')); page.route('https://s3.amazonaws.com/elevation-tiles-prod/**', go('terrain', r'/terrarium/(\d+)/(\d+)/(\d+)\.png'))

@@ -1,4 +1,4 @@
-/* The 3D location pin: the Starship + Super Heavy stack from jardani1x/sembawang, drawn with
+/* The 3D location pin: the Starship + Super Heavy stack, drawn with
    three.js r160 in a MapLibre custom 3D layer.
 
    It flies level above your position with its nose pointing the way you are going (the last known

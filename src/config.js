@@ -38,7 +38,6 @@ export const NEWS = {
    z: 'fit' sizes the globe to the screen. */
 export const PLACES = [
   { id: 'world', name: 'Whole world', sub: 'Globe overview', ll: CFG.overview, z: 'fit', pitch: 0, alias: 'globe earth overview zoom out planet' },
-  { id: 'sembawang', name: 'Sembawang Brook', sub: 'HDB estate · Singapore', ll: [103.8130, 1.4599], z: 16.4, alias: 'home singapore hdb bto estate admiralty' },
   { id: 'marina-bay', name: 'Marina Bay Sands', sub: 'Singapore', ll: [103.8607, 1.2834], z: 16, pitch: 62, alias: 'mbs singapore cbd raffles' },
   { id: 'starbase', name: 'Starbase', sub: 'SpaceX Starship launch site · Texas', ll: [-97.1567, 25.9970], z: 15.6, alias: 'spacex boca chica starship launch pad olm mechazilla' },
   { id: 'lc39a', name: 'Launch Complex 39A', sub: 'Kennedy Space Center · Florida', ll: [-80.6044, 28.6084], z: 15.6, alias: 'spacex nasa kennedy cape canaveral falcon apollo' },
@@ -76,8 +75,8 @@ export const THEMES = {
   },
 };
 
-/* The location pin: the Starship + Super Heavy stack from jardani1x/sembawang.
-   "SpaceX Starship Block 3" by Clarence365, CC BY 4.0, simplified there with tools/slim_model.mjs. */
+/* The location pin: the Starship + Super Heavy stack.
+   "SpaceX Starship Block 3" by Clarence365, CC BY 4.0, simplified (see the README's credits). */
 export const CRAFT = {
   label: 'Starship',
   url: 'assets/starship-block3.glb',

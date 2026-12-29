@@ -1,24 +1,16 @@
 #!/usr/bin/env node
-/* Real OpenStreetMap data as OpenMapTiles-shaped tiles for the photo-view tests and the Blender stills.
-     node tests/make_real_tiles.mjs SEMBAWANG_REPO SG_BUILDINGS_GEOJSON [outDir]
-   Sembawang: buildings, roads, water, coast and parks from jardani1x/sembawang's snapshot (17 Nov 2026).
-   Marina Bay: building outlines and heights from NUS buildings.sg. © OpenStreetMap contributors, ODbL. */
+/* Cuts real OpenStreetMap layers (from tests/osm_layers.py) into OpenMapTiles-shaped vector tiles, zoom 14.
+     node tests/make_real_tiles.mjs LAYERS.json X0,Y0,X1,Y1 [outDir]      tile numbers, both ends included; default tests/real-tiles
+   The tiles in the repository are Utrecht, the Netherlands: python3 tests/osm_layers.py utrecht_netherlands.osm.pbf 5.08,52.04,5.17,52.09 L.json
+   (the extract is a test file of the Valhalla routing engine), then this with 8424,5406,8426,5407. © OpenStreetMap contributors, ODbL. */
 import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), TOOLS = path.join(ROOT, 'vendor', 'tiletools', 'node_modules');
 const geojsonvt = (await import(path.join(TOOLS, 'geojson-vt', 'src', 'index.js'))).default, vtpbf = createRequire(path.join(TOOLS, 'x.js'))('vt-pbf');
-const [SEM, SGB, out] = process.argv.slice(2), OUT = path.resolve(out || path.join(ROOT, 'tests', 'real-tiles'));
-const site = JSON.parse(fs.readFileSync(path.join(SEM, 'data/site-data.json'))), snap = JSON.parse(fs.readFileSync(path.join(SEM, 'data/area-snapshot.json'))), g = site.georef, r = Math.PI / 180, kx = r * g.N * Math.cos(g.lat0 * r), kz = r * g.M, c = Math.cos(g.theta || 0), s = Math.sin(g.theta || 0), sc = g.scale || 1;
-const ll = (X, Z) => { const x = sc * (c * X - s * Z), z = sc * (s * X + c * Z); return [g.lon0 + (x + g.tx) / kx, g.lat0 - (z + g.tz) / kz]; }, line = (f) => { const o = []; for (let i = 0; i < f.length; i += 2) o.push(ll(f[i], f[i + 1])); return o; }, ring = (f) => { const o = line(f); o.push(o[0]); return o; };
-const F = (type, coordinates, properties, id) => ({ type: 'Feature', ...(id ? { id } : {}), properties, geometry: { type, coordinates } }), num = (q) => +String(q).replace(/\D/g, '') || 1;
-const L = { building: [], transportation: [], water: [], waterway: [], park: [], landuse: [], landcover: [] };
-for (const b of snap.buildings) { L.building.push(F('Polygon', [ring(b.r)], { render_height: b.h, render_min_height: 0 }, num(b.id))); if (['industrial', 'warehouse', 'factory'].includes(b.t)) L.landuse.push(F('Polygon', [ring(b.r)], { class: 'industrial' })); if (['commercial', 'retail', 'office'].includes(b.t)) L.landuse.push(F('Polygon', [ring(b.r)], { class: 'commercial' })); if (['apartments', 'house', 'residential', 'terrace', 'detached'].includes(b.t)) L.landuse.push(F('Polygon', [ring(b.r)], { class: 'residential' })); }
-const RC = { residential: 'minor', unclassified: 'minor', living_street: 'minor', footway: 'path', cycleway: 'path', pedestrian: 'path', steps: 'path' };
-for (const w of snap.roads) { const link = /_link$/.test(w.c), cl = w.c.replace(/_link$/, ''); L.transportation.push(F('LineString', line(w.p), { class: RC[cl] || cl, ...(link ? { ramp: 1 } : {}) })); }
-for (const w of snap.waterways) L.waterway.push(F('LineString', line(w.p), { class: w.c })); for (const w of snap.water) L.water.push(F('Polygon', [ring(w.r)], { class: 'lake' }));
-for (const p of snap.parks) { L.park.push(F('Polygon', [ring(p.r)], { class: 'public_park' })); L.landcover.push(F('Polygon', [ring(p.r)], { class: 'grass' })); }
-{ const [e0, e1, e2, e3] = snap.ext, m = 0; const outer = [e0 - m, e1 - m, e2 + m, e1 - m, e2 + m, e3 + m, e0 - m, e3 + m]; L.water.push(F('Polygon', [ring(outer), ...snap.land.map(ring)], { class: 'ocean' })); }
-let extra = 0; if (SGB) { const box = [103.843, 1.272, 103.873, 1.302]; for (const f of JSON.parse(fs.readFileSync(SGB)).features) { const p = f.properties, q = f.geometry; if (!q || !p.height) continue; const a = q.type === 'Polygon' ? [q.coordinates] : q.coordinates, [x, y] = a[0][0][0]; if (x < box[0] || x > box[2] || y < box[1] || y > box[3]) continue; for (const poly of a) { L.building.push(F('Polygon', poly, { render_height: Math.round(p.height * 10) / 10, render_min_height: 0 }, num(p.id))); if (/office|retail|hotel|mixed|business/.test(p.building_archetype)) L.landuse.push(F('Polygon', poly, { class: 'commercial' })); extra++; } } }
-const opts = { maxZoom: 14, indexMaxZoom: 14, indexMaxPoints: 0, extent: 4096, buffer: 80, tolerance: 0 }, idx = Object.fromEntries(Object.entries(L).map(([k, f]) => [k, geojsonvt({ type: 'FeatureCollection', features: f }, opts)]));
-const tx = (o) => Math.floor((o + 180) / 360 * 16384), ty = (a) => Math.floor((1 - Math.log(Math.tan(a * r) + 1 / Math.cos(a * r)) / Math.PI) / 2 * 16384); fs.rmSync(OUT, { recursive: true, force: true }); let n = 0, by = 0;
-for (const [w, so, e, no] of [[103.795, 1.43, 103.845, 1.475], ...(SGB ? [[103.845, 1.275, 103.872, 1.30]] : [])]) for (let x = tx(w); x <= tx(e); x++) for (let y = ty(no); y <= ty(so); y++) { const l = {}; for (const [k, i] of Object.entries(idx)) { const t = i.getTile(14, x, y); if (t && t.features.length) l[k] = t; } if (!l.building) continue; const b = vtpbf.fromGeojsonVt(l, { version: 2 }), f = path.join(OUT, '14', String(x), `${y}.pbf`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); n++; by += b.length; }
-console.log(`real tiles: ${n} (${(by / 1024).toFixed(0)} KB), Marina Bay buildings ${extra} → ${path.relative(ROOT, OUT)}`);
+const [src, range, out] = process.argv.slice(2), OUT = path.resolve(out || path.join(ROOT, 'tests', 'real-tiles')), [x0, y0, x1, y1] = range.split(',').map(Number);
+const opts = { maxZoom: 14, indexMaxZoom: 14, indexMaxPoints: 0, extent: 4096, buffer: 80, tolerance: 0 }, idx = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(src))).map(([k, f]) => [k, geojsonvt({ type: 'FeatureCollection', features: f }, opts)]));
+let n = 0, size = 0; fs.rmSync(path.join(OUT, '14'), { recursive: true, force: true });
+for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+  const l = {}; for (const [k, i] of Object.entries(idx)) { const t = i.getTile(14, x, y); if (t && t.features.length) l[k] = t; } if (!l.building) continue;
+  const b = vtpbf.fromGeojsonVt(l, { version: 2 }), f = path.join(OUT, '14', String(x), `${y}.pbf`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, b); n++; size += b.length; console.log(`14/${x}/${y}`, Object.entries(l).map(([k, t]) => `${k} ${t.features.length}`).join(', '), `${(b.length / 1024).toFixed(0)} KB`);
+}
+console.log(`${n} tiles, ${(size / 1024).toFixed(0)} KB → ${path.relative(ROOT, OUT)}`);

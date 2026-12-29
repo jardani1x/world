@@ -19,7 +19,7 @@ export function createPhoto({ map, onChange = () => {} }) {
      terrain eases flat while the streets rise, and comes back when you leave. */
   let last = 0;
   map.on('render', () => {
-    const t = map.terrain; if (!P.on || !t) { last = 0; return; } const want = city.C.growTo ? 0 : 1; if (P.exaggeration === want) { if (t.exaggeration !== want) t.exaggeration = want; last = 0; return; }
+    const t = map.terrain; if (!P.on || !t) { last = 0; return; } const want = city.C.drive ? (city.C.hills ? 1 : 0) : city.C.growTo ? 0 : 1; if (P.exaggeration === want) { if (t.exaggeration !== want) t.exaggeration = want; last = 0; return; }
     const now = performance.now(), dt = last ? Math.min(0.1, (now - last) / 1000) : 0.016; last = now; const st = reducedMotion() ? 1 : dt / 0.9; P.exaggeration = want > P.exaggeration ? Math.min(1, P.exaggeration + st) : Math.max(0, P.exaggeration - st); t.exaggeration = P.exaggeration; map.triggerRepaint();
   });
 

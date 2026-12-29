@@ -1,0 +1,70 @@
+{
+ "engine_900": {
+  "loop": true,
+  "rpm": 900,
+  "load": 1
+ },
+ "engine_1800": {
+  "loop": true,
+  "rpm": 1800,
+  "load": 1
+ },
+ "engine_3000": {
+  "loop": true,
+  "rpm": 3000,
+  "load": 1
+ },
+ "engine_4500": {
+  "loop": true,
+  "rpm": 4500,
+  "load": 1
+ },
+ "engine_6300": {
+  "loop": true,
+  "rpm": 6300,
+  "load": 1
+ },
+ "coast_1600": {
+  "loop": true,
+  "rpm": 1600,
+  "load": 0
+ },
+ "coast_4000": {
+  "loop": true,
+  "rpm": 4000,
+  "load": 0
+ },
+ "skid": {
+  "loop": true
+ },
+ "road": {
+  "loop": true
+ },
+ "gravel": {
+  "loop": true
+ },
+ "wind": {
+  "loop": true
+ },
+ "scrape": {
+  "loop": true
+ },
+ "horn": {
+  "loop": true
+ },
+ "bump": {
+  "loop": false
+ },
+ "crash": {
+  "loop": false
+ },
+ "shift": {
+  "loop": false
+ },
+ "tick": {
+  "loop": false
+ },
+ "start": {
+  "loop": false
+ }
+}
