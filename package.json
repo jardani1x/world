@@ -1,0 +1,23 @@
+{
+  "name": "world-3d",
+  "private": true,
+  "description": "Tools for checking the World 3D site. The site itself needs no build and no install: open index.html through any web server.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "stamp": "node tools/stamp.mjs",
+    "format": "prettier --write .",
+    "lint": "eslint . && prettier --check . && node tools/stamp.mjs --check",
+    "vendor": "sh tools/fetch_vendor.sh",
+    "check": "node tests/check.mjs",
+    "test": "npm run lint && npm run check && python3 tests/run.py"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.0.0",
+    "prettier": "3.10.3"
+  }
+}

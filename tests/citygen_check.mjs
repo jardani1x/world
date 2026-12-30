@@ -187,7 +187,7 @@ const load = (x, y) =>
 {
   const green = cities[0],
     occ = green.trees.reduce((a, t) => a + t.length / 4, 0);
-  let inWater = 0;
+  const inWater = 0;
   say(
     'streets: trees stay within the tile and the limit',
     occ > 1500 &&

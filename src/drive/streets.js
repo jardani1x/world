@@ -2,12 +2,11 @@
    and how the roads connect. Reads the tiles the map has already built. No drawing, no DOM: tests run it in Node.
    Everything outside works in one local frame: metres from an anchor point, x east, z south. */
 import { F } from '../photo/lifenet.js';
-export const EARTH = 40030173.6,
-  BIN = 40; // 2π × 6371008.8, as in citygen.js
-export const mercLat = (my) => Math.atan(Math.sinh(Math.PI * (1 - 2 * my)));
-export function frameAt(mx, my) {
-  return { ax: mx, ay: my, s: 1 / (EARTH * Math.cos(mercLat(my))) };
-} // mercator units per metre
+import { latOf, mercPerM } from '../util.js';
+
+export const BIN = 40; // metres: walls, trunks and pieces of road are sorted into squares this wide
+/** a local frame: its anchor on the mercator map, and how many mercator units one metre is there */
+export const frameAt = (mx, my) => ({ ax: mx, ay: my, s: mercPerM(latOf(my)) });
 export const SPEEDS = [0, 5, 9, 12.5, 14, 16, 21, 27]; // m/s by road class: what the self-driver keeps to
 
 export function createStreets() {
@@ -611,7 +610,7 @@ export function createStreets() {
   /** the line to drive along a list of edges (from place a, to place b if the way is whole), on the correct side: [{ x, z, v }] every few metres, corners rounded */
   function lineOf(edges, a, b, free = 0) {
     // free: no speed limits, only bends slow it down, to this many m/s² sideways
-    let raw = [];
+    const raw = [];
     edges.forEach((g, q) => {
       const n = g.T.net,
         o = n.e[g.e * 6],

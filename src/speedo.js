@@ -6,7 +6,7 @@
       accuracy counts as standing still, so GPS jitter does not read as walking pace.
    The needle eases toward the reading (time-based, ~1 s), the scale picks the smallest of 20/60/120/200/400/
    1000 km/h that fits the last minute's peak, and with no fix for 8 s the reading falls to 0 and dims. */
-import { $, distM } from './util.js';
+import { $, dialArc, distM, onDial, reducedMotion } from './util.js';
 
 export const SPEEDO = {
   windowMs: 8000,
@@ -38,20 +38,11 @@ const C = 50,
   R = 40,
   A0 = 135,
   SWEEP = 270;
-const pt = (deg, r = R) => {
-  const t = (deg * Math.PI) / 180;
-  return [C + r * Math.cos(t), C + r * Math.sin(t)];
-};
-const arc = (from, to) => {
-  const [x0, y0] = pt(from),
-    [x1, y1] = pt(to);
-  return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${R} ${R} 0 ${to - from > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
-};
 
 export function createSpeedo({ loc }) {
   const el = $('#speedo');
   el.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">
-      <path class="track" d="${arc(A0, A0 + SWEEP)}"/><path class="val" d=""/><g class="ticks"></g>
+      <path class="track" d="${dialArc(A0, A0 + SWEEP, R)}"/><path class="val" d=""/><g class="ticks"></g>
       <line class="needle" x1="${C}" y1="${C}" x2="${C + R - 9}" y2="${C}"/><circle class="hub" cx="${C}" cy="${C}" r="3.6"/>
     </svg><div class="read"><b>–</b><span>km/h</span></div>`;
   const valArc = el.querySelector('.val'),
@@ -79,9 +70,9 @@ export function createSpeedo({ loc }) {
     el.dataset.range = String(r); // the full-scale speed, in km/h (ticks at quarters)
     ticks.innerHTML = [0, 0.25, 0.5, 0.75, 1]
       .map((f) => {
-        const [x0, y0] = pt(A0 + SWEEP * f, R - 4.5),
-          [x1, y1] = pt(A0 + SWEEP * f, R + 0.5);
-        return `<line x1="${x0.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${y1.toFixed(2)}"/>`;
+        const [x0, y0] = onDial(A0 + SWEEP * f, R - 4.5),
+          [x1, y1] = onDial(A0 + SWEEP * f, R + 0.5);
+        return `<line x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`;
       })
       .join('');
   }
@@ -92,7 +83,7 @@ export function createSpeedo({ loc }) {
       f = Math.min(1, v / S.range),
       deg = A0 + SWEEP * f;
     needle.style.transform = `rotate(${deg}deg)`;
-    valArc.setAttribute('d', f > 0.002 ? arc(A0, deg) : '');
+    valArc.setAttribute('d', f > 0.002 ? dialArc(A0, deg, R) : '');
     const shown = S.target == null ? '–' : String(Math.round(v));
     if (num.textContent !== shown) num.textContent = shown;
     el.classList.toggle('stale', S.stale);
@@ -120,7 +111,7 @@ export function createSpeedo({ loc }) {
       S.stale = true;
     }
     if (S.target != null) {
-      const k = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1 - Math.exp(-dt / SPEEDO.tauS);
+      const k = reducedMotion() ? 1 : 1 - Math.exp(-dt / SPEEDO.tauS);
       S.kmh += (S.target - S.kmh) * k;
       if (Math.abs(S.target - S.kmh) < 0.5) S.kmh = S.target; // close enough: show the true reading and stop animating
     }
@@ -145,7 +136,7 @@ export function createSpeedo({ loc }) {
     el.hidden = false;
     S.fixes.push(fix);
     while (S.fixes.length > 2 && fix.t - S.fixes[0].t > SPEEDO.windowMs) S.fixes.shift();
-    let ms = null;
+    let ms;
     if (fix.speed != null) {
       ms = fix.speed;
       S.source = 'device';

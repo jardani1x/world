@@ -141,7 +141,7 @@ async function previous(cc) {
   try {
     const res = await fetch(`${SITE}/news/${cc.toLowerCase()}.json`, { signal: AbortSignal.timeout(10000) });
     return res.ok ? await res.json() : null;
-  } catch (e) {
+  } catch {
     return null;
   }
 }

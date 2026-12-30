@@ -421,7 +421,7 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
       done = new Set();
     ph.ground(x, z);
     const c = ph.spawn(x, z, hx, hz),
-      pilot = createPilot({ streets: st, mesh });
+      pilot = createPilot({ mesh });
     pilot.follow(l);
     let t = 0,
       off = 0,
@@ -500,7 +500,7 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
     tries >= 3 && back >= tries - 1,
     `${back} of ${tries} (and ${shut} yards with no way out)`,
   );
-  const turns = createPilot({ streets: st });
+  const turns = createPilot();
   turns.follow(line);
   const first = turns.turn();
   say(

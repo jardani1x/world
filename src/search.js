@@ -1,7 +1,7 @@
 /* Places panel and search box. Typing filters the built-in places at once; "Search OpenStreetMap"
    then asks Nominatim, only when you ask, at most once a second, with answers cached — as the
    Nominatim usage policy requires. Picking a result calls goTo(place). */
-import { $, norm, nominatimLimiter, STALE } from './util.js';
+import { $, fetchWithTimeout, norm, nominatimLimiter, remember, STALE } from './util.js';
 import { CFG, PLACES } from './config.js';
 
 export function matchPlaces(q, places = PLACES) {
@@ -42,7 +42,7 @@ export function fromNominatim(d, i) {
   };
 }
 
-export function createSearch({ goTo, isNarrow }) {
+export function createSearch({ goTo, isNarrow, onOpen = () => {} }) {
   const placesEl = $('#places'),
     btnPlaces = $('#btnPlaces'),
     input = $('#search'),
@@ -50,6 +50,7 @@ export function createSearch({ goTo, isNarrow }) {
 
   /* ---- places panel ---- */
   function setPlaces(open) {
+    if (open && placesEl.hidden) onOpen();
     placesEl.hidden = !open;
     btnPlaces.setAttribute('aria-pressed', String(open));
   }
@@ -123,6 +124,7 @@ export function createSearch({ goTo, isNarrow }) {
     return b;
   }
   function onInput() {
+    geoSeq++; // an answer still on its way belongs to what was typed before
     const q = input.value.trim();
     if (!q) {
       renderResults([]);
@@ -148,17 +150,17 @@ export function createSearch({ goTo, isNarrow }) {
         const url = `${CFG.geocoder}?format=jsonv2&limit=8&accept-language=en&q=${encodeURIComponent(q)}`;
         // shared with the news panel's place lookups: at most one Nominatim request a second
         const data = await nominatimLimiter.run(
-          async () => {
-            const res = await fetch(url, { headers: { Accept: 'application/json' } });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            return res.json();
-          },
-          () => seq !== geoSeq,
-        ); // a newer search supersedes this one while it waits
+          () =>
+            fetchWithTimeout(url, { ms: 15000, headers: { Accept: 'application/json' } }, (res) => {
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              return res.json();
+            }),
+          () => seq !== geoSeq, // you typed on, or picked something, while it waited its turn
+        );
         list = (Array.isArray(data) ? data : [])
           .map(fromNominatim)
           .filter((p) => Number.isFinite(p.ll[0]) && Number.isFinite(p.ll[1]));
-        geoCache.set(key, list);
+        remember(geoCache, key, list);
       }
       if (seq !== geoSeq) return;
       renderResults(
@@ -178,8 +180,13 @@ export function createSearch({ goTo, isNarrow }) {
       );
     }
   }
-  function pick(p) {
+  /** close the list, and do not let a late answer open it again */
+  function dismiss() {
+    geoSeq++;
     renderResults([]);
+  }
+  function pick(p) {
+    dismiss();
     input.blur();
     goTo(p);
   }
@@ -208,12 +215,12 @@ export function createSearch({ goTo, isNarrow }) {
       if (b) b.click();
       else if (input.value.trim().length >= 3) geocode(input.value.trim());
     } else if (e.key === 'Escape') {
-      renderResults([]);
+      dismiss();
       input.blur();
     }
   });
   document.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.search')) renderResults([]);
+    if (!e.target.closest('.search') && !results.hidden) dismiss();
   });
 
   return { geocode, setPlaces, focus: () => input.focus() };

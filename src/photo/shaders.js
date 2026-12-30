@@ -1,5 +1,5 @@
 /* GLSL for the photoreal streets. World frame: metres, x east, y up, z south. */
-import { BAY, STOREY, SPAN, REACH } from './citygen.js';
+import { BAY, SPAN, REACH } from './citygen.js';
 const arr = (a) => `float[${a.length}](${a.map((v) => v.toFixed(3)).join(',')})`;
 
 export const COMMON = /* glsl */ `

@@ -129,8 +129,8 @@ export function buildNet({ lines, occ, land, town, H, lat, lon, rand }) {
     const n = l.length / 2,
       first = P.length / 2,
       e = W.length;
+    const ok = [0, 0];
     let s = 0,
-      ok = [0, 0],
       tot = 0;
     const dirs = [];
     for (let i = 0; i < n - 1; i++) {

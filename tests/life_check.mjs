@@ -84,7 +84,6 @@ const world = (over = {}, region) => {
     crossed = 0,
     inside = 0,
     onroad = 0,
-    t0 = performance.now(),
     ms;
   const dt = 1 / 30,
     home = new Map();
@@ -216,8 +215,7 @@ const world = (over = {}, region) => {
     sim = createSim();
   sim.addTile('a', c.net, 0, 0, c.region);
   sim.look({ cx: 0, cz: 0, r: 1600, caps: { ...CAPS, cars: 40 }, night: 0, air: AIR });
-  let back = 0,
-    lap = 0;
+  let back = 0;
   const seen = new Map();
   for (let k = 0; k < 5400; k++) {
     sim.step(1 / 30);
@@ -227,7 +225,7 @@ const world = (over = {}, region) => {
       s.add(a.e);
     }
   }
-  lap = Math.max(...[...seen.values()].map((s) => s.size));
+  const lap = Math.max(...[...seen.values()].map((s) => s.size));
   const kinds = [...new Set(sim.S.animals.map((a) => a.type))];
   say('life: one-way streets are only driven one way, whichever way the map drew them', !back && lap >= 3, {
     backwards: back,

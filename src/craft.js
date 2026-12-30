@@ -13,13 +13,13 @@
 
    three.js and the model (1.2 MB) load only when location is first switched on. */
 import { CRAFT, THEMES } from './config.js';
-import { clamp, metresPerPx, reducedMotion } from './util.js';
-import { loadThree as three, sharedRenderer, takeOver } from './gl.js';
+import { loadOnce, metresPerPx, RAD, reducedMotion, wrap180 } from './util.js';
+import { addLayer3d, globeShare, loadThree, onContextLost, sharedRenderer, takeOver } from './gl.js';
 
 export const CRAFT_LAYER = 'me-craft3d';
 
 export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
-  const CR = { state: 'idle', promise: null, theme: 'light', yawNow: null, renderer: null };
+  const CR = { state: 'idle', theme: 'light', yawNow: null, renderer: null };
 
   function lengthM() {
     const fix = getFix();
@@ -49,9 +49,9 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
     map.triggerRepaint();
   }
 
-  async function loadThree() {
+  async function setStage() {
     const [THREE, { GLTFLoader }, { MeshoptDecoder }, { RoomEnvironment }] = await Promise.all([
-      three(),
+      loadThree(),
       import('three/addons/loaders/GLTFLoader.js'),
       import('three/addons/libs/meshopt_decoder.module.js'),
       import('three/addons/environments/RoomEnvironment.js'),
@@ -112,64 +112,62 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
     return unit;
   }
 
-  function load() {
-    if (CR.promise) return CR.promise;
-    CR.state = 'loading';
-    CR.promise = (async () => {
-      try {
-        const THREE = await loadThree();
-        const gltf = await new CR.GLTFLoader().setMeshoptDecoder(CR.MeshoptDecoder).loadAsync(CRAFT.url);
-        const model = gltf.scene,
-          mats = new Set();
-        model.traverse((o) => {
-          if (o.isMesh) {
-            mats.add(o.material);
-            o.frustumCulled = false;
-          }
-        });
-        const unit = normalise(model, THREE);
-        // engine plume: two plain cones off the tail (craft frame: tail at +Z 0.5)
-        const flame = new THREE.Group();
-        const cone = (r, h, col, op) => {
-          const m = new THREE.Mesh(
-            new THREE.ConeGeometry(r, h, 24, 1, true),
-            new THREE.MeshBasicMaterial({
-              color: col,
-              transparent: true,
-              opacity: op,
-              depthWrite: false,
-              side: THREE.DoubleSide,
-            }),
-          );
-          m.rotation.x = -Math.PI / 2;
-          m.position.z = 0.5 + h / 2;
-          m.frustumCulled = false;
-          return m;
-        };
-        flame.add(cone(0.05, 0.28, 0xff6a14, 0.8), cone(0.03, 0.16, 0xffd060, 0.95));
-        flame.children[1].renderOrder = 1;
-        flame.visible = false;
-        const size = new THREE.Group(); // unit-length craft, scaled to metres each frame
-        size.add(unit, flame);
-        CR.yaw.add(size);
-        Object.assign(CR, { size, flame, mats: [...mats], state: 'ready' });
-        setTheme(CR.theme);
-        attach();
-      } catch (e) {
-        CR.state = 'failed';
-        console.warn('[world] 3D Starship unavailable, keeping the flat rocket:', e && (e.message || e));
-      }
+  const load = loadOnce(
+    async () => {
+      CR.state = 'loading';
+      const THREE = await setStage();
+      const gltf = await new CR.GLTFLoader().setMeshoptDecoder(CR.MeshoptDecoder).loadAsync(CRAFT.url);
+      const model = gltf.scene,
+        mats = new Set();
+      model.traverse((o) => {
+        if (o.isMesh) {
+          mats.add(o.material);
+          o.frustumCulled = false;
+        }
+      });
+      const unit = normalise(model, THREE);
+      // engine plume: two plain cones off the tail (craft frame: tail at +Z 0.5)
+      const flame = new THREE.Group();
+      const cone = (r, h, col, op) => {
+        const m = new THREE.Mesh(
+          new THREE.ConeGeometry(r, h, 24, 1, true),
+          new THREE.MeshBasicMaterial({
+            color: col,
+            transparent: true,
+            opacity: op,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          }),
+        );
+        m.rotation.x = -Math.PI / 2;
+        m.position.z = 0.5 + h / 2;
+        m.frustumCulled = false;
+        return m;
+      };
+      flame.add(cone(0.05, 0.28, 0xff6a14, 0.8), cone(0.03, 0.16, 0xffd060, 0.95));
+      flame.children[1].renderOrder = 1;
+      flame.visible = false;
+      const size = new THREE.Group(); // unit-length craft, scaled to metres each frame
+      size.add(unit, flame);
+      CR.yaw.add(size);
+      Object.assign(CR, { size, flame, mats: [...mats], state: 'ready' });
+      setTheme(CR.theme);
+      attach();
       onChange();
-    })();
-    return CR.promise;
-  }
+    },
+    (why) => {
+      CR.state = 'failed';
+      console.warn('[world] 3D Starship unavailable, keeping the flat rocket:', why);
+      onChange();
+    },
+  );
 
   const M4 = (a) => new CR.THREE.Matrix4().fromArray(a);
   /** the ground under the pin when the photoreal map's 3D terrain is on, metres as drawn */
   const groundM = (ll) => {
     try {
       return map.terrain ? map.queryTerrainElevation(ll) || 0 : 0;
-    } catch (e) {
+    } catch {
       return 0;
     }
   };
@@ -195,8 +193,7 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
     )
       return null;
     const globe = M4(pd.mainMatrix).multiply(M4(tr.getMatrixForModel(ll, groundM(ll))));
-    const proj = map.style && map.style.projection;
-    const t = clamp(proj && Number.isFinite(proj.transitionState) ? proj.transitionState : 1, 0, 1);
+    const t = globeShare(map);
     if (t > 0.999 || !pd.fallbackMatrix) return globe;
     // MapLibre's 3D shader: mix(fallback * flatPos, main * globePos, t) — linear, so blend the matrices.
     // (Measured: at z10.6–13 the two placements differ by under 2 px, so this is exactness, not a visible fix.)
@@ -207,81 +204,68 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
     return globe;
   }
 
-  function attach() {
-    if (!ready() || !map.style) return;
-    try {
-      if (map.getLayer(CRAFT_LAYER)) return;
-    } catch (e) {
+  let last = 0,
+    flickerT = 0;
+  /** once for each graphics chip: the reflections on the hull */
+  function onAdd(m, gl) {
+    if (CR.renderer) return;
+    CR.renderer = sharedRenderer(CR.THREE, m, gl);
+    const pm = new CR.THREE.PMREMGenerator(CR.renderer);
+    CR.scene.environment = pm.fromScene(new CR.RoomEnvironment(), 0.04).texture;
+    pm.dispose();
+  }
+  onContextLost(map, () => (CR.renderer = null));
+  function render(gl, args) {
+    const fix = getFix();
+    if (!fix || !ready() || document.body.classList.contains('driving')) {
+      last = 0; // while driving, the car is there instead
       return;
-    } // style mid-swap: 'style.load' calls attach() again
-    const THREE = CR.THREE;
-    let last = 0,
-      flickerT = 0;
-    try {
-      map.addLayer({
-        id: CRAFT_LAYER,
-        type: 'custom',
-        renderingMode: '3d',
-        onAdd(m, gl) {
-          if (CR.renderer) return; // one renderer for the map's GL context, reused across style swaps
-          CR.renderer = sharedRenderer(THREE, m, gl);
-          const pm = new THREE.PMREMGenerator(CR.renderer);
-          CR.scene.environment = pm.fromScene(new CR.RoomEnvironment(), 0.04).texture;
-          pm.dispose();
-        },
-        render(gl, args) {
-          const fix = getFix();
-          if (!fix || !ready() || document.body.classList.contains('driving')) {
-            last = 0;
-            return;
-          } // while driving, the car is there instead
-          const P = clipMatrix(fix.ll, args.defaultProjectionData);
-          if (!P) {
-            last = 0;
-            return;
-          }
-          const now = performance.now(),
-            dt = last ? Math.min(0.25, (now - last) / 1000) : 1;
-          last = now;
-          const still = reducedMotion(),
-            k = still ? 1 : 1 - Math.exp(-dt / 0.35); // time-based turn, ~1 s to settle
-          const target = getHeading();
-          if (CR.yawNow == null) CR.yawNow = target;
-          const dYaw = ((target - CR.yawNow + 540) % 360) - 180; // shortest turn
-          CR.yawNow = (CR.yawNow + dYaw * k + 360) % 360;
-          const settling = Math.abs(dYaw) * (1 - k) > 0.05;
-          const L = lengthM(),
-            H = altM(L);
-          CR.size.scale.setScalar(L);
-          CR.yaw.position.set(0, H, 0);
-          CR.yaw.rotation.y = (-CR.yawNow * Math.PI) / 180; // nose (-Z) to the heading, clockwise from north
-          const moving = isMoving();
-          CR.flame.visible = moving;
-          if (moving && !still) CR.flame.scale.set(1, 1, 0.85 + 0.15 * Math.sin(now / 55));
-          // key light from behind the viewer's left shoulder, so the side you see is lit in either theme
-          const az = ((map.getBearing() + 180 - 40) * Math.PI) / 180,
-            el = (50 * Math.PI) / 180;
-          CR.sunL.position
-            .set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el))
-            .multiplyScalar(100);
-          const px = metresPerPx(fix.ll[1], map.getZoom());
-          CR.tether.scale.set(0.8 * px, H, 0.8 * px);
-          CR.tether.position.set(0, H / 2, 0);
-          CR.camera.projectionMatrix = P;
-          CR.renderer.shadowMap.enabled = false;
-          takeOver(CR.renderer, gl);
-          CR.renderer.render(CR.scene, CR.camera);
-          if (settling) map.triggerRepaint();
-          else if (moving && !still && !flickerT)
-            flickerT = setTimeout(() => {
-              flickerT = 0;
-              map.triggerRepaint();
-            }, 60); // ~15 fps flicker
-        },
-      });
-    } catch (e) {
-      /* the style is still loading: 'style.load' calls attach() again */
     }
+    const P = clipMatrix(fix.ll, args.defaultProjectionData);
+    if (!P) {
+      last = 0;
+      return;
+    }
+    const now = performance.now(),
+      dt = last ? Math.min(0.25, (now - last) / 1000) : 1;
+    last = now;
+    const still = reducedMotion(),
+      k = still ? 1 : 1 - Math.exp(-dt / 0.35); // time-based turn, ~1 s to settle
+    const target = getHeading();
+    if (CR.yawNow == null) CR.yawNow = target;
+    const dYaw = wrap180(target - CR.yawNow); // the shorter way round
+    CR.yawNow = (CR.yawNow + dYaw * k + 360) % 360;
+    const settling = Math.abs(dYaw) * (1 - k) > 0.05;
+    const L = lengthM(),
+      H = altM(L);
+    CR.size.scale.setScalar(L);
+    CR.yaw.position.set(0, H, 0);
+    CR.yaw.rotation.y = -CR.yawNow * RAD; // nose (-Z) to the heading, clockwise from north
+    const moving = isMoving();
+    CR.flame.visible = moving;
+    if (moving && !still) CR.flame.scale.set(1, 1, 0.85 + 0.15 * Math.sin(now / 55));
+    // key light from behind the viewer's left shoulder, so the side you see is lit in either theme
+    const az = (map.getBearing() + 180 - 40) * RAD,
+      el = 50 * RAD;
+    CR.sunL.position
+      .set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el))
+      .multiplyScalar(100);
+    const px = metresPerPx(fix.ll[1], map.getZoom());
+    CR.tether.scale.set(0.8 * px, H, 0.8 * px);
+    CR.tether.position.set(0, H / 2, 0);
+    CR.camera.projectionMatrix = P;
+    CR.renderer.shadowMap.enabled = false;
+    takeOver(CR.renderer, gl);
+    CR.renderer.render(CR.scene, CR.camera);
+    if (settling) map.triggerRepaint();
+    else if (moving && !still && !flickerT)
+      flickerT = setTimeout(() => {
+        flickerT = 0;
+        map.triggerRepaint();
+      }, 60); // ~15 fps flicker
+  }
+  function attach() {
+    if (ready()) addLayer3d(map, { id: CRAFT_LAYER, onAdd, render }, { onTop: true });
   }
 
   return {

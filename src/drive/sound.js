@@ -1,21 +1,14 @@
 /* The car's sound. The pieces are made in Python (tools/sound/make_sounds.py); this mixes them live with Web Audio:
    two engine loops at a time, the ones recorded nearest to the current revs, bent to pitch and blended by how hard the engine pulls. */
-const V = new URL(import.meta.url).search,
-  clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
-  ss = (a, b, v) => {
-    const t = clamp((v - a) / (b - a), 0, 1);
-    return t * t * (3 - 2 * t);
-  };
+import { clamp, loadOnce, smooth } from '../util.js';
+
+const V = new URL(import.meta.url).search; // the version this file was asked for with, for its sounds too
 export function createSound(base = 'assets/drive/sound') {
   const S = { ctx: null, muted: false, ready: false, error: '', on: false, levels: {} };
-  let info,
-    buf = {},
-    loops = {},
-    master,
-    comp,
-    squash,
-    loading = null,
+  const buf = {}, // name → the recording
+    loops = {}, // name → the ones that play all the time, silent or not
     lastShot = {};
+  let info, master, comp;
   /** must first be called from a tap or key press: browsers do not let a page make sound before that */
   function wake() {
     try {
@@ -25,8 +18,8 @@ export function createSound(base = 'assets/drive/sound') {
       S.error = String(e);
     }
   }
-  function load() {
-    return (loading ||= (async () => {
+  const load = loadOnce(
+    async () => {
       const get = async (f) => {
         const r = await fetch(`${base}/${f}${V}`);
         if (!r.ok) throw new Error(`${f}: HTTP ${r.status}`);
@@ -46,10 +39,10 @@ export function createSound(base = 'assets/drive/sound') {
       comp.ratio.value = 4;
       master = c.createGain();
       master.gain.value = 0;
-      squash = c.createBiquadFilter();
-      squash.type = 'lowpass';
-      squash.frequency.value = 16000;
-      master.connect(squash).connect(comp).connect(c.destination);
+      const soft = c.createBiquadFilter(); // takes the hiss off the top
+      soft.type = 'lowpass';
+      soft.frequency.value = 16000;
+      master.connect(soft).connect(comp).connect(c.destination);
       for (const k in info)
         if (info[k].loop) {
           const g = c.createGain();
@@ -59,11 +52,12 @@ export function createSound(base = 'assets/drive/sound') {
         }
       S.ready = true;
       if (S.on) start();
-    })().catch((e) => {
-      S.error = String(e && (e.message || e));
-      console.warn('[world] car sound unavailable:', S.error);
-    }));
-  }
+    },
+    (why) => {
+      S.error = why;
+      console.warn('[world] car sound unavailable:', why);
+    },
+  );
   function start() {
     S.on = true;
     if (!S.ready) return;
@@ -88,7 +82,7 @@ export function createSound(base = 'assets/drive/sound') {
         if (loops[k].src) {
           try {
             loops[k].src.stop();
-          } catch (e) {
+          } catch {
             /* already stopped */
           }
           loops[k].src.disconnect();
@@ -125,7 +119,7 @@ export function createSound(base = 'assets/drive/sound') {
     out[rows[rows.length - 1].k] = 1;
     return out;
   }
-  /** once per frame. m: rpm, load 0…1, speed m/s, slip 0…1, surface shares (road, off), scrape 0…1, horn, inside */
+  /** once per frame. m: rpm, load 0…1, speed m/s, slip 0…1, surface shares (road, off), scrape 0…1, horn */
   function update(m) {
     if (!S.ready || !S.on) return;
     const rows = (l) =>
@@ -135,7 +129,7 @@ export function createSound(base = 'assets/drive/sound') {
           .sort((a, b) => a.rpm - b.rpm),
       hard = blend(rows(1), m.rpm),
       soft = blend(rows(0), m.rpm),
-      w = ss(0.02, 0.45, m.load),
+      w = smooth(0.02, 0.45, m.load),
       vol = 0.4 + 0.34 * clamp(m.rpm / 6500, 0, 1);
     for (const k in loops)
       if (loops[k].rpm) {
@@ -149,13 +143,12 @@ export function createSound(base = 'assets/drive/sound') {
         );
       }
     const v = m.speed;
-    set('road', ss(1, 26, v) * 0.42 * (1 - m.off * 0.5), 0.75 + v / 55);
-    set('gravel', ss(0.6, 9, v) * 0.55 * m.off, 0.7 + v / 40);
-    set('wind', ss(14, 52, v) * 0.55, 0.8 + v / 90);
+    set('road', smooth(1, 26, v) * 0.42 * (1 - m.off * 0.5), 0.75 + v / 55);
+    set('gravel', smooth(0.6, 9, v) * 0.55 * m.off, 0.7 + v / 40);
+    set('wind', smooth(14, 52, v) * 0.55, 0.8 + v / 90);
     set('skid', m.slip * 0.42, 0.85 + v / 90);
     set('scrape', m.scrape * 0.5, 0.8 + v / 40);
     set('horn', m.horn ? 0.5 : 0, 1);
-    squash.frequency.setTargetAtTime(m.inside ? 2600 : 16000, S.ctx.currentTime, 0.1);
   }
   function shot(k, v = 1, rate = 1, gap = 0.09) {
     if (!S.ready || !S.on || S.muted) return;

@@ -66,7 +66,7 @@ export function relief(p, pictures) {
   // smoothing about 40 m wide: three box blurs are close to a bell curve
   const px = (EARTH * Math.cos(p.lat)) / 2 ** p.zoom / 256,
     r = Math.max(1, Math.round(40 / px));
-  let c = b,
+  const c = b,
     t = new Float32Array(W * H);
   for (let pass = 0; pass < 3; pass++) {
     for (let y = 0; y < H; y++) {

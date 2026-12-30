@@ -9,7 +9,7 @@ export function cleanAddress(s, secure = true) {
   let u;
   try {
     u = new URL(t);
-  } catch (e) {
+  } catch {
     return '';
   }
   const home = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname);
@@ -58,7 +58,7 @@ export function createFeed({
         cache: 'no-store',
         signal: AbortSignal.timeout ? AbortSignal.timeout(9000) : undefined,
       });
-    } catch (e) {
+    } catch {
       return {
         ok: false,
         why: 'Nothing answered there. Check the address, that the relay is running, and that its ORIGINS list includes this site.',
@@ -67,7 +67,7 @@ export function createFeed({
     let j = null;
     try {
       j = await r.json();
-    } catch (e) {
+    } catch {
       /* not ours */
     }
     if (r.status === 403)

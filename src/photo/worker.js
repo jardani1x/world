@@ -6,7 +6,7 @@ const parts = Promise.all([
   import(`./lifenet.js${self.location.search}`),
   import(`./groundmap.js${self.location.search}`),
 ]);
-parts.catch(() => {}); // a failure is reported per tile below
+parts.catch((e) => self.postMessage({ broken: String((e && e.message) || e) })); // the page starts another one (city.js)
 
 const jobs = new Map();
 /** the satellite picture of the tile as RGBA bytes, or null where it cannot be had: the streets never wait long for it */
@@ -22,7 +22,7 @@ async function picture(url, signal) {
     cx.drawImage(im, 0, 0, n, n);
     im.close();
     return { n, data: cx.getImageData(0, 0, n, n).data };
-  } catch (e) {
+  } catch {
     return null;
   }
 }
@@ -40,7 +40,7 @@ async function heights({ n, mx, my, url, zoom }) {
     );
     const r = relief(p, got);
     self.postMessage({ relief: r, n }, r ? [r.data.buffer] : []);
-  } catch (e) {
+  } catch {
     self.postMessage({ relief: null, n });
   }
 }

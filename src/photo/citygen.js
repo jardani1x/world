@@ -657,7 +657,7 @@ export function buildCity(tile, id, opt = {}) {
   const lines = [];
   for (const f of feats('transportation')) {
     if (f.type !== 2 || f.props.brunnel === 'tunnel') continue;
-    let c = f.props.class;
+    const c = f.props.class;
     if (/_construction$/.test(c)) continue;
     const d = ROAD[c];
     if (!d) continue;
@@ -821,7 +821,7 @@ export function buildCity(tile, id, opt = {}) {
           r1 < pr[1];
       const parapet = !pitched && area > 90 && h > 7 ? 0.9 : 0;
       let wallTop = h,
-        ridge = 0;
+        ridge;
       let long = 0,
         ang = 0;
       for (let i = 0; i < P[0].length; i += 2) {
@@ -994,7 +994,7 @@ export function buildCity(tile, id, opt = {}) {
           j2 = 0.78 + 0.5 * hash(seed + 5);
         const face = (pts, eA, eB) => {
           // eA→eB is the eave; the texture runs up the slope
-          let [X0, , Z0] = eA;
+          const [X0, , Z0] = eA;
           const ex = eB[0] - eA[0],
             ez = eB[2] - eA[2],
             el = Math.hypot(ex, ez) || 1,

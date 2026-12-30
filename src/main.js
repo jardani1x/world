@@ -118,7 +118,7 @@ function loadStyle(theme) {
   // MapLibre 5.24 draws a frame between two styles, and with 3D terrain on that frame throws: take the terrain off first
   try {
     if (map.terrain) map.setTerrain(null);
-  } catch (e) {
+  } catch {
     /* the old style never finished loading */
   }
   styleReady = false;
@@ -294,14 +294,27 @@ map.addControl(
   'top-right',
 );
 let tellT = 0;
+/** a short message for a moment; a lasting one that arrives meanwhile (no map tiles, for example) stays */
 function tell(msg) {
   showStatus(msg);
-  $('#status').classList.toggle('tip', !!msg);
+  $('#status').classList.add('tip');
   clearTimeout(tellT);
   tellT = setTimeout(() => {
-    showStatus('');
     $('#status').classList.remove('tip');
+    if ($('#status').textContent === msg) showStatus('');
   }, 5200);
+}
+/** the scale bar reads the ground's depth back from the graphics chip on every move: far too slow for driving, or for following an aircraft */
+function showScale(shown) {
+  if (map.hasControl(scaleBar) === shown) return;
+  if (shown) map.addControl(scaleBar, 'bottom-left');
+  else map.removeControl(scaleBar);
+}
+/** Places, News and Live flights share the same room on a phone: one of them at a time */
+function closeOthers(opened) {
+  if (opened !== 'news' && news.N.open) news.close();
+  if (opened !== 'flights') flights.close();
+  if (opened !== 'places') search.setPlaces(false);
 }
 drive = createDrive({
   map,
@@ -310,16 +323,11 @@ drive = createDrive({
   gps: loc,
   tell,
   onChange: (d) => {
-    // the scale bar reads the ground's depth back from the graphics chip on every move: far too slow for driving, or for following an aircraft
-    if (d.state === 'off') {
-      if (!map.hasControl(scaleBar)) map.addControl(scaleBar, 'bottom-left');
-    } else if (map.hasControl(scaleBar)) map.removeControl(scaleBar);
+    showScale(d.state === 'off');
     if (d.state === 'loading') {
       loc.stopFollowing();
-      if (news.N.open) news.close();
       flights.mode('');
-      flights.close();
-      $('#places').hidden = true;
+      closeOthers('drive');
     }
     if (d.state === 'off' && ready) {
       writeHash();
@@ -338,17 +346,10 @@ flights = createFlights({
   flat: (v) => {
     if (styleReady && projection === 'globe') map.setProjection({ type: v ? 'mercator' : 'globe' });
   },
-  onOpen: () => {
-    if (news.N.open) news.close();
-    $('#places').hidden = true;
-    $('#btnPlaces').setAttribute('aria-pressed', 'false');
-  },
+  onOpen: () => closeOthers('flights'),
   onMove: (m) => {
     const chase = m === 'follow' || m === 'ride';
-    if (map.hasControl(scaleBar) === chase) {
-      if (chase) map.removeControl(scaleBar);
-      else map.addControl(scaleBar, 'bottom-left');
-    }
+    showScale(!chase);
     if (chase) loc.stopFollowing();
     else if (ready) writeHash();
     if (m === 'lost') tell('That aircraft is no longer being received here.');
@@ -420,8 +421,14 @@ function goTo(p) {
   });
 }
 
-const search = createSearch({ goTo, isNarrow: () => innerWidth <= 760 });
-const news = createNews({ map, loc, store, onOpen: () => flights.close() }); // live news near you, or wherever you tap
+const narrow = () => innerWidth <= 760; // as in style.css: the panels become sheets
+const search = createSearch({ goTo, isNarrow: narrow, onOpen: () => narrow() && closeOthers('places') });
+const news = createNews({
+  map,
+  loc,
+  store,
+  onOpen: () => (narrow() ? closeOthers('news') : flights.close()),
+}); // live news near you, or wherever you tap
 const speedo = createSpeedo({ loc }); // mini speedometer while location is on
 const fresh = watchForUpdates(); // "New version ready" when the site has been updated since this page loaded
 

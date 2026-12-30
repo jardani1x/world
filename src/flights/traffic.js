@@ -1,16 +1,13 @@
 /* The aircraft we know about: turns the feed's snapshots, a few seconds apart, into smooth movement. Pure: no drawing, no DOM; tests run it in Node.
    Between two reports an aircraft is carried on along its last known course, speed, turn and climb. When the next report
    arrives, the small difference is eased away instead of jumping. Positions are never invented for longer than LOST. */
+import { bearingDeg, clamp, distM, R_EARTH, RAD, wrap180 } from '../util.js';
+
 export const FT = 0.3048,
   KT = 0.514444,
-  R = 6371008.8,
   LOST = 75,
   OLD = 40; // seconds without a report: gone; starting to fade
-const RAD = Math.PI / 180,
-  M = R * RAD; // metres per degree of latitude
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
-  turn = (d) => ((((d + 540) % 360) + 360) % 360) - 180,
-  wrap = (l) => ((((l + 180) % 360) + 360) % 360) - 180;
+const M = R_EARTH * RAD; // metres per degree of latitude
 
 /* ---------------- geometry on the sphere: points are [lon, lat] ---------------- */
 const vec = ([o, a]) => [
@@ -19,26 +16,8 @@ const vec = ([o, a]) => [
     Math.cos(a * RAD) * Math.cos(o * RAD),
   ],
   dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-export const distKm = (a, b) => {
-  const p = vec(a),
-    q = vec(b),
-    c = Math.hypot(p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]);
-  return (Math.atan2(c, dot(p, q)) * R) / 1000;
-};
-export function bearing(a, b) {
-  const d = (b[0] - a[0]) * RAD,
-    p = a[1] * RAD,
-    q = b[1] * RAD;
-  return (
-    (Math.atan2(
-      Math.sin(d) * Math.cos(q),
-      Math.cos(p) * Math.sin(q) - Math.sin(p) * Math.cos(q) * Math.cos(d),
-    ) /
-      RAD +
-      360) %
-    360
-  );
-}
+export const distKm = (a, b) => distM(a, b) / 1000;
+export { bearingDeg as bearing };
 /** n + 1 points along the shortest way over the globe; with first (km) the steps start that small and grow, for dashes that stay neat close up */
 export function greatCircle(a, b, n, first = 0) {
   const p = vec(a),
@@ -47,7 +26,7 @@ export function greatCircle(a, b, n, first = 0) {
   if (w < 1e-6) return [a, b];
   const s = Math.sin(w),
     out = [],
-    all = (w * R) / 1000;
+    all = (w * R_EARTH) / 1000;
   let g0 = 1;
   if (first && first * n < all) {
     let lo = 1,
@@ -79,7 +58,8 @@ export function legOf(airports, ll, track) {
       left = distKm(ll, b),
       off = done + left - L;
     if (off > Math.max(160, L * 0.22)) continue;
-    const wrong = track === null || left < 60 || done < 60 ? 0 : Math.abs(turn(bearing(ll, b) - track)) / 180;
+    const wrong =
+      track === null || left < 60 || done < 60 ? 0 : Math.abs(wrap180(bearingDeg(ll, b) - track)) / 180;
     const s = off / Math.max(200, L) + wrong * 1.4;
     if (wrong > 0.75 && done > 150 && left > 150) continue;
     if (s < score) {
@@ -125,7 +105,8 @@ export function createTraffic() {
         up: ((fpm || 0) * FT) / 60,
         turn: 0,
         t,
-        /* what was really reported; 1: worked out from two positions */ k: {
+        // what was really reported; 1: worked out from two positions
+        k: {
           v: Number.isFinite(kt) ? 2 : 0,
           track: Number.isFinite(track) ? 2 : 0,
           alt: Number.isFinite(ft) ? 2 : 0,
@@ -167,7 +148,7 @@ export function createTraffic() {
             fix.k.v = 1;
           }
           if (!fix.k.track) {
-            fix.track = bearing([old.lon, old.lat], [lon, lat]);
+            fix.track = bearingDeg([old.lon, old.lat], [lon, lat]);
             fix.k.track = 1;
           }
         }
@@ -188,13 +169,13 @@ export function createTraffic() {
       if (fix.alt === null) fix.alt = old ? old.alt : 0;
       if (old) {
         const gap = (fix.t - old.t) / 1000;
-        if (gap < 20 && fix.v > 30) fix.turn = clamp(turn(fix.track - old.track) / gap, -3.5, 3.5);
+        if (gap < 20 && fix.v > 30) fix.turn = clamp(wrap180(fix.track - old.track) / gap, -3.5, 3.5);
         if (Math.abs(fix.turn) < 0.12) fix.turn = 0;
         const was = where(a, now, {});
         a.fix = fix;
         a.err = null;
         const is = where(a, now, {}),
-          dx = wrap(was.lon - is.lon),
+          dx = wrap180(was.lon - is.lon),
           far = Math.hypot((was.lat - is.lat) * M, dx * M * Math.cos(lat * RAD));
         a.err =
           far > 6000
@@ -203,13 +184,13 @@ export function createTraffic() {
                 lat: was.lat - is.lat,
                 lon: dx,
                 alt: was.alt - is.alt,
-                head: turn(was.head - is.head),
+                head: wrap180(was.head - is.head),
                 t: now,
               };
         if (far > 60000) a.trail = [];
       } else a.fix = fix;
       const l = a.trail[a.trail.length - 1];
-      if (!l || Math.hypot((lat - l.lat) * M, wrap(lon - l.lon) * M * Math.cos(lat * RAD)) > 120) {
+      if (!l || Math.hypot((lat - l.lat) * M, wrap180(lon - l.lon) * M * Math.cos(lat * RAD)) > 120) {
         a.trail.push({ lat, lon, alt: fix.alt, t: fix.t });
         if (a.trail.length > 420)
           a.trail = a.trail.filter((_, i, l) => i % 2 || i > l.length / 2); /* keep the recent half in full */
@@ -243,7 +224,7 @@ export function createTraffic() {
       }
     }
     o.lat = clamp(lat, -89.9, 89.9);
-    o.lon = wrap(lon);
+    o.lon = wrap180(lon);
     o.alt = Math.max(0, alt);
     o.head = ((h % 360) + 360) % 360;
     o.roll = a.ground

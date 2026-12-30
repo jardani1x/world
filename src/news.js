@@ -13,7 +13,16 @@
 
    Privacy: a tapped point is not personal. "Near me" is: it sends your position rounded to 2 decimals
    (about 1 km) to Nominatim to name the place, then that place name to GDELT, and the panel says so. */
-import { $, norm, distM, createLimiter, nominatimLimiter, STALE } from './util.js';
+import {
+  $,
+  norm,
+  distM,
+  createLimiter,
+  fetchWithTimeout,
+  nominatimLimiter,
+  remember,
+  STALE,
+} from './util.js';
 import { NEWS } from './config.js';
 
 /* ---------------- pure helpers (exported for tests) ---------------- */
@@ -127,12 +136,12 @@ export function parseGdelt(text) {
   if (!t) return { articles: [] };
   if (t[0] !== '{')
     return /limit requests|too many/i.test(t) ? { rateLimited: true } : { error: t.slice(0, 160) };
-  for (const s of [t, t.replace(/[\u0000-\u001f]+/g, ' ')]) {
+  for (const s of [t, t.replace(/\p{Cc}+/gu, ' ')]) {
     // its JSON occasionally carries raw control characters
     try {
       const j = JSON.parse(s);
       return { articles: Array.isArray(j.articles) ? j.articles : [] };
-    } catch (e) {
+    } catch {
       /* next */
     }
   }
@@ -143,48 +152,16 @@ const safeUrl = (u, httpsOnly) => {
   try {
     const x = new URL(String(u));
     return x.protocol === 'https:' || (!httpsOnly && x.protocol === 'http:') ? x.href : '';
-  } catch (e) {
+  } catch {
     return '';
   }
 };
 const decode = (s) =>
   new DOMParser().parseFromString(String(s || ''), 'text/html').documentElement.textContent || ''; // inert: nothing runs or loads
-/** fetch that gives up after ms; a timeout rejects with name 'TimeoutError', the caller's abort with 'AbortError' */
-export async function fetchWithTimeout(url, { signal, ms, headers } = {}) {
-  const c = new AbortController();
-  let timedOut = false;
-  const t = setTimeout(() => {
-    timedOut = true;
-    c.abort();
-  }, ms);
-  const onAbort = () => c.abort();
-  if (signal) {
-    if (signal.aborted) c.abort();
-    else signal.addEventListener('abort', onAbort, { once: true });
-  }
-  try {
-    return await fetch(url, { signal: c.signal, headers });
-  } catch (e) {
-    if (timedOut) {
-      const err = new Error('timeout');
-      err.name = 'TimeoutError';
-      throw err;
-    }
-    throw e;
-  } finally {
-    clearTimeout(t);
-    if (signal) signal.removeEventListener('abort', onAbort);
-  }
-}
-const remember = (map, k, v, max = 100) => {
-  map.delete(k);
-  map.set(k, v);
-  if (map.size > max) map.delete(map.keys().next().value);
-};
 const hostOf = (u) => {
   try {
     return new URL(u).hostname.replace(/^www\./, '');
-  } catch (e) {
+  } catch {
     return '';
   }
 };
@@ -335,12 +312,14 @@ export function createNews({ map, loc, store, onOpen = () => {} }) {
       k = `${lat},${lon}`;
     if (placeCache.has(k)) return placeCache.get(k);
     const data = await nominatimLimiter.run(async () => {
-      const res = await fetchWithTimeout(
+      return fetchWithTimeout(
         `${NEWS.reverse}?format=jsonv2&lat=${lat}&lon=${lon}&zoom=14&addressdetails=1&accept-language=en`,
         { signal, ms: NEWS.timeoutMs, headers: { Accept: 'application/json' } },
+        (res) => {
+          if (!res.ok) throw new Error(`The place lookup (OpenStreetMap) answered HTTP ${res.status}.`);
+          return res.json();
+        },
       );
-      if (!res.ok) throw new Error(`The place lookup (OpenStreetMap) answered HTTP ${res.status}.`);
-      return res.json();
     }, isStale);
     const ok = data && !data.error && data.address;
     const place = {
@@ -355,20 +334,19 @@ export function createNews({ map, loc, store, onOpen = () => {} }) {
   }
 
   /* ---- 2. the country's headlines, published with the site ---- */
+  const published = (name, signal) =>
+    fetchWithTimeout(
+      new URL(`${NEWS.snapshots}/${name}.json`, location.href).href,
+      { signal, ms: 10000, headers: { Accept: 'application/json' } },
+      (res) => (res.ok ? res.json() : null),
+    );
   let indexHit = null; // news/index.json: which countries have headlines, so missing ones are not even requested
   async function snapshotIndex({ fresh, signal }) {
     if (indexHit && !fresh && Date.now() - indexHit.t < NEWS.snapshotCacheMs) return indexHit.countries;
     let countries = null;
     try {
-      const res = await fetchWithTimeout(new URL(`${NEWS.snapshots}/index.json`, location.href).href, {
-        signal,
-        ms: 10000,
-        headers: { Accept: 'application/json' },
-      });
-      if (res.ok) {
-        const j = await res.json();
-        if (j && j.countries && typeof j.countries === 'object') countries = j.countries;
-      }
+      const j = await published('index', signal);
+      if (j && j.countries && typeof j.countries === 'object') countries = j.countries;
     } catch (e) {
       if (e && e.name === 'AbortError') throw e;
     }
@@ -383,15 +361,8 @@ export function createNews({ map, loc, store, onOpen = () => {} }) {
     if (hit && !fresh && Date.now() - hit.t < NEWS.snapshotCacheMs) return hit.snap;
     let snap = null;
     try {
-      const res = await fetchWithTimeout(new URL(`${NEWS.snapshots}/${cc}.json`, location.href).href, {
-        signal,
-        ms: 10000,
-        headers: { Accept: 'application/json' },
-      });
-      if (res.ok) {
-        const j = await res.json();
-        if (j && Array.isArray(j.items) && j.items.length) snap = j;
-      }
+      const j = await published(cc, signal);
+      if (j && Array.isArray(j.items) && j.items.length) snap = j;
     } catch (e) {
       if (e && e.name === 'AbortError') throw e;
     } // missing or unreachable: the live search is the fallback
@@ -411,14 +382,12 @@ export function createNews({ map, loc, store, onOpen = () => {} }) {
       let r;
       try {
         r = await gdelt.run(async () => {
-          const res = await fetchWithTimeout(url, {
-            signal,
-            ms: NEWS.timeoutMs,
-            headers: { Accept: 'application/json' },
+          const wanted = { signal, ms: NEWS.timeoutMs, headers: { Accept: 'application/json' } };
+          return fetchWithTimeout(url, wanted, async (res) => {
+            if (res.status === 429) return { rateLimited: true };
+            const text = await res.text();
+            return res.ok ? parseGdelt(text) : { error: `GDELT answered HTTP ${res.status}.` };
           });
-          if (res.status === 429) return { rateLimited: true };
-          const text = await res.text();
-          return res.ok ? parseGdelt(text) : { error: `GDELT answered HTTP ${res.status}.` };
         }, isStale);
       } catch (e) {
         if ((e && e.message === STALE) || (e && e.name === 'AbortError')) throw e;
@@ -736,10 +705,24 @@ export function createNews({ map, loc, store, onOpen = () => {} }) {
     setLive('');
     whereEl.textContent = 'Near you';
     status('Finding your location…');
-    loc.ensureOn();
+    if (!loc.ensureOn()) noLocation();
+  }
+  /** location is off, refused, or not there at all: say so, instead of looking for ever */
+  function noLocation() {
+    N.waitingNear = false;
+    privacy.hidden = true;
+    whereEl.textContent = '';
+    status(
+      'Your location is off or blocked. Allow it for this site and tap Near me again, or tap anywhere on the map.',
+      'warn',
+    );
   }
   loc.onFix((fix) => {
-    if (!fix || !N.open || N.mode !== 'near') return; // null: location was switched off
+    if (!N.open || N.mode !== 'near') return;
+    if (!fix) {
+      if (N.waitingNear) noLocation(); // switched off, or refused; stories already found stay
+      return;
+    }
     if (N.waitingNear) {
       N.waitingNear = false;
       showAt(fix.ll, 'near', 14);

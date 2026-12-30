@@ -4,8 +4,9 @@
                the wrong one: it weighs several roads at once by distance, direction and whether you could have got there in the time
      follower  where the car should be on that road (a little behind you), and how to drive there: the self-driver does the steering
    Nothing in here sends your position anywhere. Positions: drive metres, x east, z south. */
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
-  RIDE = 3.4; // m/s: faster than this is not walking
+import { clamp } from '../util.js';
+
+const RIDE = 3.4; // m/s: faster than this is not walking
 const BEND = 5.2; // m/s² sideways: brisk, so that it can catch up after a bend
 const TOPV = [5, 5, 9, 12.5, 14, 16, 21, 27]; // the usual speed on each class of road
 
@@ -122,7 +123,7 @@ export function createTracker({ streets }) {
     for (const p of paths) p.D ||= null;
     const alive = paths.filter((p) => streets.S.tiles.get(p.at.T.key) === p.at.T);
     for (const p of alive) p.D = streets.reachOf(p.at, most);
-    let next = [];
+    const next = [];
     for (const r of near) {
       const out = Math.max(0, r.dist - r.w / 2 - side),
         cos = c ? c[0] * r.hx + c[1] * r.hz : 0,
@@ -344,8 +345,9 @@ export function createFollower({ streets, pilot, mesh = null }) {
       F.turns++;
       turning = 9;
     }
+    // turning round in traffic takes too long
     jump = astray;
-    /* turning round in traffic takes too long */ draw(line);
+    draw(line);
     const i = find(at, 0, best.len);
     F.end = (i >= 0 ? line[i].s : best.len) + lead;
     measure(F.end, true);
@@ -485,10 +487,11 @@ export function createFollower({ streets, pilot, mesh = null }) {
       const only = lost && !jump && late < 1 && stuck < 7 && !pilot.P.stuck,
         h = spot();
       if (h && only && Math.hypot(h.x - car.x, h.z - car.z) < 25) {
+        // it already waits at the nearest road
         F.hops--;
         return { inp: rest, hop: null };
       }
-      /* it already waits at the nearest road */ if (h) return { inp: rest, hop: h };
+      if (h) return { inp: rest, hop: h };
       blind = Math.min(blind, 1);
     }
     return { inp, hop: null };

@@ -3,43 +3,23 @@
      nav.js      Recast Navigation: the self-driver, routes and the way back to the road
      followme.js the car goes where you go: your GPS, matched to the streets, tells the self-driver where to be
      relief.js   Terrain3D's method, rebuilt for the web: height maps, a clipmap of rings, collision made around the car
+     others.js   the other traffic, as the car meets it · chase.js  the camera
      streets.js  what lies under and around the car · carview.js  the car · hud.js  the driving screen · sound.js  its sounds
    Nothing here is fetched until the first drive. Positions: "drive metres" from an anchor near the car, x east, z south, y up from
    the height you started at. */
-import { clamp, smooth, reducedMotion } from '../util.js';
-import { createPhysics, loadJolt, CAR } from './physics.js';
-import { createStreets, frameAt, EARTH, mercLat } from './streets.js';
+import { clamp, latOf, lonOf, mercX, mercY, RAD, reducedMotion, smooth, wrap180 } from '../util.js';
+import { createPhysics, loadJolt } from './physics.js';
+import { createStreets, frameAt } from './streets.js';
 import { createMesh, createPilot } from './nav.js';
 import { createFollower } from './followme.js';
 import { createCarView, PAINTS, REST } from './carview.js';
 import { createHud } from './hud.js';
 import { createSound } from './sound.js';
+import { createChase } from './chase.js';
+import { createOthers } from './others.js';
+import { rot, unit } from './vec.js';
 import { PHOTO } from '../photo/photostyle.js';
 
-const TALL = { sedan: 1.45, hatch: 1.5, suv: 1.75, van: 2.0, truck: 3.0, bus: 3.1, bus2: 4.2 },
-  WIDE = { sedan: 1.8, hatch: 1.75, suv: 1.9, van: 1.95, truck: 2.3, bus: 2.5, bus2: 2.5 };
-const RAD = Math.PI / 180,
-  ALT = (s) => {
-    const u = new URL(s, import.meta.url);
-    return u.href;
-  };
-const rot = (q, x, y, z) => {
-  const tx = 2 * (q[1] * z - q[2] * y),
-    ty = 2 * (q[2] * x - q[0] * z),
-    tz = 2 * (q[0] * y - q[1] * x);
-  return [
-    x + q[3] * tx + q[1] * tz - q[2] * ty,
-    y + q[3] * ty + q[2] * tx - q[0] * tz,
-    z + q[3] * tz + q[0] * ty - q[1] * tx,
-  ];
-};
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
-  unit = (v) => {
-    const l = Math.hypot(...v) || 1;
-    return v.map((x) => x / l);
-  },
-  cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
-  mix3 = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** gps: live location (location.js), for Follow me */
@@ -68,7 +48,6 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     ph,
     mesh,
     pilot,
-    view,
     sound,
     raf = 0,
     last = 0,
@@ -77,20 +56,17 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     F = null,
     relief = 0,
     hver = 0,
-    cells = new Set(),
-    gone = [],
-    shake = 0,
     scrape = 0,
-    C = null,
     tour = false,
     badge = 0,
     guide = null,
     unhear = null,
     wayAt = 0;
-  const me = (D.me = { on: false, ll: null, acc: 0, gone: 0, moving: false, text: '', warned: false });
+  const cells = new Set(); // the walls and trunks that the physics knows about
+  const me = (D.me = { on: false, ll: null, acc: 0, gone: 0, moving: false, warned: false });
   const streets = createStreets(),
-    hud = createHud({ touch, act });
-  view = createCarView({ map, city, phone });
+    hud = createHud({ touch, act }),
+    view = createCarView({ map, city, phone });
   view.D.paint = cfg.paint;
   D.view = view;
   D.hud = hud;
@@ -111,11 +87,9 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
         step();
         return loadJolt(m.default, {
           locateFile: (f) =>
-            ALT(
-              import.meta.resolve
-                ? import.meta.resolve('jolt-physics/' + f)
-                : 'https://cdn.jsdelivr.net/npm/jolt-physics@1.1.2/dist/' + f,
-            ),
+            import.meta.resolve
+              ? import.meta.resolve('jolt-physics/' + f)
+              : 'https://cdn.jsdelivr.net/npm/jolt-physics@1.1.2/dist/' + f,
         });
       })
       .then((J) => {
@@ -160,11 +134,8 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       j = clamp(Math.round((my - h.my0) / h.cm), 0, h.n - 1);
     return h.data[j * h.n + i];
   };
-  const merc = (ll) => {
-      const s = Math.sin(clamp(ll.lat, -85, 85) * RAD);
-      return [((((ll.lng + 180) / 360) % 1) + 1) % 1, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)];
-    },
-    lngLat = (mx, my) => new maplibregl.LngLat(mx * 360 - 180, mercLat(my) / RAD);
+  const merc = (lon, lat) => [mercX(wrap180(lon)), mercY(lat)],
+    lngLat = (mx, my) => new maplibregl.LngLat(lonOf(mx), latOf(my));
 
   /* ---------------- start and stop ---------------- */
   /** withMe: begin in Follow me */
@@ -206,7 +177,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     try {
       map.stop();
       const c = map.getCenter(),
-        [mx, mz] = merc(c);
+        [mx, mz] = merc(c.lng, c.lat);
       F = frameAt(mx, mz);
       relief = 0;
       city.C.drive = { cx: mx, cy: mz, relief: 0, shadow: phone ? 120 : 190, cam: null, y: 0 };
@@ -227,11 +198,11 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
         cityReady()
           .then(() => {
             step('Building the streets');
-            return view.load();
+            return view.load(true);
           })
           .then(() => step()),
-        sound.load().then(() => step()),
-        Promise.resolve(life.load()).then(() => step()),
+        sound.load(true).then(() => step()),
+        life.load(true).then(() => step()),
       ];
       await Promise.all(parts);
       if (!alive()) return false;
@@ -267,11 +238,10 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       ph = D.ph = createPhysics(libs.J, { surfaceAt: streets.surface, heightAt, onHit: hit });
       if (libs.R) mesh = D.mesh = createMesh(libs.R, streets);
       if (mesh) mesh.reset();
-      pilot = D.pilot = createPilot({ streets, mesh });
+      pilot = D.pilot = createPilot({ mesh });
       relief = 1;
       hver++;
       cells.clear();
-      gone = [];
       const b = map.getBearing() * RAD;
       setDown(at, Math.sin(b), -Math.cos(b));
       relief = D.hills ? 0.0001 : 0;
@@ -290,8 +260,9 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     }
   }
   const cityReady = async () => {
-    await city.load();
-    if (city.C.state !== 'ready') throw new Error('the 3D streets are not available on this device');
+    await city.load(true);
+    if (city.C.state !== 'ready')
+      throw new Error('the 3D streets could not be fetched. Check the connection and try again');
   };
   /** put the car on a road, on the proper side, facing the way that is closest to (hx, hz) */
   function setDown(r, hx, hz) {
@@ -303,19 +274,18 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       side = one ? 0 : (r.w / 4) * (r.T.net.left ? 1 : -1),
       x = r.x + fz * side,
       z = r.z - fx * side; // left of travel is (fz, −fx)
-    streamGround(x, z);
+    ph.ground(x, z, hver);
     const o = scene(x, z);
     if (o) life.sim.clearAround(o[0], o[1], 16);
     if (ph.P.car) ph.place(x, z, fx, fz);
     else ph.spawn(x, z, fx, fz);
-    D.dirn = d > 0 ? 0 : 1;
     for (let i = 0; i < 40; i++) {
       ph.P.car.input.brake = 0;
       ph.P.car.input.throttle = 0;
       ph.step(ph.STEP + 1e-9);
     }
     ph.P.acc = 0;
-    C = null;
+    chase.reset();
   }
   function begin() {
     D.state = 'on';
@@ -323,7 +293,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     hud.progress(1, '');
     hud.el.classList.remove('wait');
     D.odo = 0;
-    shake = 0;
+    chase.shake = 0;
     D.goal = null;
     D.auto = false;
     tour = false;
@@ -332,7 +302,6 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     setLights(null);
     view.clear();
     view.setOn(true);
-    city.C.driveIntro = 0;
     D.t0 = performance.now();
     D.eye0 = null;
     const v = city.C.view;
@@ -364,11 +333,12 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
   function stop() {
     if (D.state === 'off') return;
     const mine = me.on;
+    // the map goes on following you, which also keeps your place out of the link
     if (mine) {
       setMe(false);
       gps.resume();
     }
-    /* the map goes on following you, which also keeps your place out of the link */ token++;
+    token++;
     awake(false);
     const was = D.state,
       car = ph && ph.P.car;
@@ -388,7 +358,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     city.C.drive = null;
     try {
       city.C.setHeights(null, 0);
-    } catch (e) {
+    } catch {
       /* the streets never loaded */
     }
     life.sim.S.player = null;
@@ -426,19 +396,21 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     map.triggerRepaint();
     onChange(D);
   }
+  /** being driven needs no touch, so keep the screen on */
   let lock = null;
   async function awake(v) {
     try {
       if (v && !lock && navigator.wakeLock) {
-        lock = await navigator.wakeLock.request('screen');
-        lock.addEventListener('release', () => {
-          lock = null;
+        const l = (lock = await navigator.wakeLock.request('screen'));
+        l.addEventListener('release', () => {
+          if (lock === l) lock = null;
         });
+        if (D.state !== 'on') l.release(); // you got out while the browser was thinking about it
       } else if (!v && lock) lock.release();
-    } catch (e) {
+    } catch {
       /* the screen may dim: no harm */
     }
-  } // being driven needs no touch, so keep the screen on
+  }
   const ratio = (r) => {
     if (Math.abs(map.getPixelRatio() - r) > 0.01) map.setPixelRatio(r);
   };
@@ -457,7 +429,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
         for (const id of hidden) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', 'visible');
         hidden = [];
       }
-    } catch (e) {
+    } catch {
       /* style mid-swap */
     }
   }
@@ -475,7 +447,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     if (D.state !== 'on') return;
     if (k === 'cam') {
       cfg.cam = (cfg.cam + 1) % 3;
-      C && (C.cut = true);
+      chase.cut();
       keep();
       hud.say(['Behind the car', 'High and wide', 'On the bonnet'][cfg.cam], 1500);
     } else if (k === 'sound') {
@@ -522,7 +494,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     hud.say(why || 'Back on the road', 1800);
     if (D.goal) route();
     if (me.on) guide.landed(mine(), clock());
-    stuckT = wetT = 0;
+    wetT = 0;
   }
 
   /* ---------------- where to ---------------- */
@@ -616,7 +588,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       return { x: c.now.x, z: c.now.z, hx: f[0] / l, hz: f[2] / l, v: c.fwd };
     },
     localOf = (ll) => {
-      const [mx, my] = merc({ lng: ll[0], lat: ll[1] }),
+      const [mx, my] = merc(...ll),
         d = mx - F.ax;
       return [(d - Math.round(d)) / F.s, (my - F.ay) / F.s];
     };
@@ -624,7 +596,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     if (v === me.on || !gps || (v && D.state !== 'on')) return;
     me.on = v;
     hud.setMe(v);
-    Object.assign(me, { ll: null, acc: 0, gone: 0, moving: false, text: '' });
+    Object.assign(me, { ll: null, acc: 0, gone: 0, moving: false });
     if (!v) {
       if (unhear) unhear();
       unhear = null;
@@ -696,7 +668,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       cells.clear();
       cellAt = 0;
     }
-    streamGround(h.x, h.z);
+    ph.ground(h.x, h.z, hver);
     const o = scene(h.x, h.z);
     if (o) life.sim.clearAround(o[0], o[1], 16);
     ph.place(h.x, h.z, h.hx, h.hz, h.v);
@@ -706,41 +678,11 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
         ph.step(ph.STEP + 1e-9);
       }
     ph.P.acc = 0;
-    C = null;
+    chase.reset();
     pedal.t = h.v ? 0.2 : 0;
     pedal.b = 0;
-    stuckT = wetT = 0;
+    wetT = 0;
     guide.landed(mine(), clock());
-  }
-  /** the traffic is made up and you are not: it makes way on the stretch you have already passed */
-  function clearWay(now, c) {
-    if (now - wayAt < 220 || !city.C.view) return;
-    wayAt = now;
-    const l = pilot.P.line,
-      o = off();
-    if (!l) return;
-    const a = l[pilot.P.i].s,
-      far = a + 24 + c.speed * 3.4,
-      pts = [];
-    for (let i = pilot.P.i, s = -1e9; i < l.length && l[i].s < far; i++)
-      if (l[i].s - s > 3) {
-        s = l[i].s;
-        pts.push(l[i]);
-      }
-    for (const q of life.sim.S.cars) {
-      if (q.off_ || q.x === undefined) continue;
-      const x = q.x - o[0],
-        z = q.z - o[1];
-      if (
-        pts.some(
-          (p) =>
-            Math.abs(p.x - x) < 4.2 &&
-            Math.abs(p.z - z) < 4.2 &&
-            Math.hypot(p.x - x, p.z - z) < 1.6 + q.L / 2,
-        )
-      )
-        q.off_ = true;
-    }
   }
   function meText() {
     const M = guide.M,
@@ -774,18 +716,20 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       const o = off();
       return [x + o[0], z + o[1]];
     };
+  const chase = createChase({ map, heightAt, clear: (...a) => ph.clear(...a) }),
+    others = createOthers({ life, off, shot: (...a) => sound.shot(...a) });
   function hit(h) {
     const v = h.speed;
     if (v < 0.8) return;
     if (h.kind !== 'ground') D.hits++;
     if (h.kind === 'ground') {
       sound.shot('bump', clamp(v / 9, 0.1, 0.7), 1, 0.2);
-      shake = Math.max(shake, v * 0.02);
+      chase.shake = Math.max(chase.shake, v * 0.02);
       return;
     }
     if (v > 2.2) {
       sound.shot('crash', clamp(v / 13, 0.12, 1), 0.9 + Math.random() * 0.25, 0.12);
-      shake = Math.max(shake, clamp(v * 0.035, 0, 0.6));
+      chase.shake = Math.max(chase.shake, clamp(v * 0.035, 0, 0.6));
     } else sound.shot('bump', 0.25, 1.2, 0.15);
     scrape = 0.3;
     if (v > 6 && ph.P.car) {
@@ -802,9 +746,6 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
           0.7,
         );
     }
-  }
-  function streamGround(x, z) {
-    ph.ground(x, z, hver);
   }
   let cellAt = 0;
   function streamCells(x, z, now) {
@@ -832,203 +773,9 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       j = Math.floor(c.k / c.T.W);
     return Math.hypot((i + 0.5) * 40 - c.T.H + c.T.gx - x, (j + 0.5) * 40 - c.T.H + c.T.gz - z);
   };
-  function syncTraffic(x, z, dt) {
-    const S = life.sim.S,
-      o = off(),
-      list = [];
-    for (const c of S.cars) {
-      if (c.x === undefined || c.fade < 0.5 || c.type === 'motorbike') continue;
-      const px = c.x - o[0],
-        pz = c.z - o[1];
-      if (
-        Math.abs(px - x) < 48 &&
-        Math.abs(pz - z) < 48 &&
-        Math.hypot(px - x, pz - z) > (ph.P.others.has(c.id) ? 0 : 5.5)
-      )
-        list.push({
-          id: c.id,
-          x: px,
-          z: pz,
-          hx: c.hx,
-          hz: c.hz,
-          v: c.v,
-          L: c.L,
-          W: WIDE[c.type] || 1.8,
-          H: TALL[c.type] || 1.5,
-        });
-    }
-    ph.traffic(list);
-    for (const q of ph.looseCars()) {
-      let w = S.wrecks.find((c) => c.id === q.id) || life.sim.wreck(q.id);
-      if (!w) {
-        ph.dropLoose(q.id);
-        continue;
-      }
-      const f = rot(q.q, 0, 0, 1),
-        u = rot(q.q, 0, 1, 0),
-        h = Math.atan2(f[2], f[0]),
-        p = Math.asin(clamp(f[1], -1, 1)),
-        O = ph.P.others.get(q.id).body,
-        cg = O.GetPosition(),
-        dn = TALL[w.type] / 2;
-      w.x = cg.GetX() + o[0] - u[0] * dn;
-      w.y = cg.GetY() - u[1] * dn || 0.01;
-      w.z = cg.GetZ() + o[1] - u[2] * dn;
-      w.h = h;
-      w.pitch = p;
-      w.roll = Math.atan2(
-        u[2] * Math.cos(h) - u[0] * Math.sin(h),
-        u[1] * Math.cos(p) - (u[0] * Math.cos(h) + u[2] * Math.sin(h)) * Math.sin(p),
-      );
-      const far = Math.hypot(cg.GetX() - x, cg.GetZ() - z);
-      if ((q.t > 14 && far > 25) || far > 110) {
-        w.fade -= dt;
-        if (w.fade <= 0) {
-          ph.dropLoose(q.id);
-          S.wrecks = S.wrecks.filter((c) => c !== w);
-        }
-      }
-    }
-    for (const q of S.honks.splice(0)) {
-      const d = Math.hypot(q.x - o[0] - x, q.z - o[1] - z);
-      if (d < 40)
-        sound.shot(
-          'horn',
-          0.34 * (1 - d / 50),
-          q.L > 6 ? 0.72 : 0.9 + ((((q.x * 7.3) % 1) + 1) % 1) * 0.3,
-          0.8,
-        );
-    }
-  }
-  /** how far the road ahead is free, for the self-driver */
-  function ahead(c, f) {
-    const S = life.sim.S,
-      o = off();
-    let gap = 1e3,
-      v = 0;
-    const look = (px, pz, hx, hz, L, W, cv) => {
-      const dx = px - c.x,
-        dz = pz - c.z,
-        d = dx * f[0] + dz * f[2],
-        w = Math.abs(dx * f[2] - dz * f[0]);
-      if (d < 0 || d > 60) return;
-      const same = Math.abs(hx * f[0] + hz * f[2]),
-        across = Math.sqrt(Math.max(0, 1 - same * same));
-      if (w > 1.2 + (same * W + across * L) / 2) return;
-      const g = d - 2.15 - (same * L + across * W) / 2;
-      if (g < gap) {
-        gap = g;
-        v = Math.max(0, cv * (hx * f[0] + hz * f[2]));
-      }
-    };
-    for (const q of S.cars) if (q.x !== undefined) look(q.x - o[0], q.z - o[1], q.hx, q.hz, q.L, 1.8, q.v);
-    for (const q of S.wrecks) look(q.x - o[0], q.z - o[1], Math.cos(q.h), Math.sin(q.h), q.L, 1.8, 0);
-    return [gap, v];
-  }
-  function redLight() {
-    const P = pilot.P;
-    if (!P.line || !P.line.stops) return 1e3;
-    const s = P.line[P.i].s;
-    for (const q of P.line.stops) {
-      const d = q.s - s - 9;
-      if (d < -3) continue;
-      if (d > 60) break;
-      const T = life.sim.S.tiles.get(q.key);
-      if (T && life.sim.red({ T, e: q.e, dir: q.dir })) return Math.max(0, d);
-      return 1e3;
-    }
-    return 1e3;
-  }
-
   /* ---------------- the camera ---------------- */
-  function camera(p, c, dt, now) {
-    const el = map.getContainer(),
-      W = el.clientWidth || 1,
-      H = el.clientHeight || 1,
-      tall = H > W,
-      mode = cfg.cam,
-      f = rot(p.q, 0, 0, 1),
-      sp = c.speed,
-      fov0 = tall ? 64 : 50;
-    let eye, look;
-    C ||= { yaw: Math.atan2(f[0], f[2]), y: p.y, fov: fov0, arm: 1, cut: true, lean: 0 };
-    if (Math.hypot(f[0], f[2]) > 0.3) {
-      const slip = sp > 4 && c.fwd > 0 ? Math.atan2(c.v[0], c.v[2]) : Math.atan2(f[0], f[2]),
-        body = Math.atan2(f[0], f[2]);
-      let want = body + clamp(Math.atan2(Math.sin(slip - body), Math.cos(slip - body)), -0.7, 0.7) * 0.55;
-      let d = want - C.yaw;
-      d = Math.atan2(Math.sin(d), Math.cos(d));
-      C.yaw += d * (C.cut ? 1 : 1 - Math.exp(-dt * (2.6 + sp * 0.13)));
-    }
-    C.y += (p.y - C.y) * (C.cut ? 1 : 1 - Math.exp(-dt * 9));
-    const sx = Math.sin(C.yaw),
-      cz = Math.cos(C.yaw);
-    if (mode === 2) {
-      const e = rot(p.q, 0, (tall ? 1.2 : 1.12) - REST, tall ? 0.95 : 0.62),
-        t = rot(p.q, 0, (tall ? 0.35 : 0.75) - REST, 12);
-      eye = [p.x + e[0], p.y + e[1], p.z + e[2]];
-      look = [p.x + t[0], p.y + t[1], p.z + t[2]];
-    } else {
-      const back = mode ? (tall ? 15 : 12) : (tall ? 7.7 : 5.9) + sp * 0.022,
-        up = mode ? 6.2 : tall ? 2.55 : 2.0,
-        top = [p.x, C.y + 0.75, p.z],
-        want = [p.x - sx * back, C.y - REST + up, p.z - cz * back],
-        g = heightAt(want[0], want[2]) + 0.6;
-      want[1] = Math.max(want[1], g); // a wall behind: try a higher seat first, and in any case stop in front of the wall
-      let pick = null;
-      for (const lift of [0, 2.2, 5]) {
-        const w = [want[0], want[1] + lift, want[2]],
-          d = sub(w, top),
-          l = Math.hypot(...d),
-          k = ph.clear(...top, ...d),
-          free = k < 1 ? Math.max(k * l * 0.6, k * l - 0.45) : l;
-        if (!pick || free > pick.free + 0.6) pick = { lift, free, l };
-        if (free > 4) break;
-      }
-      C.lift = (C.lift || 0) + (pick.lift - (C.lift || 0)) * (C.cut ? 1 : 1 - Math.exp(-dt * 4));
-      want[1] += C.lift;
-      const d = sub(want, top),
-        l = Math.hypot(...d),
-        k = ph.clear(...top, ...d),
-        arm = k < 1 ? Math.max(k * 0.6, k - 0.45 / l) : 1;
-      C.arm = arm < C.arm ? arm : C.arm + (arm - C.arm) * (1 - Math.exp(-dt * 2.5));
-      eye = mix3(top, want, C.arm);
-      eye[1] += (1 - C.arm) * 0.5;
-      const a = 5 + sp * 0.12;
-      look = [
-        p.x + sx * a,
-        C.y -
-          REST +
-          (mode ? 0.4 : tall ? 1.45 : 1.1) +
-          (heightAt(p.x + sx * a, p.z + cz * a) - heightAt(p.x, p.z)) * 0.8,
-        p.z + cz * a,
-      ];
-    }
-    if (shake > 0.002 && !reducedMotion()) {
-      const q = now / 1000;
-      eye = [
-        eye[0] + Math.sin(q * 61) * shake * 0.25,
-        eye[1] + Math.sin(q * 73 + 1) * shake * 0.3,
-        eye[2] + Math.sin(q * 67 + 2) * shake * 0.25,
-      ];
-    }
-    shake *= Math.exp(-dt * 6);
-    const fov = fov0 + (mode === 2 ? 4 : 0) + smooth(12, 50, sp) * (reducedMotion() ? 0 : 9);
-    C.fov += (fov - C.fov) * (C.cut ? 1 : 1 - Math.exp(-dt * 3));
-    const intro = D.eye0 ? clamp((now - D.t0) / (reducedMotion() ? 1 : 1700), 0, 1) : 1;
-    if (intro < 1) {
-      const k = intro * intro * (3 - 2 * intro);
-      eye = mix3(D.eye0, eye, k);
-      look = mix3([p.x, p.y, p.z], look, k);
-      C.fov = 37 + (fov0 - 37) * k;
-    } else D.eye0 = null;
-    C.cut = false;
-    const z = unit(sub(look, eye)),
-      x = unit(cross(z, [0, 1, 0])),
-      y = cross(x, z);
-    return { eye, z, axes: [x, y, z.map((v) => -v)], fov: C.fov * RAD };
-  }
-  function show(cam, p, dt) {
+  /** hand the camera to the 3D streets, and let the map's own camera follow */
+  function show(cam, p) {
     const d = city.C.drive,
       e = cam.eye;
     d.cx = F.ax + p.x * F.s;
@@ -1065,9 +812,8 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
   /* ---------------- one frame ---------------- */
   let slow = 0,
     avg = 0,
-    stuckT = 0,
     wetT = 0,
-    hudAt = 0,
+    broken = 0, // frames in a row that ended in an error
     mapAt = 0,
     lineAt = 0,
     askAt = 0,
@@ -1082,20 +828,24 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       return;
     }
     const dt = D.manualDt || Math.min(0.1, Math.max(0.001, (now - last) / 1000));
-    if (!D.manualDt && phone && now - last < 11.5) return;
-    /* 60 a second is enough, also on 120 Hz screens */ last = now;
+    if (!D.manualDt && phone && now - last < 11.5) return; // 60 a second is enough, also on 120 Hz screens
+    last = now;
     try {
       frame(now, dt);
+      broken = 0;
     } catch (e) {
-      if (!D.error) console.error('[world] driving:', e);
-      D.error = String(e && (e.message || e));
+      if (!broken++) console.error('[world] driving:', e);
+      D.error = String((e && e.message) || e);
+      if (broken < 45) return; // one bad frame is not worth a word; a second of them is a frozen screen
+      stop();
+      tell(`Driving stopped because of an error: ${D.error}`);
     }
   }
   function frame(now, dt) {
     const t0 = performance.now(),
       c = ph.P.car;
     let p0 = c.now;
-    if (streets.sync(city.C.tiles)) mesh && mesh.Q.tiles.size && remesh();
+    if (streets.sync(city.C.tiles) && mesh && mesh.Q.tiles.size) mesh.reset(); // new streets: map the way through them again
     if (Math.hypot(p0.x, p0.z) > D.far) {
       rebase();
       p0 = c.now;
@@ -1104,9 +854,6 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       relief = Math.min(1, relief + dt / 1.2);
     }
     const intro = now - D.t0 < 900 && !D.manualDt;
-    if (relief >= 1 && city.C.hills && hver && D.hv !== hver) {
-      D.hv = hver;
-    }
     // who drives
     const u = hud.input(),
       f = c.f || [0, 0, 1];
@@ -1122,13 +869,16 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
         hop(o.hop);
         p0 = c.now;
       }
-      clearWay(now, c);
+      if (now - wayAt > 220 && city.C.view) {
+        wayAt = now;
+        others.makeWay(pilot.P, c.speed);
+      }
     } else if (pilot.P.line) {
       let gap = 1e3,
         gv = 0;
       if (D.auto) {
-        [gap, gv] = ahead(p0, f);
-        const r = redLight();
+        [gap, gv] = others.ahead(p0, f);
+        const r = others.redLight(pilot.P);
         D.atRed = r < 12;
         if (r < gap) {
           gap = r + 5;
@@ -1174,10 +924,10 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     if (intro) pedal.t = 0;
     Object.assign(c.input, { throttle: pedal.t, brake: pedal.b, steer: inp.steer, hand: inp.hand });
     // the world around it
-    streamGround(p0.x, p0.z);
+    ph.ground(p0.x, p0.z, hver);
     streamCells(p0.x, p0.z, now);
     if (mesh && (D.auto || D.goal || me.on)) mesh.around(p0.x, p0.z, 100, 1);
-    if (city.C.view) syncTraffic(p0.x, p0.z, dt);
+    if (city.C.view) others.sync(ph, p0.x, p0.z, dt);
     moreHeights(now);
     if (relief >= 1 || !D.hills) ph.step(dt);
     const p = ph.pose();
@@ -1189,8 +939,9 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     if (wetT > 2.2) reset('Out of the water');
     if (c.now.y < heightAt(c.now.x, c.now.z) - 6) reset();
     // the picture
-    const cam = camera(p, c, dt, now);
-    show(cam, p, dt);
+    const cam = chase.place(p, c, { mode: cfg.cam, from: D.eye0, t0: D.t0 }, dt, now);
+    if (now - D.t0 > 1700) D.eye0 = null;
+    show(cam, p);
     const g = heightAt(p.x, p.z),
       night = city.C.look === 'night',
       on = lightsOn(),
@@ -1216,7 +967,6 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       lights: on,
       brake: c.braking && (pedal.b > 0.05 || inp.hand > 0),
       dt,
-      hide: false,
       lampK,
       lampAt: [p.x - f[0] * ph8 + f[2] * 4.2 * sg, g + 6.5, p.z - f[2] * ph8 - f[0] * 4.2 * sg],
       turn: D.auto && D.nextTurn && D.nextTurn.m < 45 && /left|right/.test(D.nextTurn.dir),
@@ -1340,7 +1090,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     scrape = Math.max(0, scrape - dt);
     if (on > 1 && D.wasAir > 0.25) {
       sound.shot('bump', clamp(D.wasAir, 0.2, 0.9));
-      shake = Math.max(shake, 0.12);
+      chase.shake = Math.max(chase.shake, 0.12);
     }
     D.wasAir = on ? 0 : c.air;
     D.skid = slipT;
@@ -1352,7 +1102,6 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       off: offT,
       scrape: scrape > 0 ? clamp(c.speed / 10, 0, 1) : 0,
       horn: hud.input().horn,
-      inside: false,
     });
   }
   /** the anchor follows the car, so that numbers stay small and exact */
@@ -1377,18 +1126,13 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       }
     if (me.on) guide.shift(dx, dz);
     if (mesh) mesh.reset();
-    C && 0;
     hver++;
     piecesAt = null;
-    streamGround(ph.P.car.now.x, ph.P.car.now.z);
+    ph.ground(ph.P.car.now.x, ph.P.car.now.z, hver);
     cellAt = 0;
     life.sim.S.wrecks = [];
     if (D.eye0) D.eye0 = null;
-    D.rebased = (D.rebased || 0) + 1;
   }
-  function remesh() {
-    mesh.reset();
-  } // new streets have arrived: the navigation mesh near them is made again
   /** hills reach about 3 km; fetch the next square before you get to the edge */
   function moreHeights(now) {
     const h = city.C.hills;
@@ -1443,7 +1187,5 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       return F;
     },
     heightAt,
-    EARTH,
-    CAR,
   };
 }

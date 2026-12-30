@@ -148,7 +148,7 @@ function trip(who, { sense = gps(), T = 240, after = 8, mute = () => false, wall
       onHit: (h) => h.kind === 'wall' && h.speed > 0.8 && hits.push(+h.speed.toFixed(1)),
     }),
     mesh = createMesh(R, st),
-    pilot = createPilot({ streets: st, mesh }),
+    pilot = createPilot({ mesh }),
     me = createFollower({ streets: st, pilot, mesh });
   let p = who.step(0);
   const r0 = st.spot(p.x, p.z, 200) || st.road(p.x, p.z, 300);
@@ -237,10 +237,10 @@ function trip(who, { sense = gps(), T = 240, after = 8, mute = () => false, wall
   return { ...out, L, me };
 }
 const brief = (r) => {
-  const { L, me, ...o } = r;
+  const { L: _l, me: _me, ...o } = r;
   return o;
 };
-const route = (x0, z0, x1, z1, v = 1) => {
+const route = (x0, z0, x1, z1) => {
   const a = st.road(x0, z0, 500, (k) => k >= 2),
     b = st.road(x1, z1, 500, (k) => k >= 2),
     w = st.way(a, 0, b);
@@ -526,9 +526,6 @@ if (want('unit')) {
     Math.abs(T.M.at.x - was.x - 700) < 1e-6 && Math.abs(T.M.at.z - was.z + 300) < 1e-6,
   );
   const w = createTracker({ streets: st }),
-    p = l.find((q) => q.s > 60),
-    q = l[l.indexOf(p) + 1],
-    d = Math.hypot(q.x - p.x, q.z - p.z),
     at = (s) => l.reduce((b, k) => (Math.abs(k.s - 60 - s) < Math.abs(b.s - 60 - s) ? k : b));
   for (let t = 0; t < 30; t++) {
     const k = at(t * 1.4);

@@ -482,8 +482,7 @@ const row = (o) => {
   );
 }
 {
-  const T = createTraffic(),
-    bad = [null, 'x', 5, []];
+  const T = createTraffic();
   let ok = true;
   try {
     T.take(
@@ -670,7 +669,7 @@ const SIN = { code: 'SIN', ll: [103.989, 1.359] },
         },
       },
     };
-  let asked = [];
+  const asked = [];
   const get = async (u) => {
       asked.push(u);
       if (u.includes('/SI/SIA321.json')) return reply(VRS);
@@ -812,12 +811,12 @@ const SIN = { code: 'SIN', ll: [103.989, 1.359] },
   );
 }
 {
+  const hits = [];
   let view = { lat: 1, lon: 103, r: 100 },
     mode = 'ok',
-    hits = [],
     rows = 0,
     hidden = false;
-  const get = async (u, o) => {
+  const get = async (u) => {
     hits.push({ u, t: clock });
     if (mode === 'down') throw new TypeError('x');
     if (mode === 'feeds') return reply({ v: 1, error: 'no feed is answering', wait: 40 }, 503);

@@ -1,5 +1,7 @@
 /* The driving screen: a steering pad and pedals for thumbs, keys and game controllers, the gauge, the small map and the buttons.
    It covers the map while you drive, so no touch reaches the map underneath. */
+import { clamp, dialArc } from '../util.js';
+
 const svg = (d, more = '') =>
   `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}${more}</svg>`;
 const ICON = {
@@ -25,13 +27,7 @@ const ICON = {
 };
 const A0 = 150,
   SWEEP = 240,
-  R = 43,
-  pt = (deg, r) => {
-    const t = (deg * Math.PI) / 180;
-    return `${(50 + r * Math.cos(t)).toFixed(2)} ${(50 + r * Math.sin(t)).toFixed(2)}`;
-  },
-  arc = (a, b, r = R) => `M${pt(a, r)}A${r} ${r} 0 ${b - a > 180 ? 1 : 0} 1 ${pt(b, r)}`;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  R = 43;
 
 export function createHud({ touch, act = () => {} }) {
   const H = {
@@ -58,7 +54,7 @@ export function createHud({ touch, act = () => {} }) {
     <div class="dv-right">${btn('auto', 'Self-driving on or off (T)')}${btn('cam', 'Change the view (C)')}${btn('lights', 'Headlights (L)')}${btn('sound', 'Sound (M)')}${btn('paint', 'Paint colour (V)')}${btn('reset', 'Back onto the road (R)')}</div>
     <div class="dv-top"><div class="dv-turn" hidden><i></i><span></span></div><div class="dv-note" role="status" hidden></div></div>
     <div class="dv-me" hidden></div><div class="dv-blink" aria-hidden="true"></div><div class="dv-load" hidden><b>Getting the car ready</b><div><i></i></div><span></span></div>
-    <div class="dv-gauge" role="img" aria-label="Speed"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="tr" d="${arc(A0, A0 + SWEEP)}"/><path class="red" d="${arc(A0 + SWEEP * 0.86, A0 + SWEEP)}"/><path class="rv" pathLength="100" stroke-dasharray="0 200" d="${arc(A0, A0 + SWEEP)}"/></svg><b>0</b><span>km/h</span><em>N</em></div>
+    <div class="dv-gauge" role="img" aria-label="Speed"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="tr" d="${dialArc(A0, A0 + SWEEP, R)}"/><path class="red" d="${dialArc(A0 + SWEEP * 0.86, A0 + SWEEP, R)}"/><path class="rv" pathLength="100" stroke-dasharray="0 200" d="${dialArc(A0, A0 + SWEEP, R)}"/></svg><b>0</b><span>km/h</span><em>N</em></div>
     <div class="dv-pad" aria-hidden="true"><i></i><u></u><s></s></div>
     <div class="dv-pedals"><button type="button" data-hold="horn" class="dv-s" aria-label="Horn (H)">${ICON.horn}</button><button type="button" data-hold="hand" class="dv-s" aria-label="Handbrake (Space)">${ICON.hand}</button><button type="button" data-hold="brake" class="dv-p brake" aria-label="Brake and reverse (S)"><i></i><i></i><i></i></button><button type="button" data-hold="gas" class="dv-p gas" aria-label="Accelerate (W)"><i></i><i></i><i></i><i></i></button></div>
     <div class="dv-keys" aria-hidden="true"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows · <kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>C</kbd> view · <kbd>T</kbd> self-driving · <kbd>F</kbd> follow me · <kbd>R</kbd> back to the road · <kbd>Esc</kbd> stop</div>`;
@@ -97,7 +93,7 @@ export function createHud({ touch, act = () => {} }) {
     padX = clamp(e.clientX, mid - 26, mid + 26);
     try {
       pad.setPointerCapture(padId);
-    } catch (_) {
+    } catch {
       /* a made-up pointer in tests */
     }
     pad.classList.add('on');
@@ -129,7 +125,7 @@ export function createHud({ touch, act = () => {} }) {
       down.add(e.pointerId);
       try {
         b.setPointerCapture(e.pointerId);
-      } catch (_) {
+      } catch {
         /* as above */
       }
       set(1);

@@ -3,12 +3,10 @@
    What it shows is what the aircraft reports: speed is over the ground (GS), not through the air as pilots read it. Bank and
    pitch are not in the reports: they are worked out from its turn and climb, the same as the tilt of the 3D model.
    A value that is not reported gets an amber flag, as a failed instrument does. Only drawing here; index.js feeds it. */
-const RAD = Math.PI / 180,
-  FT = 0.3048,
-  KT = 0.514444,
-  clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
-  wrap = (d) => ((((d + 540) % 360) + 360) % 360) - 180,
-  nf = (v) => Math.round(v).toLocaleString('en');
+import { clamp, RAD, wrap180 } from '../util.js';
+import { FT, KT } from './traffic.js';
+
+const nf = (v) => Math.round(v).toLocaleString('en');
 const INK = '#F4F6F8',
   CYAN = '#4FD8F0',
   GREEN = '#3DF07A',
@@ -19,10 +17,11 @@ const INK = '#F4F6F8',
 /** digits of a number wheel: [digit, next digit, how far it has rolled 0…1], from the left. step: what the last wheel counts in */
 export function wheels(v, step = 1, n = 3) {
   const out = [];
-  let x = Math.max(0, v) / step,
-    turn = x - Math.floor(x);
+  const x = Math.max(0, v) / step;
+  let turn = x - Math.floor(x);
+  // positions on the last wheel
   const per = Math.round((step < 10 ? 10 : 100) / step);
-  /* positions on the last wheel */ let k = Math.floor(x);
+  let k = Math.floor(x);
   out.unshift([k % per, (k + 1) % per, turn]);
   turn = k % per === per - 1 ? turn : 0;
   k = Math.floor(k / per);
@@ -374,7 +373,7 @@ export function createPfd() {
     go('pitch', r.pitch || 0, 0.6);
     go('up', r.up || 0, 1);
     if (r.head === null || S.head === null || force) S.head = r.head;
-    else S.head = (S.head + wrap(r.head - S.head) * (1 - Math.exp(-dt / 0.3)) + 360) % 360;
+    else S.head = (S.head + wrap180(r.head - S.head) * (1 - Math.exp(-dt / 0.3)) + 360) % 360;
     if (!force && now - S.drawn < 45) return;
     S.drawn = now;
     draw(r);

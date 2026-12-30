@@ -217,7 +217,7 @@ export function createRoutes({
         const r = await get(u);
         reached = true;
         return r.ok ? await r.json() : null;
-      } catch (e) {
+      } catch {
         return null;
       }
     };

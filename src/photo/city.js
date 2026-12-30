@@ -1,15 +1,35 @@
 /* Photoreal streets, anywhere on Earth: OpenStreetMap tiles become textured buildings, roads, water and trees,
    lit by one sun with real shadows. A MapLibre custom 3D layer drawn with three.js.
    Geometry comes from worker.js (citygen.js), looks from Blender (assets/photo/kit, made by tools/blender). */
-import { loadThree, sharedRenderer, takeOver, eyeOf } from '../gl.js';
-import { clamp, metresPerPx, smooth, reducedMotion } from '../util.js';
-import { CIRC } from './citygen.js';
+import {
+  addLayer3d,
+  eyeOf,
+  flatMatrix,
+  loadThree,
+  onContextLost,
+  removeLayer,
+  sharedRenderer,
+  takeOver,
+} from '../gl.js';
+import {
+  clamp,
+  loadOnce,
+  mercPerM,
+  mercX,
+  mercY,
+  metresPerPx,
+  RAD,
+  reducedMotion,
+  smooth,
+  wrap180,
+} from '../util.js';
 import * as G from './shaders.js';
 import { PHOTO } from './photostyle.js';
 import { reliefNoise } from './groundmap.js';
 
 export const CITY_LAYER = 'photo-city';
-const Z0 = 13.7; // streets begin here
+const Z0 = 13.7, // streets begin here
+  REST = 20e3; // ms before a tile that failed is asked for again
 const LOOK = {
   // sun: direction (compass azimuth, elevation), linear colour x strength; sky: light from above; haze: what distance fades to
   day: {
@@ -61,10 +81,10 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     mats,
     origin = null,
     seq = 0,
-    loading = null,
     wanted = [];
   const q = (C.pending = new Map()),
-    failed = new Map();
+    failed = new Map(); // tile → when to try it again
+  let restT = 0;
 
   /* ---------------- assets ---------------- */
   async function image(url) {
@@ -126,11 +146,10 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     return t;
   }
 
-  function load() {
-    if (loading) return loading;
-    C.state = 'loading';
-    onState(C);
-    return (loading = (async () => {
+  const load = loadOnce(
+    async () => {
+      C.state = 'loading';
+      onState(C);
       T = await loadThree();
       const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js'),
         hdr = (n) => new RGBELoader().loadAsync(`${base}/sky/${n}.hdr`);
@@ -213,9 +232,9 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
           {
             depthTest: true,
             depthWrite: true,
+            // the map's terrain writes the ground about a metre too high; set it right for wheels, feet and shadows
             depthFunc: T.AlwaysDepth,
-            /* the map's terrain writes the ground about a metre too high; set it right for wheels, feet and shadows */ blending:
-              T.CustomBlending,
+            blending: T.CustomBlending,
             blendSrc: T.DstColorFactor,
             blendDst: T.SrcColorFactor,
             blendSrcAlpha: T.OneFactor,
@@ -239,8 +258,8 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
           depthWrite: true,
           side: T.DoubleSide,
           alphaToCoverage: true,
-          /* leave the page's own transparency alone, or its background shines through leaf edges as a pale outline */ blending:
-            T.CustomBlending,
+          // leave the page's own transparency alone, or its background shines through leaf edges as a pale outline
+          blending: T.CustomBlending,
           blendSrc: T.OneFactor,
           blendDst: T.ZeroFactor,
           blendSrcAlpha: T.ZeroFactor,
@@ -281,28 +300,21 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       C.quad = new T.PlaneGeometry(1, 1);
       C.rings = rings();
       for (let i = 0; i < (phone ? 1 : 2); i++) {
-        const u = new URL('./worker.js', import.meta.url);
-        u.search = new URL(import.meta.url).search;
-        const w = new Worker(u, { type: 'module' });
-        /* same ?v= as this file */ w.onmessage = ({ data }) => got(data);
-        w.onerror = (e) => {
-          C.error = e.message || 'worker failed';
-          console.warn('[world] photoreal streets worker:', C.error);
-        };
-        workers.push(w);
+        workers.push(null);
       }
       C.state = 'ready';
       setLook(C.look);
       attach();
       update();
       onState(C);
-    })().catch((e) => {
+    },
+    (why) => {
       C.state = 'failed';
-      C.error = String(e && (e.message || e));
-      console.warn('[world] photoreal streets unavailable:', C.error);
+      C.error = why;
+      console.warn('[world] photoreal streets unavailable:', why);
       onState(C);
-    }));
-  }
+    },
+  );
   const relief = () => {
     const t = new T.DataTexture(reliefNoise(256), 256, 256);
     t.wrapS = t.wrapT = T.RepeatWrapping;
@@ -349,9 +361,10 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
   /** ground heights about 3 km around a point: { data, n, cm, mx0, my0 }, or null where there are none */
   C.heights = (mx, my) =>
     new Promise((ok) => {
-      const n = ++seq;
-      C.asked.set(n, ok);
-      workers[workers.length - 1].postMessage({
+      const n = ++seq,
+        w = worker(workers.length - 1);
+      C.asked.set(n, { w, ok });
+      w.postMessage({
         heights: { n, mx, my, url: PHOTO.terrain.tiles[0], zoom: PHOTO.terrain.maxzoom },
       });
     });
@@ -407,7 +420,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     try {
       const s = map.getSource('openmaptiles');
       return s && s.tiles && s.tiles[0] ? { url: s.tiles[0], max: Math.min(14, s.maxzoom || 14) } : null;
-    } catch (e) {
+    } catch {
       return null;
     }
   };
@@ -431,11 +444,10 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     }
     const c = map.getCenter(),
       n = 2 ** src.max,
-      cx = (((((c.lng + 180) / 360) % 1) + 1) % 1) * n,
-      s = Math.sin((clamp(c.lat, -85, 85) * Math.PI) / 180),
-      cy = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n,
-      S = (CIRC * Math.cos((c.lat * Math.PI) / 180)) / n,
-      b = (map.getBearing() * Math.PI) / 180,
+      cx = mercX(wrap180(c.lng)) * n,
+      cy = mercY(c.lat) * n,
+      S = 1 / (mercPerM(c.lat) * n), // metres per tile
+      b = map.getBearing() * RAD,
       r = reach(),
       ahead = r * 0.35 * Math.min(1, map.getPitch() / 60),
       fx = cx + (Math.sin(b) * ahead) / S,
@@ -458,7 +470,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     wanted = list.slice(0, maxTiles).map((t) => t.key);
     for (const t of list.slice(0, maxTiles))
       if (!C.tiles.has(t.key) && !q.has(t.key) && !(failed.get(t.key) > performance.now())) {
-        const w = workers[seq % workers.length],
+        const w = worker(seq % workers.length),
           n = ++seq;
         q.set(t.key, { w, n });
         w.postMessage({
@@ -475,6 +487,47 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     while (C.tiles.size > maxTiles + 1 && spare.length) drop(spare.shift());
     grow();
     onState(C);
+  }
+  /** a background thread; it starts when there is work for it */
+  function worker(i) {
+    if (workers[i]) return workers[i];
+    const u = new URL('./worker.js', import.meta.url);
+    u.search = new URL(import.meta.url).search; // the same ?v= as this file
+    const w = (workers[i] = new Worker(u, { type: 'module' }));
+    w.onmessage = ({ data }) => (data.broken ? broke(i, w, data.broken) : got(data));
+    w.onerror = (e) => broke(i, w, e.message || 'it could not be loaded');
+    return w;
+  }
+  /** a thread stopped working, mostly because the connection went while its code was on the way. Its tiles are asked for again
+      later, and the next one finds a new thread */
+  function broke(i, w, why) {
+    if (workers[i] !== w) return;
+    C.error = why;
+    console.warn('[world] photoreal streets worker:', why);
+    w.terminate();
+    workers[i] = null;
+    for (const [n, asked] of [...C.asked])
+      if (asked.w === w) {
+        C.asked.delete(n);
+        asked.ok(null);
+      }
+    for (const [k, job] of [...q])
+      if (job.w === w) {
+        q.delete(k);
+        restLater(k);
+      }
+    onState(C);
+  }
+  /** leave a failing tile alone for a while, then try again, also when nobody moves the map */
+  function restLater(k) {
+    failed.set(k, performance.now() + REST);
+    clearTimeout(restT);
+    restT = setTimeout(update, REST + 100);
+  }
+  /** the connection is back: no need to wait */
+  function retry() {
+    failed.clear();
+    update();
   }
   function cancel(k) {
     const j = q.get(k);
@@ -495,9 +548,9 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
 
   function got({ key, n: job, city, error, relief: high }) {
     if (high !== undefined) {
-      const ok = C.asked.get(job);
+      const asked = C.asked.get(job);
       C.asked.delete(job);
-      if (ok) ok(high);
+      if (asked) asked.ok(high);
       return;
     }
     if (!q.has(key) || q.get(key).n !== job) return; // cancelled, or asked for again since
@@ -505,7 +558,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     if (error) {
       if (error !== 'cancelled') {
         C.error = error;
-        failed.set(key, performance.now() + 20000); // leave a failing tile alone for a while
+        restLater(key);
         console.warn(`[world] tile ${key}:`, error);
       }
       return;
@@ -617,6 +670,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     city.chunks = city.trees = city.ground = city.water = city.ao = city.gmap = null;
     scene.add(g);
     C.tiles.set(key, city);
+    failed.delete(key);
     C.error = '';
     dirtyShadow();
     grow();
@@ -656,22 +710,15 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
 
   /* ---------------- drawing ---------------- */
   let shadow = null;
+  onContextLost(map, () => {
+    C.envFor = null; // the sky's reflections and the shadows were drawn on the chip that is gone
+    dirtyShadow();
+  });
   const dirtyShadow = () => {
     shadow = null;
   };
   function attach() {
-    if (C.state !== 'ready' || !C.on) return;
-    try {
-      if (map.getLayer(CITY_LAYER)) return;
-    } catch (e) {
-      return;
-    }
-    try {
-      const before = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
-      map.addLayer({ id: CITY_LAYER, type: 'custom', renderingMode: '3d', render }, before);
-    } catch (e) {
-      /* the style is still loading: attach() runs again on style.load */
-    }
+    if (C.state === 'ready' && C.on) addLayer3d(map, { id: CITY_LAYER, render });
   }
   function render(gl, args) {
     const now = performance.now(),
@@ -685,21 +732,15 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       onState(C);
     }
     const k = LOOK[C.look],
-      c = map.getCenter();
-    const mc = maplibregl.MercatorCoordinate.fromLngLat(c, 0);
-    if (
-      !origin ||
-      Math.hypot(origin.x - mc.x, origin.y - mc.y) * CIRC * Math.cos((c.lat * Math.PI) / 180) > 2500
-    ) {
-      origin = { x: mc.x, y: mc.y };
+      c = map.getCenter(),
+      mc = { x: mercX(c.lng), y: mercY(c.lat) },
+      s = mercPerM(c.lat);
+    if (!origin || Math.hypot(origin.x - mc.x, origin.y - mc.y) > 2500 * s) {
+      origin = mc;
       dirtyShadow();
     }
-    const s = 1 / (CIRC * Math.cos((c.lat * Math.PI) / 180)); // mercator units per metre here
-    const tr = map.transform,
-      pd = args.defaultProjectionData,
-      main = tr.isGlobeRendering && pd.fallbackMatrix ? pd.fallbackMatrix : pd.mainMatrix;
     const P = new T.Matrix4()
-      .fromArray(main)
+      .fromArray(flatMatrix(map, args.defaultProjectionData))
       .multiply(new T.Matrix4().makeTranslation(origin.x, origin.y, 0))
       .multiply(new T.Matrix4().set(s, 0, 0, 0, 0, 0, s, 0, 0, s, 0, 0, 0, 0, 0, 1));
     const D = C.drive && C.drive.cam;
@@ -739,12 +780,12 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     cam.projectionMatrix.copy(P).multiply(cam.matrixWorld);
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     U.uEye.value.fromArray(eye);
+    // at most 5 % at the middle of the view: the satellite picture has no haze of ours to match
     U.uHazeK.value = Math.min(
       k.hazeK,
       0.22 / Math.max(1, Math.hypot(eye[0] - (mc.x - origin.x) / s, eye[1], eye[2] - (mc.y - origin.y) / s)),
     );
-    /* at most 5 % at the middle of the view: the satellite picture has no haze of ours to match */ U.uT.value =
-      (now / 1000) % 1000;
+    U.uT.value = (now / 1000) % 1000;
     if (D) U.uHazeK.value = k.hazeK * 1.25;
     {
       const h = C.hills,
@@ -870,6 +911,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
   });
   return {
     load,
+    retry,
     attach,
     update,
     setLook,
@@ -881,11 +923,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       C.on = v;
       if (!v) {
         C.growTo = C.grow = 0;
-        try {
-          if (map.getLayer(CITY_LAYER)) map.removeLayer(CITY_LAYER);
-        } catch (e) {
-          /* mid-swap */
-        }
+        removeLayer(map, CITY_LAYER);
       } else if (C.state === 'ready') {
         attach();
         update();

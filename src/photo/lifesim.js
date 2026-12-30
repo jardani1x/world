@@ -2,7 +2,8 @@
    Traffic follows the real road network, keeps its lane and its distance and stops at lights; people walk the pavements
    and paths; animals wander where there is grass; birds circle; airliners cross. None of it is live data.
    Positions are "scene metres": a tile's own metres plus its gx, gz, which the map moves as you pan. */
-import { F, HABITAT } from './lifenet.js';
+import { clamp } from '../util.js';
+import { F } from './lifenet.js';
 
 const SPEED = [0, 5, 9, 12, 14, 15.5, 20, 25]; // m/s by driving class
 const GAP = [0, 95, 52, 36, 29, 26, 27, 28]; // metres of lane per vehicle by driving class, on a busy day
@@ -104,8 +105,7 @@ export function mulberry(a) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
-  pickOf = (list, r) => list[Math.min(list.length - 1, Math.floor(r * list.length))];
+const pickOf = (list, r) => list[Math.min(list.length - 1, Math.floor(r * list.length))];
 const weighted = (w, r) => {
   let t = 0;
   for (const k in w) t += w[k];
@@ -214,7 +214,7 @@ export function createSim({ seed = 7 } = {}) {
     const q = 1 - t;
     o.x = q * q * A.x + 2 * q * t * mx + t * t * B.x;
     o.z = q * q * A.z + 2 * q * t * mz + t * t * B.z;
-    let hx = q * (mx - A.x) + t * (B.x - mx),
+    const hx = q * (mx - A.x) + t * (B.x - mx),
       hz = q * (mz - A.z) + t * (B.z - mz);
     const h = Math.hypot(hx, hz) || 1;
     o.hx = hx / h;
@@ -367,8 +367,9 @@ export function createSim({ seed = 7 } = {}) {
     const k = E(g, 4),
       mix = FLEET[g.T.region] || FLEET.any;
     let type = weighted(mix, rnd());
+    // nobody on two wheels while someone is driving
     if (S.player && type === 'motorbike') type = 'hatch';
-    /* nobody on two wheels while someone is driving */ if (k < 3 && /^bus|truck/.test(type)) type = 'van';
+    if (k < 3 && /^bus|truck/.test(type)) type = 'van';
     const L = BODY[type];
     g.lane = Math.floor(rnd() * 4);
     lane(g, g.lane);
@@ -388,8 +389,9 @@ export function createSim({ seed = 7 } = {}) {
     {
       g.L = L;
       const p0 = pose(Object.assign(g, { turn: 7, prev: null, next: null }), d, {});
+      // never out of thin air next to your car
       if (S.player && Math.hypot(S.player.x - p0.x, S.player.z - p0.z) < 24) return null;
-      /* never out of thin air next to your car */ if (
+      if (
         S.cars.some(
           (c) =>
             c.x !== undefined &&
@@ -402,11 +404,10 @@ export function createSim({ seed = 7 } = {}) {
       g.z = p0.z;
     }
     const taxi = type === 'sedan' && rnd() < (g.T.region === 'SG' || g.T.region === 'NA' ? 0.16 : 0.07);
-    let p = pickOf(PAINT, rnd()),
-      t = rnd() * 99,
+    let t = rnd() * 99,
       i = 0;
     while (i < PAINT.length - 1 && (t -= PAINT[i][3]) > 0) i++;
-    p = PAINT[i];
+    let p = PAINT[i];
     if (taxi) p = pickOf(TAXI[g.T.region] || TAXI.any, rnd());
     if (/^bus/.test(type)) p = BUS[g.T.region] || BUS.any;
     if (type === 'van' || type === 'truck') p = rnd() < 0.7 ? PAINT[0] : p;
@@ -545,8 +546,9 @@ export function createSim({ seed = 7 } = {}) {
             if (c.v < 0.6 && Math.abs(you.v) < 1.5) {
               c.mad = (c.mad || 0) + dt;
               c.held = (c.held || 0) + dt;
+              // gives up and turns off, or two cars could face each other for ever
               if (c.held > 11) c.off_ = true;
-              /* gives up and turns off, or two cars could face each other for ever */ if (c.mad > 3.5) {
+              if (c.mad > 3.5) {
                 c.mad = -4 - rnd() * 7;
                 S.honks.push({ x: c.x, z: c.z, L: c.L });
               }

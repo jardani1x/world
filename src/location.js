@@ -151,6 +151,7 @@ export function createLocation({ map }) {
     if (LOC.follow && (LOC.first || !map.isMoving())) centreOnMe(LOC.first);
     LOC.first = false;
     setState(LOC.follow ? 'follow' : 'free');
+    if (!document.body.classList.contains('driving')) craft.load(); // if it is not here yet: after a drive, or a lost connection
     map.triggerRepaint();
     for (const fn of listeners) {
       try {
@@ -204,7 +205,7 @@ export function createLocation({ map }) {
     craft.resetYaw();
     setState('wait');
     chip('Finding your location…');
-    if (!quiet) craft.load(); // fetch three.js + the Starship while the GPS warms up
+    if (!quiet) craft.load(true); // fetch three.js + the Starship while the GPS warms up
     LOC.watch = navigator.geolocation.watchPosition(onFix, onErr, {
       enableHighAccuracy: true,
       maximumAge: 5000,

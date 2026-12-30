@@ -1,7 +1,23 @@
 /* Live flights: the button, the panel, choosing an aircraft, following it and riding along. The feed (feed.js) asks your relay,
    traffic.js turns the reports into movement and layer.js draws them. Nothing here is ever simulated: with no relay, or no
    answer from it, there are no aircraft and the panel says why. */
-import { $, clamp, metresPerPx, reducedMotion, validLngLat } from '../util.js';
+import {
+  $,
+  clamp,
+  latOf,
+  lonOf,
+  mercPerM,
+  mercX,
+  mercY,
+  metresPerPx,
+  RAD,
+  reducedMotion,
+  setShown as show,
+  setText as put,
+  validLngLat,
+  wrap180,
+} from '../util.js';
+import { focalPx } from '../gl.js';
 import { FLIGHTS } from '../config.js';
 import { createTraffic, distKm, legOf, words } from './traffic.js';
 import { createFeed, cleanAddress } from './feed.js';
@@ -9,8 +25,7 @@ import { createRoutes, airline, flightNo, shape, typeName } from './names.js';
 import { createLayer, LIVE_LAYER } from './layer.js';
 import { createPfd } from './pfd.js';
 export { LIVE_LAYER };
-const RAD = Math.PI / 180,
-  REACH = 780,
+const REACH = 780,
   FROM = 4;
 const PLANE =
   '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M12 2.2c.9 0 1.5 1.2 1.5 2.7v4.3l7.3 4.6v2l-7.3-2.3v4.6l2.1 1.6v1.6L12 20.3l-3.6 1v-1.6l2.1-1.6v-4.6L3.2 15.8v-2l7.3-4.6V4.9c0-1.5.6-2.7 1.5-2.7z"/></svg>';
@@ -20,12 +35,6 @@ const el = (tag, cls, text) => {
   if (text !== undefined) e.textContent = text;
   return e;
 };
-const put = (n, t) => {
-    if (n.textContent !== t) n.textContent = t;
-  },
-  show = (n, v) => {
-    if (n.hidden === v) n.hidden = !v;
-  };
 export const label = (a) =>
   a.veiled ? 'Private flight' : a.call || a.reg || `Aircraft ${a.hex.toUpperCase()}`;
 
@@ -61,7 +70,7 @@ export function createFlights({
   function view() {
     const C = photo.city.C,
       D = C.drive && C.drive.cam ? C.drive : null;
-    if (D) return { lon: D.cx * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * D.cy))) / RAD, r: 60 };
+    if (D) return { lon: lonOf(D.cx), lat: latOf(D.cy), r: 60 };
     const a = X.mode && chosen();
     if (a) {
       const p = traffic.where(a, Date.now(), {});
@@ -119,7 +128,7 @@ export function createFlights({
         layer.L.state === 'ready' && map.getLayer(LIVE_LAYER) ? LIVE_LAYER : undefined,
       );
       credited = t;
-    } catch (e) {
+    } catch {
       /* the style is changing: attach() comes back here */
     }
   }
@@ -135,7 +144,7 @@ export function createFlights({
     photo.setSky(!v);
     $('#flightTags').hidden = !v;
     if (v) {
-      layer.load().catch(() => paint());
+      layer.load(true).then(paint);
       feed.start(X.relay);
     } else {
       select(null);
@@ -220,7 +229,12 @@ export function createFlights({
   }
 
   let raf = 0,
+    nap = 0, // the next step(): a frame, or a timer until then; only ever one of them
     gesture = false;
+  const stepIn = (ms) => {
+    clearTimeout(nap);
+    nap = setTimeout(() => (raf = requestAnimationFrame(step)), ms);
+  };
   const held = new Set(); // fingers on the map: moving the camera under one would turn a drag into a tap
   const ride = { yaw: 0, tilt: 15, back: 5.5 },
     parts = [
@@ -249,7 +263,7 @@ export function createFlights({
     const was = X.mode;
     X.mode = m;
     cancelAnimationFrame(raf);
-    raf = 0;
+    clearTimeout(nap);
     layer.L.ride = layer.L.true3d = m === 'ride';
     document.body.classList.toggle('riding', m === 'ride');
     if (m === 'ride') {
@@ -287,7 +301,6 @@ export function createFlights({
   }
   /** move the camera with the aircraft */
   function step() {
-    raf = 0;
     const a = chosen();
     if (!X.mode || !a) return;
     if (taken()) {
@@ -297,14 +310,12 @@ export function createFlights({
     const now = Date.now(),
       p = traffic.where(a, now, {});
     if (document.hidden) {
-      setTimeout(() => {
-        if (!raf) raf = requestAnimationFrame(step);
-      }, 500);
+      stepIn(500);
       return;
     }
     if (X.mode === 'ride') {
-      layer.L.at = now;
-      /* the picture is drawn a moment later: for the same instant */ map.jumpTo(chase(a, p));
+      layer.L.at = now; // the picture is drawn a moment later: for the same instant
+      map.jumpTo(chase(a, p));
       raf = requestAnimationFrame(step);
       return;
     }
@@ -326,12 +337,7 @@ export function createFlights({
         if (validLngLat([c.lng, c.lat])) map.jumpTo({ center: c });
       }
     }
-    setTimeout(
-      () => {
-        if (X.mode === 'follow' && !raf) raf = requestAnimationFrame(step);
-      },
-      Math.min(400, layer.L.gap * 0.8),
-    );
+    stepIn(Math.min(400, layer.L.gap * 0.8));
   }
   /** a camera behind and a little above the aircraft, as MapLibre wants it: the ground point it looks at, and how far that is.
       Worked out on the flat map, in map units (the world is 1 wide), which is exact: the ride switches the globe off (flat()) */
@@ -341,18 +347,14 @@ export function createFlights({
       t = ride.tilt * RAD,
       b = (p.head + ride.yaw + 360) % 360,
       br = b * RAD,
-      ctc = map.getContainer().clientHeight / 2 / Math.tan(((map.transform.fov || 36.87) * RAD) / 2),
-      s = 1 / (2 * Math.PI * 6371008.8 * Math.cos(p.lat * RAD));
+      ctc = focalPx(map),
+      s = mercPerM(p.lat);
     const up = Math.max(12, h + B * Math.sin(t) - (map.getCenterElevation() || 0)) * s,
       ahead = up / Math.tan(t) - B * Math.cos(t) * s,
-      x = (p.lon + 180) / 360 + Math.sin(br) * ahead,
-      y = clamp(
-        0.5 - Math.log(Math.tan(Math.PI / 4 + (p.lat * RAD) / 2)) / (2 * Math.PI) - Math.cos(br) * ahead,
-        0.001,
-        0.999,
-      );
+      x = mercX(p.lon) + Math.sin(br) * ahead,
+      y = clamp(mercY(p.lat) - Math.cos(br) * ahead, 0.001, 0.999);
     return {
-      center: [((((x * 360) % 360) + 360) % 360) - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD],
+      center: [wrap180(lonOf(x)), latOf(y)],
       bearing: b,
       pitch: 90 - ride.tilt,
       zoom: clamp(Math.log2((ctc * Math.sin(t)) / up / 512), 1, map.getMaxZoom()),

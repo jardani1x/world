@@ -20,7 +20,7 @@ export function watchForUpdates({ everyMs = 10 * 60e3 } = {}) {
       if (!r.ok) return;
       const live = versionIn(await r.text());
       bar.hidden = !live || live === mine;
-    } catch (e) {
+    } catch {
       /* offline: ask again later */
     }
   }
@@ -29,7 +29,7 @@ export function watchForUpdates({ everyMs = 10 * 60e3 } = {}) {
     bar.textContent = 'Reloading…';
     try {
       await fetch(page(), { cache: 'reload' });
-    } catch (e) {
+    } catch {
       /* reload anyway */
     } // replaces the browser's stored copy of the page
     location.reload();

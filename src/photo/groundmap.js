@@ -147,9 +147,9 @@ export function kindOf(r, g, b, town, out = [0, 0, 0, 0]) {
     warm = (r - b) / s;
   const dark = 1 - ss(50, 86, lum),
     pond = ss(0.05, 0.13, -warm);
-  let canopy =
+  const canopy =
     Math.max(dark * ss(0.03, 0.12, green), (1 - ss(34, 52, lum)) * ss(-0.01, 0.06, green)) * (1 - pond);
-  let soil = (1 - canopy) * ss(0.08, 0.19, warm) * (1 - ss(0.07, 0.17, green)),
+  const soil = (1 - canopy) * ss(0.08, 0.19, warm) * (1 - ss(0.07, 0.17, green)),
     grass = (1 - canopy - soil) * ss(0.015, 0.075, green) * (1 - 0.8 * ss(185, 225, lum)) * (1 - pond * dark),
     rest = Math.max(0, 1 - canopy - soil - grass);
   out[0] = canopy;

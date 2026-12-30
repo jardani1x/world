@@ -149,8 +149,9 @@ export function createMesh(R, streets) {
       const chf = R.allocCompactHeightfield();
       R.buildCompactHeightfield(ctx, 8, 2, hf, chf);
       R.freeHeightfield(hf);
+      // 1.5 m clear of every wall: room for the car and its mirrors
       R.erodeWalkableArea(ctx, 3, chf);
-      /* 1.5 m clear of every wall: room for the car and its mirrors */ R.buildDistanceField(ctx, chf);
+      R.buildDistanceField(ctx, chf);
       R.buildRegions(ctx, chf, b, 12, 60);
       const cs = R.allocContourSet();
       R.buildContours(ctx, chf, 1.1, 0, cs, R.Recast.RC_CONTOUR_TESS_WALL_EDGES);
@@ -250,7 +251,7 @@ export function createMesh(R, streets) {
 }
 
 /** follows a line (from streets.lineOf) with the mesh's help. car: { x, z, hx, hz, v }; stops: how far to something in the way */
-export function createPilot({ streets, mesh = null }) {
+export function createPilot({ mesh = null } = {}) {
   const P = { line: null, i: 0, left: 0, off: 0, target: null, local: null, stuck: 0, tries: 0, state: '' };
   let due = 0,
     best = 0,
@@ -282,7 +283,7 @@ export function createPilot({ streets, mesh = null }) {
     P.i = 0;
     best = 0;
   }
-  function steer(car, dt, gap = 1e3, gapV = 0, red = false, top = 1e3) {
+  function steer(car, dt, gap = 1e3, gapV = 0, red = false, top = Infinity) {
     // top: go no faster than this
     const l = P.line,
       out = { throttle: 0, brake: 1, steer: 0, hand: 0 };
@@ -344,7 +345,8 @@ export function createPilot({ streets, mesh = null }) {
     v = Math.min(v, top);
     if (gap < 60) v = Math.min(v, Math.max(0, gapV + (gap - 5 - gapV * 1.1) * 0.55));
     held = v < 0.4 && car.v < 0.4 && gap < 8 && !red ? held + dt : v > 2 ? 0 : held;
-    if (held > 5 && gap > 0.9) v = 1.8; // someone has to go first: creep, others give way if (P.left < 4) v = 0;
+    if (held > 5 && gap > 0.9) v = 1.8; // someone has to go first: creep, others give way
+    if (P.left < 4 && top === Infinity) v = 0; // there. In Follow me (top is given) the line only ends for now
     const err = v - car.v;
     if (v < 0.4 && car.v < 1.2) {
       out.brake = 0;

@@ -16,19 +16,20 @@ export function createPhoto({ map, onChange = () => {} }) {
       map,
       phone,
       onState: (c) => {
-        if (c.state === 'failed') standIn();
+        if (c.state === 'failed' || c.state === 'ready') standIn();
         onChange();
       },
     });
   const life = createLife({ map, phone, city, onState: onChange }),
     flights = createFlights({ map, phone });
   P.life = P.sky = true;
-  /** plain extruded buildings when the textured ones cannot load */
+  /** plain extruded buildings for as long as the textured ones cannot load */
   function standIn() {
     try {
-      if (P.on && city.C.state === 'failed' && map.getLayer(BUILDINGS_ID))
-        map.setLayoutProperty(BUILDINGS_ID, 'visibility', 'visible');
-    } catch (e) {
+      const want = city.C.state === 'failed' ? 'visible' : 'none';
+      if (P.on && map.getLayer(BUILDINGS_ID) && map.getLayoutProperty(BUILDINGS_ID, 'visibility') !== want)
+        map.setLayoutProperty(BUILDINGS_ID, 'visibility', want);
+    } catch {
       /* style mid-swap */
     }
   }
@@ -69,19 +70,38 @@ export function createPhoto({ map, onChange = () => {} }) {
   };
   map.on('zoom', syncSky);
 
-  /** switch the moving things to match, fetching each part only when it is first needed */
+  /* Each part is fetched when a view first needs it, so a look at the globe stays light: the streets on approach, and what moves
+     only while that is switched on. A part that failed is asked for again (util.js, loadOnce, spaces the attempts out). */
+  let skyWaits = false;
+  function fetchParts(now = false) {
+    if (!P.on) return;
+    const z = map.getZoom(),
+      missing = (part) => part.state === 'idle' || part.state === 'failed';
+    if (missing(globe.E)) globe.load(now);
+    if (z > 8 && missing(city.C)) city.load(now);
+    if (!P.life) return;
+    if (z > 8.5 && missing(life.L)) life.load(now);
+    if (P.sky && z < 9.7 && missing(flights.Q) && !skyWaits) {
+      skyWaits = true;
+      globe
+        .load()
+        .then(() => flights.load(now))
+        .then(() => (skyWaits = false));
+    }
+  }
+  addEventListener('online', () => {
+    fetchParts(true);
+    city.retry();
+  });
+  setInterval(() => document.hidden || fetchParts(), 15e3);
+
+  /** switch the moving things to match */
   function moving() {
-    const v = P.on && P.life,
-      z = map.getZoom();
+    const v = P.on && P.life;
     if (life.L.on !== v) life.setOn(v);
     if (flights.Q.on !== (v && P.sky)) flights.setOn(v && P.sky);
     life.L.sky = P.sky;
-    if (!v) return;
-    if (life.L.state === 'idle' && z > 8.5) life.load();
-    if (P.sky && flights.Q.state === 'idle' && z < 9.7) {
-      flights.Q.state = 'waiting';
-      Promise.resolve(globe.load()).then(() => flights.load());
-    }
+    fetchParts();
   }
 
   return {
@@ -104,10 +124,6 @@ export function createPhoto({ map, onChange = () => {} }) {
       city.setOn(v);
       syncSky();
       moving();
-      if (v) {
-        globe.load();
-        if (map.getZoom() > 8) city.load();
-      }
     },
     /** cars, people, animals, birds and planes: on or off */
     setLife(v) {
@@ -130,10 +146,6 @@ export function createPhoto({ map, onChange = () => {} }) {
       }
       standIn();
     },
-    /** streets load on approach, so a look at the globe stays light */
-    onZoom() {
-      if (P.on && city.C.state === 'idle' && map.getZoom() > 8) city.load();
-      moving();
-    },
+    onZoom: () => fetchParts(),
   };
 }

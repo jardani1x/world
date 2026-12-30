@@ -1,7 +1,16 @@
 /* Airliners over the globe: great-circle routes between big airports, sped up so you can see them move and drawn far
    larger than life. Made-up flights for the look of it, not live air traffic. Close to the ground life.js takes over. */
-import { loadThree, sharedRenderer, takeOver, eyeOf } from '../gl.js';
-import { clamp, metresPerPx, smooth } from '../util.js';
+import {
+  addLayer3d,
+  eyeOf,
+  focalPx,
+  loadThree,
+  onGlobe,
+  removeLayer,
+  sharedRenderer,
+  takeOver,
+} from '../gl.js';
+import { clamp, loadOnce, mercX, mercY, metresPerPx, R_EARTH, RAD, smooth } from '../util.js';
 import { mulberry } from './lifesim.js';
 import { loadModels } from './models.js';
 import { sunFor } from './globe.js';
@@ -143,13 +152,11 @@ export function createFlights({ map, phone, base = 'assets/photo' }) {
     buf,
     trail,
     mats,
-    loading = null,
     last = 0,
     timer = 0;
-  function load() {
-    if (loading) return loading;
-    Q.state = 'loading';
-    return (loading = (async () => {
+  const load = loadOnce(
+    async () => {
+      Q.state = 'loading';
       T = await loadThree();
       const m = (await loadModels(T, base)).airliner;
       scene = new T.Scene();
@@ -235,21 +242,15 @@ export function createFlights({ map, phone, base = 'assets/photo' }) {
       Q.state = 'ready';
       attach();
       map.triggerRepaint();
-    })().catch((e) => {
+    },
+    (why) => {
       Q.state = 'failed';
-      Q.error = String(e.message || e);
-      console.warn('[world] flights unavailable:', Q.error);
-    }));
-  }
+      Q.error = why;
+      console.warn('[world] flights unavailable:', why);
+    },
+  );
   function attach() {
-    if (Q.state !== 'ready' || !Q.on) return;
-    try {
-      if (map.getLayer(FLIGHT_LAYER)) return;
-      const b = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
-      map.addLayer({ id: FLIGHT_LAYER, type: 'custom', renderingMode: '3d', render }, b);
-    } catch (e) {
-      /* style.load calls attach() again */
-    }
+    if (Q.state === 'ready' && Q.on) addLayer3d(map, { id: FLIGHT_LAYER, render });
   }
 
   function render(gl, args) {
@@ -262,17 +263,15 @@ export function createFlights({ map, phone, base = 'assets/photo' }) {
     const now = performance.now(),
       dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
     last = now;
-    const tr = map.transform,
-      globe = !!tr.isGlobeRendering,
-      el = map.getContainer(),
-      fpx = el.clientHeight / 2 / Math.tan(((tr.fov || 36.87) * Math.PI) / 360),
+    const globe = onGlobe(map),
+      fpx = focalPx(map),
       c = map.getCenter(),
       mpp = metresPerPx(c.lat, z),
       P = new T.Matrix4().fromArray(args.defaultProjectionData.mainMatrix),
       eye = eyeOf(P.elements),
       len = clamp(12 + z * 1.7, 14, 27),
       rush = Math.max(1, (9 * mpp) / 250),
-      step = ((250 * rush) / 6371008.8) * dt;
+      step = ((250 * rush) / R_EARTH) * dt;
     cam.projectionMatrix.copy(P);
     cam.projectionMatrixInverse.copy(P).invert();
     if (globe) sunFor(eye, Q.look, U.uSun.value);
@@ -283,14 +282,13 @@ export function createFlights({ map, phone, base = 'assets/photo' }) {
     for (const m of mats) m.side = globe ? T.FrontSide : T.BackSide;
     const tp = trail.attributes.position.array,
       ta = trail.attributes.aA.array,
-      mx0 = (c.lng + 180) / 360,
+      mx0 = mercX(c.lng),
       e2 = Math.hypot(...eye),
-      back = clamp((46 * mpp) / 6371008.8, 0.004, 0.3);
+      back = clamp((46 * mpp) / R_EARTH, 0.004, 0.3);
     let seen = 0;
     const flat = (p) => {
-      const la = Math.asin(clamp(p[1], -1, 1)),
-        x = Math.atan2(p[0], p[2]) / Math.PI / 2 + 0.5;
-      return [x + Math.round(mx0 - x), 0.5 - Math.log(Math.tan(Math.PI / 4 + la / 2)) / (2 * Math.PI), 0];
+      const x = mercX(Math.atan2(p[0], p[2]) / RAD);
+      return [x + Math.round(mx0 - x), mercY(Math.asin(clamp(p[1], -1, 1)) / RAD), 0];
     };
     sched.list.forEach((f, i) => {
       f.u += (step * f.pace) / f.w;
@@ -322,8 +320,8 @@ export function createFlights({ map, phone, base = 'assets/photo' }) {
       } else {
         O = flat(p);
         const g = flat(q);
-        let dx = g[0] - O[0],
-          dy = g[1] - O[1];
+        const dy = g[1] - O[1];
+        let dx = g[0] - O[0];
         dx -= Math.round(dx);
         const l = Math.hypot(dx, dy) || 1;
         X = [dx / l, dy / l, 0];
@@ -399,11 +397,7 @@ export function createFlights({ map, phone, base = 'assets/photo' }) {
       Q.on = v;
       last = 0;
       if (!v) {
-        try {
-          if (map.getLayer(FLIGHT_LAYER)) map.removeLayer(FLIGHT_LAYER);
-        } catch (e) {
-          /* mid-swap */
-        }
+        removeLayer(map, FLIGHT_LAYER);
       } else attach();
       map.triggerRepaint();
     },

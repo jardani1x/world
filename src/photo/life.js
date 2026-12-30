@@ -1,7 +1,7 @@
 /* Street life for the photo view: draws what lifesim.js moves. A MapLibre custom 3D layer that shares the streets' camera,
    sunlight and shadow map. Everything here is simulated: it is not live traffic, real people or real flights. */
-import { loadThree, sharedRenderer, takeOver } from '../gl.js';
-import { clamp, metresPerPx } from '../util.js';
+import { addLayer3d, focalPx, loadThree, removeLayer, sharedRenderer, takeOver } from '../gl.js';
+import { clamp, loadOnce, metresPerPx } from '../util.js';
 import { createSim } from './lifesim.js';
 import { loadModels } from './models.js';
 import * as G from './lifeshaders.js';
@@ -9,8 +9,7 @@ import * as G from './lifeshaders.js';
 export const LIFE_LAYER = 'photo-life';
 const STRIDE = 18,
   VEHICLES = ['sedan', 'hatch', 'suv', 'van', 'truck', 'bus', 'bus2', 'motorbike'],
-  PEOPLE = ['man', 'woman', 'student'],
-  ANIMALS = ['dog', 'cat', 'cow', 'sheep', 'deer', 'fowl'];
+  PEOPLE = ['man', 'woman', 'student'];
 const Z = { cars: 14.6, people: 15.8, birds: 14.4, planes: 9.6 };
 const TALL = {
   man: 1.75,
@@ -40,23 +39,21 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
       gap: 0,
       minMs: phone ? 33 : 16,
     },
-    sim = createSim();
+    sim = createSim(),
+    sets = {}; // model name → its instances
   let T,
     scene,
     models,
-    sets = {},
     U,
-    loading = null,
     last = 0,
     slow = 0,
     timer = 0,
     org = null,
     checked = 0;
 
-  function load() {
-    if (loading) return loading;
-    L.state = 'loading';
-    return (loading = (async () => {
+  const load = loadOnce(
+    async () => {
+      L.state = 'loading';
       T = await loadThree();
       await city.load();
       if (city.C.state !== 'ready') throw new Error('the streets are not available');
@@ -179,22 +176,18 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
       attach();
       map.triggerRepaint();
       onState(L);
-    })().catch((e) => {
+    },
+    (why) => {
       L.state = 'failed';
-      L.error = String(e && (e.message || e));
-      console.warn('[world] street life unavailable:', L.error);
+      L.error = why;
+      console.warn('[world] street life unavailable:', why);
       onState(L);
-    }));
-  }
+    },
+  );
   function attach() {
-    if (L.state !== 'ready' || !L.on) return;
-    try {
-      if (map.getLayer(LIFE_LAYER) || !map.getLayer('photo-city')) return;
-      const b = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
-      map.addLayer({ id: LIFE_LAYER, type: 'custom', renderingMode: '3d', render }, b);
-    } catch (e) {
-      /* the style is still loading: attach() runs again on style.load */
-    }
+    // drawn over the streets, so not before they are there
+    if (L.state === 'ready' && L.on && map.style && map.getLayer('photo-city'))
+      addLayer3d(map, { id: LIFE_LAYER, render });
   }
 
   /* ---------------- one frame ---------------- */
@@ -236,7 +229,6 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
     d[i + 16] = b[1];
     d[i + 17] = b[2];
   }
-  const none = [0, 0, 0];
   /** while driving: a vehicle between the camera and your car is left out, so it never hides the road */
   function veil(x, z, L) {
     const y = sim.S.player;
@@ -435,7 +427,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
       pitch = map.getPitch(),
       b = (map.getBearing() * Math.PI) / 180,
       span = mpp * Math.max(w, h);
-    fpx = h / 2 / Math.tan(D ? D.cam.fov / 2 : ((map.transform.fov || 36.87) * Math.PI) / 360);
+    fpx = D ? h / 2 / Math.tan(D.cam.fov / 2) : focalPx(map);
     W2 = Math.min(w, h) / 2;
     M = V.P.elements;
     if (!org) org = { ...V.origin };
@@ -513,7 +505,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
       try {
         if (map.terrain && map.terrain.exaggeration > 0)
           ground = map.queryTerrainElevation(map.getCenter()) || 0;
-      } catch (e) {
+      } catch {
         /* no elevation yet */
       }
     if (fill(ground)) {
@@ -536,8 +528,9 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
   }
   /** ask for the next frame: about 30 a second on phones to spare the battery, up to 60 elsewhere */
   function again(t0) {
+    // while driving, the car sets the pace
     if (timer || city.C.drive) return;
-    /* while driving, the car sets the pace */ const wait = L.minMs - (performance.now() - t0) - 4;
+    const wait = L.minMs - (performance.now() - t0) - 4;
     if (wait <= 0) map.triggerRepaint();
     else
       timer = setTimeout(() => {
@@ -573,11 +566,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
       if (!v) {
         sim.clear();
         L.drawn = {};
-        try {
-          if (map.getLayer(LIFE_LAYER)) map.removeLayer(LIFE_LAYER);
-        } catch (e) {
-          /* mid-swap */
-        }
+        removeLayer(map, LIFE_LAYER);
       } else if (L.state === 'ready') attach();
       map.triggerRepaint();
     },

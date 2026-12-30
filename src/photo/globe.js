@@ -1,8 +1,8 @@
 /* The Earth from space: a MapLibre custom layer over its own globe, shaded like the Blender render
    (tools/blender/stills.py): NASA colour, relief, sea glint, real cloud cover, city lights on the night
    side and an atmosphere. It hands over to live satellite tiles as you zoom in. */
-import { loadThree, sharedRenderer, takeOver, eyeOf } from '../gl.js';
-import { smooth } from '../util.js';
+import { addLayer3d, eyeOf, loadThree, onGlobe, removeLayer, sharedRenderer, takeOver } from '../gl.js';
+import { loadOnce, smooth } from '../util.js';
 
 export const GLOBE_LAYER = 'photo-globe';
 const FADE = [3.4, 5.0]; // zoom range in which satellite tiles take over
@@ -38,14 +38,8 @@ export function sunFor(eye, look, out) {
 
 export function createGlobe({ map, phone, base = 'assets/photo', onState = () => {} }) {
   const E = { state: 'idle', look: 'day', on: true, clouds: true, frames: 0 };
-  let T,
-    scene,
-    cam,
-    U,
-    loading = null,
-    m1,
-    m2;
-  async function tex(n, srgb) {
+  let T, scene, cam, U, m1, m2;
+  async function tex(n) {
     const im = await new Promise((ok, no) => {
         const i = new Image();
         i.onload = () => ok(i);
@@ -58,13 +52,11 @@ export function createGlobe({ map, phone, base = 'assets/photo', onState = () =>
     t.minFilter = T.LinearMipmapLinearFilter;
     t.anisotropy = phone ? 4 : 8;
     t.needsUpdate = true;
-    void srgb;
     return t;
   }
-  function load() {
-    if (loading) return loading;
-    E.state = 'loading';
-    return (loading = (async () => {
+  const load = loadOnce(
+    async () => {
+      E.state = 'loading';
       T = await loadThree();
       const s = phone ? '4k' : '8k',
         h = phone ? '2k' : '4k';
@@ -128,27 +120,20 @@ export function createGlobe({ map, phone, base = 'assets/photo', onState = () =>
       attach();
       map.triggerRepaint();
       onState(E);
-    })().catch((e) => {
+    },
+    (why) => {
       E.state = 'failed';
-      E.error = String(e.message || e);
-      console.warn('[world] photoreal globe unavailable:', E.error);
+      E.error = why;
+      console.warn('[world] photoreal globe unavailable:', why);
       onState(E);
-    }));
-  }
+    },
+  );
   function attach() {
-    if (E.state !== 'ready' || !E.on) return;
-    try {
-      if (map.getLayer(GLOBE_LAYER)) return;
-      const b = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
-      map.addLayer({ id: GLOBE_LAYER, type: 'custom', renderingMode: '3d', render }, b);
-    } catch (e) {
-      /* style.load calls attach() again */
-    }
+    if (E.state === 'ready' && E.on) addLayer3d(map, { id: GLOBE_LAYER, render });
   }
   function render(gl, args) {
-    const z = map.getZoom(),
-      tr = map.transform;
-    if (!tr.isGlobeRendering || z > FADE[1]) return;
+    const z = map.getZoom();
+    if (!onGlobe(map) || z > FADE[1]) return;
     const f = 1 - smooth(FADE[0], FADE[1], z);
     if (f <= 0) return;
     const P = new T.Matrix4().fromArray(args.defaultProjectionData.mainMatrix),
@@ -179,11 +164,7 @@ export function createGlobe({ map, phone, base = 'assets/photo', onState = () =>
     setOn(v) {
       E.on = v;
       if (!v) {
-        try {
-          if (map.getLayer(GLOBE_LAYER)) map.removeLayer(GLOBE_LAYER);
-        } catch (e) {
-          /* mid-swap */
-        }
+        removeLayer(map, GLOBE_LAYER);
       } else attach();
     },
   };

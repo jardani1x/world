@@ -2,7 +2,8 @@
    Physically based materials with procedural surfaces (metal flake paint, tyre tread, brushed rims, grained seats: all worked out in the
    shader, no pictures), lit by a key light (the sun, or the moon and passing street lamps), a soft fill from the sky and a rim light.
    Drawn after the street life in the same camera, shadow map and sky as the streets. World frame of the parts: the drive's own metres. */
-import { loadThree, sharedRenderer, takeOver } from '../gl.js';
+import { addLayer3d, loadThree, removeLayer, sharedRenderer, takeOver } from '../gl.js';
+import { loadOnce } from '../util.js';
 import { HILLS, COMMON } from '../photo/shaders.js';
 import { SHADE } from '../photo/lifeshaders.js';
 import { CAR } from './physics.js';
@@ -100,24 +101,22 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
     fill,
     rim,
     lamp,
-    wheels = {},
     calipers,
     blurs,
     marks,
     puffs,
     line,
     glow,
-    cast,
     blob,
-    loading = null,
     M4,
     Mq,
     Mv,
     Ms,
     frame = null;
-  const mats = {};
-  function load() {
-    return (loading ||= (async () => {
+  const mats = {},
+    wheels = {};
+  const load = loadOnce(
+    async () => {
       D.state = 'loading';
       T = await loadThree();
       const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
@@ -310,14 +309,13 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
         fragmentShader:
           'uniform float uNight; varying float vS; void main(){ gl_FragColor=vec4(.02,.023,.03,mix(.62,.40,uNight)*vS); }',
       });
-      cast = castable.map(([g, inst]) => {
+      for (const [g, inst] of castable) {
         const q = inst ? new T.InstancedMesh(g, mCast, 4) : new T.Mesh(g, mCast);
         if (inst) q.instanceMatrix = inst.instanceMatrix;
         q.frustumCulled = false;
         q.renderOrder = 0;
         (inst ? root : body).add(q);
-        return q;
-      });
+      }
       blob = new T.Mesh(
         new T.PlaneGeometry(2.9, 5.6, 6, 10).rotateX(-Math.PI / 2),
         new T.ShaderMaterial({
@@ -346,13 +344,13 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
       scene.add(key, key.target, fill, rim, rim.target);
       root.add(lamp);
       setPaint(D.paint);
-    })().catch((e) => {
+    },
+    (why) => {
       D.state = 'failed';
-      D.error = String(e && (e.message || e));
-      loading = null;
-      throw e;
-    }));
-  }
+      D.error = why;
+      console.warn('[world] the car cannot be drawn:', why);
+    },
+  );
   function setPaint(n) {
     D.paint = PAINTS[n] ? n : 'red';
     if (!mats.paint) return;
@@ -601,7 +599,7 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
   }
 
   /* ---------------- one frame ---------------- */
-  /** f: { pose, car, mx, my (the drive's anchor, mercator), lights, brake, dt, hide, lampK, lampAt, steer } */
+  /** f: { pose, car, mx, my (the drive's anchor, mercator), lights, brake, dt, lampK, lampAt, steer } */
   function set(f) {
     frame = f;
   }
@@ -617,9 +615,10 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
         L = i % 2 === 0;
       Mv.fromArray(w.p).applyQuaternion(qb).add(B.o);
       Mq.fromArray(w.q);
+      // axle, to the right, in the car's frame
       const ax = (B.ax ||= new T.Vector3());
       ax.set(0, 1, 0).applyQuaternion(Mq);
-      /* axle, to the right, in the car's frame */ Mq.multiply(L ? B.l : B.r).premultiply(qb);
+      Mq.multiply(L ? B.l : B.r).premultiply(qb);
       M4.compose(Mv, Mq, Ms);
       for (const k in wheels) wheels[k].setMatrixAt(i, M4);
       const st = Math.atan2(ax.z, -ax.x),
@@ -771,17 +770,6 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
       U.tSh.value = sh.map.texture;
       U.uShM.value.copy(sh.matrix);
     }
-    body.visible = !f.hide;
-    for (const k in wheels) wheels[k].visible = !f.hide;
-    calipers.visible = blurs.visible = !f.hide;
-    if (f.hide) {
-      cast.forEach((q) => {
-        if (q.parent === root) q.visible = false;
-      });
-    } else
-      cast.forEach((q) => {
-        q.visible = true;
-      });
     const r = sharedRenderer(T, map, gl);
     r.shadowMap.enabled = false;
     takeOver(r, gl, { tone: T.ACESFilmicToneMapping, exposure: v.exposure });
@@ -792,21 +780,9 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
     D.frames++;
   }
   function attach() {
-    try {
-      if (!D.on || D.state !== 'ready' || map.getLayer(CAR_LAYER)) return;
-      const b = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
-      map.addLayer({ id: CAR_LAYER, type: 'custom', renderingMode: '3d', render }, b);
-    } catch (e) {
-      /* the style is still loading: attach() runs again on style.load */
-    }
+    if (D.state === 'ready' && D.on) addLayer3d(map, { id: CAR_LAYER, render });
   }
-  function detach() {
-    try {
-      if (map.getLayer(CAR_LAYER)) map.removeLayer(CAR_LAYER);
-    } catch (e) {
-      /* mid-swap */
-    }
-  }
+  const detach = () => removeLayer(map, CAR_LAYER);
   return {
     D,
     load,

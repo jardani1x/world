@@ -77,8 +77,7 @@ export function decodeTile(buffer, wanted) {
       skip(t & 7);
       continue;
     }
-    const end = varint() + p,
-      start = p;
+    const end = varint() + p;
     let name = '',
       extent = 4096;
     const keys = [],
@@ -105,7 +104,6 @@ export function decodeTile(buffer, wanted) {
       } else if (f === 5) extent = varint();
       else skip(q & 7);
     }
-    void start;
     const after = p;
     if (!wanted || wanted.includes(name)) {
       const features = [];

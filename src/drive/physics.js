@@ -68,8 +68,7 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
     tmpV = own(v3(0, 0, 0)),
     tmpS = own(v3(0, 0, 0)),
     tmpR = own(new J.RVec3(0, 0, 0)),
-    tmpQ = own(new J.Quat(0, 0, 0, 1)),
-    up = own(v3(0, 1, 0));
+    tmpQ = own(new J.Quat(0, 0, 0, 1));
   tmpV.Set(0, -G, 0);
   sys.SetGravity(tmpV);
   const P = {
@@ -309,15 +308,13 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
         [0.2, 1.02],
         [1, 0.92],
       ]);
-      /* not from 0: a tyre with no hold until it slips flips between spinning and gripping at every step */ curve(
-        w.mLateralFriction,
-        [
-          [0, 0],
-          [4, 1.22],
-          [16, 1.04],
-          [60, 0.9],
-        ],
-      );
+      // not from 0: a tyre with no hold until it slips flips between spinning and gripping at every step
+      curve(w.mLateralFriction, [
+        [0, 0],
+        [4, 1.22],
+        [16, 1.04],
+        [60, 0.9],
+      ]);
       vs.mWheels.push_back(w);
     }
     const cs = new J.WheeledVehicleControllerSettings(),
@@ -486,11 +483,12 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
       let o = P.others.get(c.id);
       const y = heightAt(c.x, c.z);
       if (!o) {
+        // engines and axles sit low: lorries do not topple at a nudge
         const box = made(new J.BoxShapeSettings(size(c.W / 2, c.H / 2 - 0.1, c.L / 2), 0.1)),
           shape = new J.OffsetCenterOfMassShape(box, setV(0, -c.H * 0.24, 0));
         shape.AddRef();
         box.Release();
-        /* engines and axles sit low: lorries do not topple at a nudge */ o = {
+        o = {
           id: c.id,
           L: c.L,
           W: c.W,
@@ -657,9 +655,10 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
     }
     if (!f && !br && !i.hand && Math.abs(fwd) < 0.5) br = 0.25; // it does not creep away on a slope
     c.load = Math.abs(f);
+    // a light foot changes up early
     c.gb.mShiftUpRPM = 2900 + 3000 * c.load;
     c.gb.mShiftDownRPM = 1300 + 900 * c.load;
-    /* a light foot changes up early */ c.braking = br > 0.05 || i.hand > 0.1;
+    c.braking = br > 0.05 || i.hand > 0.1;
     c.ctl.SetDriverInput(f, c.steer, br, i.hand);
     // air drag, and the drag of soft ground
     const share = (k) => c.surf.filter((q, j) => c.touch[j] && q === k).length / 4,
@@ -678,9 +677,9 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
       const w = c.wheels[k];
       c.touch[k] = w.HasContact() ? 1 : 0;
       on += c.touch[k];
+      // how fast the tyre rubs, m/s; Jolt's own slip number is from before friction has acted
       c.slip[k] = c.touch[k] ? Math.abs(w.GetAngularVelocity() * CAR.wheelR - c.fwd) : 0;
-      /* how fast the tyre rubs, m/s; Jolt's own slip number is from before friction has acted */ c.side[k] =
-        c.touch[k] ? Math.abs(w.mLateralSlip) : 0;
+      c.side[k] = c.touch[k] ? Math.abs(w.mLateralSlip) : 0;
     }
     c.air = on ? 0 : c.air + STEP;
     const n = c.now,

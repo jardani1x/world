@@ -1,15 +1,23 @@
 /* Draws the live aircraft: 3D models at their real position, heading, height and tilt, on the globe, the flat map, in the 3D streets
    and in the sky while you drive. Never smaller than a few pixels, and life size once you are close.
    One vertex program places everything on both of MapLibre's projections and blends between them as the globe unrolls. */
-import { loadThree, sharedRenderer, takeOver, eyeOf } from '../gl.js';
+import {
+  addLayer3d,
+  eyeOf,
+  flatMatrix,
+  globeShare,
+  loadThree,
+  onGlobe,
+  removeLayer,
+  sharedRenderer,
+  takeOver,
+} from '../gl.js';
 import { loadModels } from '../photo/models.js';
-import { clamp } from '../util.js';
-import { CIRC } from '../photo/citygen.js';
+import { clamp, loadOnce, mercPerM, mercX, mercY, R_EARTH, RAD } from '../util.js';
 import { shape } from './names.js';
 import { distKm, greatCircle } from './traffic.js';
 export const LIVE_LAYER = 'live-flights';
-const RAD = Math.PI / 180,
-  RE = 6371008.8,
+const RE = R_EARTH,
   STRIDE = 18,
   SEG = 19,
   MODEL_L = 37.72; // the airliner model's length, metres
@@ -127,14 +135,13 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
     scene,
     cam,
     U,
-    sets = {},
     seg,
-    loading = null,
     timer = 0;
-  const o = {},
+  const sets = {}, // model name → its instances
+    o = {},
     grounds = new Map();
-  function load() {
-    return (loading ||= (async () => {
+  const load = loadOnce(
+    async () => {
       L.state = 'loading';
       T = await loadThree();
       const jet = (await loadModels(T, base)).airliner;
@@ -246,23 +253,15 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
       L.state = 'ready';
       attach();
       map.triggerRepaint();
-    })().catch((e) => {
+    },
+    (why) => {
       L.state = 'failed';
-      L.error = String(e && (e.message || e));
-      loading = null;
-      console.warn('[world] live flights cannot be drawn:', L.error);
-      throw e;
-    }));
-  }
+      L.error = why;
+      console.warn('[world] live flights cannot be drawn:', why);
+    },
+  );
   function attach() {
-    if (L.state !== 'ready' || !L.on) return;
-    try {
-      if (map.getLayer(LIVE_LAYER)) return;
-      const b = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id;
-      map.addLayer({ id: LIVE_LAYER, type: 'custom', renderingMode: '3d', render }, b);
-    } catch (e) {
-      /* the style is still loading: attach() runs again on style.load */
-    }
+    if (L.state === 'ready' && L.on) addLayer3d(map, { id: LIVE_LAYER, render });
   }
 
   /** the globe, the streets and their traffic arrive later and would be painted over the aircraft: stay on top of them, below the labels */
@@ -272,7 +271,7 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
         i = l.indexOf(LIVE_LAYER);
       if (i < 0 || !l.some((id, k) => k > i && id.startsWith('photo-'))) return;
       map.moveLayer(LIVE_LAYER, (map.getStyle().layers.find((q) => q.type === 'symbol') || {}).id);
-    } catch (e) {
+    } catch {
       /* between two styles */
     }
   }
@@ -282,22 +281,16 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
   let V = null;
   const F = new Float64Array(16),
     G = new Float64Array(16);
-  const merc = (lon, lat) => [
-      (lon + 180) / 360,
-      0.5 - Math.log(Math.tan(Math.PI / 4 + (clamp(lat, -85.05, 85.05) * RAD) / 2)) / (2 * Math.PI),
-    ],
-    mul = (m, v) => [0, 1, 2, 3].map((r) => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r]);
+  const mul = (m, v) => [0, 1, 2, 3].map((r) => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r]);
   function look(args) {
-    const tr = map.transform,
-      pd = args.defaultProjectionData,
+    const pd = args.defaultProjectionData,
       C = photo.city.C,
       D = C.drive && C.drive.cam && C.view ? C.view : null,
-      ball = !D && !!tr.isGlobeRendering && !!pd.fallbackMatrix,
-      st = map.style && map.style.projection && map.style.projection.transitionState,
-      mix = ball ? clamp(Number.isFinite(st) ? st : 1, 0, 1) : 0,
+      ball = !D && onGlobe(map) && !!pd.fallbackMatrix,
+      mix = ball ? globeShare(map) : 0,
       c = map.getCenter(),
-      org = D ? [C.drive.cx, C.drive.cy] : merc(c.lng, c.lat),
-      s = 1 / (CIRC * Math.cos(c.lat * RAD));
+      org = D ? [C.drive.cx, C.drive.cy] : [mercX(c.lng), mercY(c.lat)],
+      s = mercPerM(c.lat);
     const m = D
       ? D.P.clone().multiply(
           new T.Matrix4().set(
@@ -319,7 +312,7 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
             1,
           ),
         )
-      : new T.Matrix4().fromArray(ball ? pd.fallbackMatrix : pd.mainMatrix);
+      : new T.Matrix4().fromArray(flatMatrix(map, pd));
     m.multiply(new T.Matrix4().makeTranslation(org[0], org[1], 0));
     F.set(m.elements);
     if (ball) G.set(pd.mainMatrix);
@@ -362,10 +355,9 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
     return f ? f.map((v, i) => v + (g[i] - v) * V.mix) : g;
   }
   const point = (lon, lat) => {
-    const [x, y] = merc(lon, lat);
-    let dx = x - V.org[0];
+    let dx = mercX(lon) - V.org[0];
     dx -= Math.round(dx);
-    return { lon, lat, ox: dx, oy: y - V.org[1], s: 1 / (CIRC * Math.cos(lat * RAD)) };
+    return { lon, lat, ox: dx, oy: mercY(lat) - V.org[1], s: mercPerM(lat) };
   };
   /** height to draw at. From above, an airliner at 11 km would be behind your back as soon as you zoom into a town, so heights are squeezed below the eye; in the driving and riding views they are true */
   function lift(h) {
@@ -386,7 +378,7 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
         if (e < 1) t.exaggeration = 1;
         q = map.queryTerrainElevation([lon, lat]) || 0;
         if (e < 1) t.exaggeration = e;
-      } catch (e) {
+      } catch {
         /* no elevation here yet */
       }
       grounds.set(a.hex, (g = { t: now, q }));
@@ -552,6 +544,7 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
       if (!a.ground && (sel || z > 5.5))
         for (let i = tr.length - 1; i >= from; i--) {
           const t = tr[i];
+          // a report it is still catching up with
           if (
             i > tr.length - 3 &&
             (t.lat - o.lat) * Math.cos(o.head * RAD) +
@@ -559,7 +552,7 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
               0
           )
             continue;
-          /* a report it is still catching up with */ const r = point(t.lon, t.lat),
+          const r = point(t.lon, t.lat),
             rh = height(a, t.lon, t.lat, t.alt),
             ra = sel
               ? Math.max(0.25, 0.95 - (tr.length - i) * 0.006)
@@ -669,11 +662,7 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
         if (L.state === 'ready') attach();
       } else {
         L.shown.length = 0;
-        try {
-          if (map.getLayer(LIVE_LAYER)) map.removeLayer(LIVE_LAYER);
-        } catch (e) {
-          /* mid-swap */
-        }
+        removeLayer(map, LIVE_LAYER);
       }
       map.triggerRepaint();
     },
