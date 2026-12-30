@@ -11,7 +11,7 @@ export { buildPhotoStyle } from './photostyle.js';
 export function createPhoto({ map, onChange = () => {} }) {
   const phone = Math.min(screen.width, screen.height) < 820 && matchMedia('(pointer: coarse)').matches, P = { on: false, exaggeration: 1 };
   const globe = createGlobe({ map, phone, onState: onChange }), city = createCity({ map, phone, onState: (c) => { if (c.state === 'failed') standIn(); onChange(); } });
-  const life = createLife({ map, phone, city, onState: onChange }), flights = createFlights({ map, phone }); P.life = true;
+  const life = createLife({ map, phone, city, onState: onChange }), flights = createFlights({ map, phone }); P.life = P.sky = true;
   /** plain extruded buildings when the textured ones cannot load */
   function standIn() { try { if (P.on && city.C.state === 'failed' && map.getLayer(BUILDINGS_ID)) map.setLayoutProperty(BUILDINGS_ID, 'visibility', 'visible'); } catch (e) { /* style mid-swap */ } }
 
@@ -29,8 +29,8 @@ export function createPhoto({ map, onChange = () => {} }) {
 
   /** switch the moving things to match, fetching each part only when it is first needed */
   function moving() {
-    const v = P.on && P.life, z = map.getZoom(); if (life.L.on !== v) life.setOn(v); if (flights.Q.on !== v) flights.setOn(v); if (!v) return;
-    if (life.L.state === 'idle' && z > 8.5) life.load(); if (flights.Q.state === 'idle' && z < 9.7) { flights.Q.state = 'waiting'; Promise.resolve(globe.load()).then(() => flights.load()); }
+    const v = P.on && P.life, z = map.getZoom(); if (life.L.on !== v) life.setOn(v); if (flights.Q.on !== (v && P.sky)) flights.setOn(v && P.sky); life.L.sky = P.sky; if (!v) return;
+    if (life.L.state === 'idle' && z > 8.5) life.load(); if (P.sky && flights.Q.state === 'idle' && z < 9.7) { flights.Q.state = 'waiting'; Promise.resolve(globe.load()).then(() => flights.load()); }
   }
 
   return {
@@ -42,7 +42,9 @@ export function createPhoto({ map, onChange = () => {} }) {
     },
     /** cars, people, animals, birds and planes: on or off */
     setLife(v) { P.life = v; moving(); },
-    onStyleLoad() { if (!P.on) return; globe.attach(); city.attach(); city.update(); if (P.life) { flights.attach(); life.attach(); } standIn(); },
+    /** the simulated airliners make room for the real ones while live flights are on */
+    setSky(v) { P.sky = v; moving(); },
+    onStyleLoad() { if (!P.on) return; globe.attach(); city.attach(); city.update(); if (P.life) { if (P.sky) flights.attach(); life.attach(); } standIn(); },
     /** streets load on approach, so a look at the globe stays light */
     onZoom() { if (P.on && city.C.state === 'idle' && map.getZoom() > 8) city.load(); moving(); },
   };

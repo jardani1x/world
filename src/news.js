@@ -146,7 +146,7 @@ export function mentioning(articles, names) {
 const fmtAge = (iso) => { const d = iso ? new Date(iso) : null; return d && !Number.isNaN(d.getTime()) ? ago(d) : 'at an unknown time'; };
 
 /* ---------------- the panel ---------------- */
-export function createNews({ map, loc, store }) {
+export function createNews({ map, loc, store, onOpen = () => {} }) {
   const panel = $('#news'), btn = $('#btnNews'), list = $('#newsList'), statusEl = $('#newsStatus'), whereEl = $('#newsWhere');
   const chips = $('#newsTiers'), english = $('#newsEnglish'), privacy = $('#newsPrivacy'), liveNote = $('#newsLive');
   const gdelt = createLimiter(NEWS.gapMs);
@@ -170,7 +170,7 @@ export function createNews({ map, loc, store }) {
   function setOpen(open) {
     N.open = open; panel.hidden = !open; btn.setAttribute('aria-pressed', String(open));
     document.body.classList.toggle('news-open', open);
-    if (open) { hint.done(); return; }
+    if (open) { hint.done(); onOpen(); return; }
     N.seq++; if (N.ctrl) N.ctrl.abort(); // drop anything in flight
     N.mode = null; N.waitingNear = false; pin.remove();
   }
@@ -428,6 +428,7 @@ export function createNews({ map, loc, store }) {
   let clickT = 0, dismissing = false;
   document.addEventListener('pointerdown', (e) => { dismissing = !$('#results').hidden && !e.target.closest('.search'); }, true);
   map.on('click', (e) => {
+    if (e.defaultPrevented) { dismissing = false; return; } // the tap was on an aircraft (flights/index.js)
     if (dismissing) { dismissing = false; return; }
     const tr = map.transform;
     if (typeof tr.isPointOnMapSurface === 'function' && !tr.isPointOnMapSurface(e.point)) return;

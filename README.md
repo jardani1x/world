@@ -1,6 +1,6 @@
 # World 3D
 
-A photorealistic 3D map of the whole Earth, built from satellite pictures, OpenStreetMap and textures made in Blender. From space it is a sunlit globe with clouds and city lights. Zoom in and mountains stand up in 3D, then streets rise with textured buildings, trees, water and shadows, in any mapped town. It has dark (night) and light (day) mode, you can **drive a car** through it, it can track your live location with the **Starship + Super Heavy** 3D pin, and it shows **live news** for where you are or wherever you tap.
+A photorealistic 3D map of the whole Earth, built from satellite pictures, OpenStreetMap and textures made in Blender. From space it is a sunlit globe with clouds and city lights. Zoom in and mountains stand up in 3D, then streets rise with textured buildings, trees, water and shadows, in any mapped town. It has dark (night) and light (day) mode, you can **drive a car** through it, it can track your live location with the **Starship + Super Heavy** 3D pin, it shows **live news** for where you are or wherever you tap, and, with a small relay that you run, the **aircraft in the sky right now**.
 
 It is a static site with no build step and no API keys. It uses [MapLibre GL JS](https://maplibre.org) 5.24.1 in globe projection, vector tiles from [OpenFreeMap](https://openfreemap.org), [three.js](https://threejs.org) r160 for the photo view and the pin, satellite pictures from [EOX](https://s2maps.eu) and [NASA GIBS](https://www.earthdata.nasa.gov/gibs), and the [GDELT Project](https://www.gdeltproject.org/)'s news index for headlines.
 
@@ -53,7 +53,7 @@ In the photo view the streets are alive. The walking-person button under ◎ (or
 - **Birds** circle in flocks. Small ones are drawn a little larger when you are high up, so you can see them.
 - **Airliners** cross the sky over any place from zoom 9.6. On the globe, 95 of them (55 on a phone) fly great-circle routes between 58 real airports, sped up and drawn far larger than life.
 
-**All of it is simulated.** It is not live traffic, not real people, and not real flights.
+**All of it is simulated.** It is not live traffic, not real people, and not real flights. For those, see [Live flights](#live-flights).
 
 It keeps the map redrawing, so it uses more battery: about 30 frames a second on a phone, up to 60 on a computer. A device that cannot keep up gets fewer movers. The models add 0.5 MB.
 
@@ -87,7 +87,24 @@ The car button under the walking person (or <kbd>D</kbd>) puts you in a car on t
 
 What it is not: the traffic lights, traffic and people are simulated, speed limits are guessed from the kind of road, and bridges and tunnels lie on the ground. The elevation data has one dot per 10 to 20 m and bumps from roofs, so it is smoothed; small dips and embankments are missing. Do not use it for real directions.
 
-### Made in Blender
+## Live flights
+
+![The list of aircraft, one of them chosen, and riding along behind it, on a phone](docs/flights.jpg)
+<sub>From the tests: the aircraft here are made up and the ground is a stand-in, because the build sandbox reaches neither the feeds nor the satellite server.</sub>
+
+The plane button (or <kbd>F</kbd>), in both looks, shows real aircraft at their reported place, height, heading and speed: on the globe, on the flat map, over the 3D streets, and in the sky while you drive.
+
+**It needs a relay.** The free feeds do not answer web pages, so one small file has to run somewhere of yours and pass them on: [relay/README.md](relay/README.md), about five minutes. Until an address is set, live flights are off and nothing is shown in their place.
+
+- **Tap an aircraft**, or pick one from the list, for its flight, airline, type, registration, height, speed, climb, and where it is going, with the way still to fly dashed on the map. Search covers the aircraft around the middle of the map, by flight (`SQ321` or `SIA321`), registration, type or airline.
+- **Follow** keeps it in the middle; drag to stop. **Ride along** puts the camera behind it: drag to look around, pinch or scroll to move closer, <kbd>Esc</kbd> or **Leave** to get off.
+- **Between reports**, which come every 6 seconds or so, an aircraft is carried on by its last speed, course, turn and climb, and eased onto the next report. After 40 seconds without one it fades, and after 75 it is gone.
+- **Size:** life size close up; from further away it is enlarged to stay visible. Heights are true in the ride and while driving. From above they are squeezed, or an airliner at 11 km would be behind the camera as soon as you zoom into a town.
+- **The simulated airliners** of the photo view make way while live flights are on, so nothing made up flies among the real ones.
+
+What to keep in mind: volunteers run the receivers, so oceans and some countries have gaps, and a wide view shows at most 780 km around its middle. Routes are looked up by flight number and can be missing or wrong; one is only shown when the aircraft really is on it. Aircraft whose owners asked for privacy are drawn without a name. Not for navigation.
+
+## Made in Blender
 
 Everything in `assets/photo` except the Earth pictures, and the car in `assets/drive`, was modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
 
@@ -134,18 +151,21 @@ python3 tools/blender/city.py CITY OUT           # stills of a town (Utrecht), f
   - **If nothing is published yet:** before the Action has run, or for a country with no headlines, the panel falls back to the live search alone, widening area by area until it has 5 stories.
   - **Live:** the open panel re-checks every 10 minutes, and ↻ checks now. **◎ Near me** follows you: after you move about 1 km it looks again, at most every 2 minutes.
   - **Safety:** headlines open the publisher's page in a new tab, are always shown as plain text, and only `http(s)` links are kept.
-- **Mini speedometer:** while location is on, a small dial shows your speed in km/h (bottom-left; on a phone, under the map buttons).
+- **Mini speedometer:** while location is on, a small dial shows your speed in km/h (bottom-left; on a phone, top-left).
   - **Source:** it uses the phone's own GPS speed when the phone reports one. Otherwise it measures distance over the last ~8 seconds of positions, counting movement smaller than the GPS accuracy as standing still, so a parked phone reads 0.
   - **Dial:** the scale picks 0–20, 60, 120, 200, 400 or 1000 km/h to fit the last minute's top speed, and the needle eases to each reading.
   - **No signal:** with no fix for 8 seconds it drops to 0 and dims.
+- **Live flights:** real aircraft in 3D, once you run the relay; see [Live flights](#live-flights).
 - **View link:** the address bar keeps the view as `#view=zoom/lat/lon/bearing/pitch`, so a link opens the same view, and the page reopens where you left it.
 - **Phones:** touch gestures work, the top bar collapses to icons, and the controls are larger.
 
-### Your location stays on your device, except for news near you
+### Your location stays on your device, with two exceptions
 
 Live location, the dot and the Starship use your position only in your browser. While the map follows you, it is kept out of the `#view` link and the saved view. (If you stop following and then save or share a view centred on yourself, that view is yours to share.) Location needs an `https` page or `localhost`.
 
-**News near you** is the one exception. It needs the place's name, so it sends your position, rounded to 2 decimal places (about 1 km), to OpenStreetMap Nominatim, and then that place name to GDELT. It does this only when you ask for news near you, and the panel says so while it is showing. A point you tap on the map is sent the same way, at 3 decimals, but that is a place you picked, not your location. The headline files come from this site and reveal nothing beyond which country's file was loaded. The speedometer works entirely on the device.
+**News near you** needs the place's name, so it sends your position, rounded to 2 decimal places (about 1 km), to OpenStreetMap Nominatim, and then that place name to GDELT. It does this only when you ask for news near you, and the panel says so while it is showing. A point you tap on the map is sent the same way, at 3 decimals, but that is a place you picked, not your location. The headline files come from this site and reveal nothing beyond which country's file was loaded. The speedometer works entirely on the device.
+
+**Live flights**, while they are on, tell the relay where the middle of the map is, rounded to 2 decimal places (about 1 km), so while the map follows you that is about where you are. The relay is yours. It asks the feeds for circles of 100 km or more whose centres lie on a coarse grid, never for your spot. Flight numbers go to the two route lists (adsb.lol and adsbdb) when you choose an aircraft.
 
 ## Controls
 
@@ -160,6 +180,7 @@ Live location, the dot and the Starship use your position only in your browser. 
 | Photo view / drawn map | Photo button | Photo button | <kbd>P</kbd> |
 | Street life on/off (photo view) | walking-person button | walking-person button | <kbd>M</kbd> |
 | Drive (photo view), see [Drive](#drive) | car button | car button | <kbd>D</kbd> |
+| Live flights, see [Live flights](#live-flights) | plane button | plane button | <kbd>F</kbd>, <kbd>Esc</kbd> steps back |
 | Globe / flat map | Globe button | Globe button | <kbd>G</kbd> |
 | News for a place | click the map | tap the map | |
 | News panel on/off | News button | News button | <kbd>N</kbd>, <kbd>Esc</kbd> closes |
@@ -214,6 +235,12 @@ src/
     relief.js         elevation tiles → smooth ground heights (pure; runs in the worker)
     carview.js        the car: procedural materials, lights, shadow, tyre marks, smoke, the line to follow
     hud.js, sound.js  the driving screen and controls; the sound mixer
+  flights/            live flights
+    index.js          the button, the panel, choosing, Follow and Ride along
+    feed.js           asks the relay for the area in view; waits longer when something is wrong
+    traffic.js        reports a few seconds apart → smooth movement, trails, great circles (pure; tested in Node)
+    names.js          aircraft types and airlines; route lookup
+    layer.js          draws them on the globe, the flat map, the streets and the drive
   mapstyle.js         buildStyle(): turns an OpenFreeMap style into this app's style (3D buildings, sky, projection,
                       accuracy circle) before the first frame, for the first load and every theme switch
   theme.js            Auto / Light / Dark: <html data-theme>, theme-color, the segmented control, system changes
@@ -230,15 +257,18 @@ assets/
   starship-block3.glb the Starship + Super Heavy model (by Clarence365, CC BY 4.0)
   photo/              earth/ (NASA), kit/, sky/ and life/ (made in Blender)
   drive/              car.glb (made in Blender) and sound/ (made in Python)
+relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 253 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 343 checks, screenshots to tests/shots/
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
   ground_check.mjs    checks of the sharp ground in Node
   make_satellite.mjs  draws the stand-in satellite pictures next to the real tiles (not real pictures)
   life_check.mjs      checks of the road network and the simulation in Node
   drive_check.mjs     checks of the car, routes, self-driver, hills and sounds in Node
+  flights_check.mjs   checks of the relay (with stand-in feeds), movement, routes and names in Node
+  feed_stub.mjs       stand-in flight feeds for the real relay
   real-tiles/         6 real OpenStreetMap tiles of Utrecht, the Netherlands (© OpenStreetMap contributors, ODbL)
   osm_layers.py, make_real_tiles.mjs   make such tiles for any place from an OpenStreetMap extract
   make_real_tiles.mjs how those were made
@@ -261,7 +291,7 @@ Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` i
 pip install playwright pillow && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 sh tools/fetch_vendor.sh
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | mobile
+python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | flights | mobile
 ```
 
 The test is fully offline. It serves the CDN libraries from `vendor/` and answers OpenFreeMap requests with cut-down *Liberty*-shaped and *Dark*-shaped styles over synthetic tiles: two blocks of towers, at Marina Bay and at Starbase, and a few big water areas. Nominatim (search and reverse) and GDELT are mocked. It checks:
@@ -295,13 +325,17 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 - **Drive:**
   - Without a browser: the car at rest, 0–100, top speed, braking, grass, steering, reversing, walls, rays, crashes, slopes; heights from elevation tiles with damaged dots; roads, walls and routes on real tiles of Utrecht; the navigation mesh going round buildings; 2.2 km of self-driving through town without a touch; finding the way out of yards; traffic stopping and people stepping aside; pitch, loudness and seams of every sound.
   - In the page: nothing fetched early; a start on hilly ground with wheels and picture agreeing; keys, thumbs and the gauge; sound and mute; a route, self-driving and taking over; three views; night; the map restored after; a second drive; the physics missing; the phone's controls clear of each other; the small map.
+- **Flights:**
+  - Without a browser: the relay passing on, trimming and marking reports; sharing one answer; spacing its questions; leaving a feed alone when told to; keys going only to their own feed; stale answers; who may use it and how often; an aircraft moving without jumps, through turns, over the date line and the pole; routes and wrong routes; names; the reader slowing down and recovering.
+  - In the page: off without a relay; good and bad addresses; an aircraft drawn where the feed says; the card; no news opened by the tap; hostile names kept as text; search; Follow; Ride along and back; a change of look and theme; the relay going away; the phone's sheet and ride; in front of the roofs over 3D streets; the real relay in its own process, also with its first feed refusing.
 - **Mobile (390 × 844, dark):** the top bar fits; the globe fits; the Starship on tap; the places panel; the scale bar not covered; news as a bottom sheet with its chips intact; the speedometer clear of the chip, the buttons and the sheet.
 
 ## Known limitations
 
-- **Live tiles were not loaded during development.** The build sandbox could not reach `tiles.openfreemap.org`, so every check above ran on the synthetic fixture. The fixture styles mirror the real ones' structure (checked against the live *Dark* style JSON: vector source `openmaptiles`, a 2D `building` layer and no 3D layer of its own). Real-world colours, labels and the shaded-relief layer of the *Dark* style should still be looked over on the live site. The same goes for the photo view: EOX, NASA GIBS and the elevation tiles were out of reach, so it was tested with stand-in pictures cut from the NASA textures and with real OpenStreetMap tiles of Singapore. It was drawn by a software renderer, so speed on real phones is untested too.
+- **Live tiles were not loaded during development.** The build sandbox could not reach `tiles.openfreemap.org`, so every check above ran on the synthetic fixture. The fixture styles mirror the real ones' structure (checked against the live *Dark* style JSON: vector source `openmaptiles`, a 2D `building` layer and no 3D layer of its own). Real-world colours, labels and the shaded-relief layer of the *Dark* style should still be looked over on the live site. The same goes for the photo view: EOX, NASA GIBS and the elevation tiles were out of reach, so it was tested with stand-in pictures cut from the NASA textures and with real OpenStreetMap tiles of Utrecht. It was drawn by a software renderer, so speed on real phones is untested too.
 - **MapLibre is pinned to 5.24.1**, on purpose. MapLibre 6 (6.21.0 at the time of writing) is ESM-only with a separate worker, and moving to it needs its own testing.
 - **Driving was tested without a graphics chip.** Physics, routes and pictures were checked frame by frame in a headless browser. How smooth it is on a real phone, how it runs on live elevation and satellite tiles, and how the sounds feel by ear were not. A device that falls below about 30 frames a second gets fewer pixels while you drive.
+- **Live flights met the real feed only briefly.** The relay answered with real aircraft from adsb.fi on 30 December 2026, from a Supabase function in Singapore and in the US. The app itself was only tested with stand-in answers. adsb.lol and FlyItalyADSB were never tried. The relay's own address (`/`) shows what each feed last said.
 - The Starship placement on the globe uses `map.transform.getMatrixForModel()`, `isLocationOccluded()` and `map.style.projection.transitionState`. These are the calls MapLibre's own globe + three.js example uses, but they are not formally public. `craft.js` falls back to flat-map placement if a future version drops them.
 - In globe projection, MapLibre 5.24.1's `queryRenderedFeatures()` does not return 3D buildings, even when zoomed in. Nothing in the app needs it today. A future "tap a building" feature would need it, so the test queries buildings on the flat map.
 - Direction of travel comes from GPS (course or successive fixes), not the phone's compass, so it updates only while you move.
@@ -317,6 +351,8 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 > Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/). Tiles and styles by [OpenFreeMap](https://openfreemap.org) in the [OpenMapTiles](https://openmaptiles.org) schema. Search and place names by [Nominatim](https://nominatim.org). The attribution is shown on the map.
 >
 > Headlines: [Google News](https://news.google.com/) RSS, refreshed hourly for this personal, non-commercial project. Live local search: [The GDELT Project](https://www.gdeltproject.org/) (DOC 2.0 API). Both are credited in the news panel. Headlines and articles belong to their publishers; the panel shows titles and links only.
+>
+> Live flights: positions from [adsb.fi](https://adsb.fi) (personal, non-commercial use), [adsb.lol](https://adsb.lol) ([ODbL](https://opendatacommons.org/licenses/odbl/)) or [FlyItalyADSB](https://flyitalyadsb.com) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), whichever answers your relay; the panel names it. Routes: [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) as served by adsb.lol, and [adsbdb](https://www.adsbdb.com).
 >
 > Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 124k triangles (8.0 MB → 1.2 MB) with glTF-Transform. `assets/starship-block3.glb` is shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
 >
