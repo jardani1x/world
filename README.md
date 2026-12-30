@@ -260,7 +260,7 @@ assets/
 relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 340 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 343 checks, screenshots to tests/shots/
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
   ground_check.mjs    checks of the sharp ground in Node
@@ -335,7 +335,7 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 - **Live tiles were not loaded during development.** The build sandbox could not reach `tiles.openfreemap.org`, so every check above ran on the synthetic fixture. The fixture styles mirror the real ones' structure (checked against the live *Dark* style JSON: vector source `openmaptiles`, a 2D `building` layer and no 3D layer of its own). Real-world colours, labels and the shaded-relief layer of the *Dark* style should still be looked over on the live site. The same goes for the photo view: EOX, NASA GIBS and the elevation tiles were out of reach, so it was tested with stand-in pictures cut from the NASA textures and with real OpenStreetMap tiles of Utrecht. It was drawn by a software renderer, so speed on real phones is untested too.
 - **MapLibre is pinned to 5.24.1**, on purpose. MapLibre 6 (6.21.0 at the time of writing) is ESM-only with a separate worker, and moving to it needs its own testing.
 - **Driving was tested without a graphics chip.** Physics, routes and pictures were checked frame by frame in a headless browser. How smooth it is on a real phone, how it runs on live elevation and satellite tiles, and how the sounds feel by ear were not. A device that falls below about 30 frames a second gets fewer pixels while you drive.
-- **Live flights were never run on the real feeds.** The sandbox cannot reach them, so the relay was tested with stand-in answers shaped like the feeds' documentation. The first real answer it sees will be on your computer; its own address (`/`) shows what each feed last said.
+- **Live flights met the real feed only briefly.** The relay answered with real aircraft from adsb.fi on 30 December 2026, from a Supabase function in Singapore and in the US. The app itself was only tested with stand-in answers. adsb.lol and FlyItalyADSB were never tried. The relay's own address (`/`) shows what each feed last said.
 - The Starship placement on the globe uses `map.transform.getMatrixForModel()`, `isLocationOccluded()` and `map.style.projection.transitionState`. These are the calls MapLibre's own globe + three.js example uses, but they are not formally public. `craft.js` falls back to flat-map placement if a future version drops them.
 - In globe projection, MapLibre 5.24.1's `queryRenderedFeatures()` does not return 3D buildings, even when zoomed in. Nothing in the app needs it today. A future "tap a building" feature would need it, so the test queries buildings on the flat map.
 - Direction of travel comes from GPS (course or successive fixes), not the phone's compass, so it updates only while you move.

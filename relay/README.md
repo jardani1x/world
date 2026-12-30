@@ -72,9 +72,14 @@ supabase functions deploy flights --no-verify-jwt
 supabase secrets set FLYITALYADSB_KEY=your-key
 ```
 
-The address is `https://<project>.supabase.co/functions/v1/flights`. Use the key there: the other two feeds count
-questions per internet address, and a cloud address is shared with many others. Cloudflare Workers do not work with
-adsb.fi, which blocks them.
+The address is `https://<project>.supabase.co/functions/v1/flights`. It answered with real aircraft from adsb.fi without
+any key on 30 December 2026. Set the key anyway: the other two feeds count questions per internet address, a cloud
+address is shared with many others, and either feed may turn it away one day.
+
+Supabase pauses free projects that use their database too little for a week, and the relay never uses it. When live
+flights stop, open the project in the Supabase dashboard and resume it.
+
+Cloudflare Workers do not work with adsb.fi, which blocks them.
 
 ## If the panel says something is wrong
 

@@ -16,6 +16,9 @@ export function legOf(airports, ll, track) {
   let best = null, score = Infinity; for (let i = 0; i + 1 < airports.length; i++) { const a = airports[i].ll, b = airports[i + 1].ll, L = distKm(a, b), done = distKm(a, ll), left = distKm(ll, b), off = done + left - L; if (off > Math.max(160, L * 0.22)) continue; const wrong = track === null || left < 60 || done < 60 ? 0 : Math.abs(turn(bearing(ll, b) - track)) / 180; const s = off / Math.max(200, L) + wrong * 1.4; if (wrong > 0.75 && done > 150 && left > 150) continue; if (s < score) { score = s; best = { from: airports[i], to: airports[i + 1], total: L, done, left }; } } return best;
 }
 
+/** callsigns as the radio sends them: "@@@@@@@@" and "00000000" mean none, ".G-EJCH" is G-EJCH */
+const tidy = (s) => { const t = String(s || '').replace(/^[^A-Z0-9]+|[^A-Z0-9-]+/gi, ''); return /^0*$/.test(t) ? '' : t; };
+
 export function createTraffic() {
   const S = { all: new Map(), at: 0, heard: 0 };
   /** rows: the relay's lists (relay/flights.mjs, slim()); now: this device's clock when they arrived, ms */
@@ -23,9 +26,11 @@ export function createTraffic() {
     S.at = now; let n = 0;
     for (const r of rows) {
       const [hex, lat, lon, ft, kt, track, fpm, call, reg, type, cat, squawk, age, flags] = r; if (typeof hex !== 'string' || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || (kt || 0) > 1400 || (ft || 0) > 90000) continue; n++;
-      const t = now - (age || 0) * 1000; let a = S.all.get(hex); const fix = { lat, lon, alt: ft === null || ft === undefined ? null : ft * FT, v: (kt || 0) * KT, track: Number.isFinite(track) ? track : null, up: (fpm || 0) * FT / 60, turn: 0, t };
-      if (!a) S.all.set(hex, a = { hex, fix: null, err: null, trail: [], born: now, seed: parseInt(hex.replace(/\W/g, '').slice(-4), 16) % 997 / 997 || 0.3 }); Object.assign(a, { call: call || a.call || '', reg: reg || a.reg || '', type: type || a.type || '', cat: cat || a.cat || '', squawk: squawk || '', ground: !!(flags & 1), rough: !!(flags & 2), alarm: !!(flags & 4), veiled: !!(flags & 8) }); if (a.veiled) a.call = a.reg = '';
+      const t = now - (age || 0) * 1000; let a = S.all.get(hex); const fix = { lat, lon, alt: ft === null || ft === undefined ? null : ft * FT, v: (kt || 0) * KT, track: Number.isFinite(track) ? track : null, up: (fpm || 0) * FT / 60, turn: 0, t, /* what was really reported; 1: worked out from two positions */ k: { v: Number.isFinite(kt) ? 2 : 0, track: Number.isFinite(track) ? 2 : 0, alt: Number.isFinite(ft) ? 2 : 0, up: Number.isFinite(fpm) ? 2 : 0 } };
+      if (!a) S.all.set(hex, a = { hex, fix: null, err: null, trail: [], born: now, seed: parseInt(hex.replace(/\W/g, '').slice(-4), 16) % 997 / 997 || 0.3 }); Object.assign(a, { call: tidy(call) || a.call || '', reg: reg || a.reg || '', type: type || a.type || '', cat: cat || a.cat || '', squawk: squawk || '', ground: !!(flags & 1), rough: !!(flags & 2), alarm: !!(flags & 4), veiled: !!(flags & 8) }); if (a.veiled) a.call = a.reg = '';
       const old = a.fix; if (old && fix.t <= old.t + 400) continue; // the same report again
+      if (old && !(flags & 1) && (!fix.k.v || !fix.k.track)) { const s = (fix.t - old.t) / 1000, d = distKm([old.lon, old.lat], [lon, lat]) * 1000; if (s >= 4 && s < 70 && d > 80 && d / s < 720) { if (!fix.k.v) { fix.v = d / s; fix.k.v = 1; } if (!fix.k.track) { fix.track = bearing([old.lon, old.lat], [lon, lat]); fix.k.track = 1; } } }
+      if (old) { if (!fix.k.v) { fix.v = old.v; fix.k.v = old.k.v; } if (!fix.k.up) { fix.up = old.up * 0.5; fix.k.up = old.k.up; } if (!fix.k.alt) fix.k.alt = old.k.alt; if (!fix.k.track) fix.k.track = old.k.track; }
       if (fix.track === null) fix.track = old ? old.track : 0; if (fix.alt === null) fix.alt = old ? old.alt : 0;
       if (old) { const gap = (fix.t - old.t) / 1000; if (gap < 20 && fix.v > 30) fix.turn = clamp(turn(fix.track - old.track) / gap, -3.5, 3.5); if (Math.abs(fix.turn) < 0.12) fix.turn = 0; const was = where(a, now, {}); a.fix = fix; a.err = null; const is = where(a, now, {}), dx = wrap(was.lon - is.lon), far = Math.hypot((was.lat - is.lat) * M, dx * M * Math.cos(lat * RAD)); a.err = far > 6000 ? null : { lat: was.lat - is.lat, lon: dx, alt: was.alt - is.alt, head: turn(was.head - is.head), t: now }; if (far > 60000) a.trail = []; } else a.fix = fix;
       const l = a.trail[a.trail.length - 1]; if (!l || Math.hypot((lat - l.lat) * M, wrap(lon - l.lon) * M * Math.cos(lat * RAD)) > 120) { a.trail.push({ lat, lon, alt: fix.alt, t: fix.t }); if (a.trail.length > 420) a.trail = a.trail.filter((_, i, l) => i % 2 || i > l.length / 2) /* keep the recent half in full */; }
@@ -43,8 +48,8 @@ export function createTraffic() {
 
 /* ---------------- words ---------------- */
 const nf = (v) => Math.round(v).toLocaleString('en'); export const words = {
-  alt: (a) => (a.ground ? 'On the ground' : `${nf(Math.round(a.fix.alt / 10) * 10)} m`), altFt: (a) => (a.ground ? '' : `${nf(Math.round(a.fix.alt / FT / 25) * 25)} ft`), speed: (a) => `${nf(a.fix.v * 3.6)} km/h`, speedKt: (a) => `${nf(a.fix.v / KT)} kt`,
-  climb: (a) => (a.ground || Math.abs(a.fix.up) < 1.3 ? 'Level' : `${a.fix.up > 0 ? 'Climbing' : 'Descending'} ${Math.abs(a.fix.up).toFixed(0)} m/s`), arrow: (a) => (a.ground ? '' : a.fix.up > 1.3 ? '↑' : a.fix.up < -1.3 ? '↓' : ''),
+  alt: (a) => (a.ground ? 'On the ground' : !a.fix.k.alt ? '–' : `${nf(Math.round(a.fix.alt / 10) * 10)} m`), altFt: (a) => (a.ground || !a.fix.k.alt ? '' : `${nf(Math.round(a.fix.alt / FT / 25) * 25)} ft`), speed: (a) => (a.fix.k.v ? `${a.fix.k.v < 2 ? 'About ' : ''}${nf(a.fix.v * 3.6)} km/h` : '–'), speedKt: (a) => (a.fix.k.v ? `${nf(a.fix.v / KT)} kt` : 'not reported'),
+  climb: (a) => (!a.ground && !a.fix.k.up ? '–' : a.ground || Math.abs(a.fix.up) < 1.3 ? 'Level' : `${a.fix.up > 0 ? 'Climbing' : 'Descending'} ${Math.abs(a.fix.up).toFixed(0)} m/s`), arrow: (a) => (a.ground ? '' : a.fix.up > 1.3 ? '↑' : a.fix.up < -1.3 ? '↓' : ''),
   head: (d) => `${['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(d / 45) % 8]} (${Math.round(d) % 360}°)`, km: (k) => (k < 10 ? `${k.toFixed(1)} km` : `${nf(k)} km`), time: (s) => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`; },
   alarm: (s) => ({ 7500: 'Squawking 7500 (unlawful interference)', 7600: 'Squawking 7600 (radio failure)', 7700: 'Squawking 7700 (emergency)' }[s] || ''),
 };

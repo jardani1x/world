@@ -866,14 +866,14 @@ with sync_playwright() as p:
 
     # ------------------------------------------------------------------ live flights: a stand-in relay, then the real one with stand-in feeds
     if want('flights'):
-        r = subprocess.run(['node', os.path.join(ROOT, 'tests', 'flights_check.mjs')], capture_output=True, text=True); lines = r.stdout.splitlines(); check('flights: all checks without a browser ran', len(lines) == 46, (len(lines), r.stderr[-300:]))
+        r = subprocess.run(['node', os.path.join(ROOT, 'tests', 'flights_check.mjs')], capture_output=True, text=True); lines = r.stdout.splitlines(); check('flights: all checks without a browser ran', len(lines) == 49, (len(lines), r.stderr[-300:]))
         for line in lines: check(*json.loads(line))
         RELAY = 'https://relay.example'; CORS = {'access-control-allow-origin': '*', 'content-type': 'application/json'}
         PORTS = {'SIN': {'name': 'Changi', 'iata': 'SIN', 'location': 'Singapore', 'lat': 1.3502, 'lon': 103.994}, 'LHR': {'name': 'Heathrow', 'iata': 'LHR', 'location': 'London', 'lat': 51.4706, 'lon': -0.4619}}
         XF = '<b onclick=alert(1)>X'
         def sky():  # hex, lat, lon, ft, kt, track, fpm, call, reg, type, category, squawk, flags
             return {'t0': time.time(), 'mode': 'ok', 'asked': [], 'list': [['76cd01', 1.35, 103.70, 24000, 430, 322, 1500, 'SIA321', '9V-SMA', 'A359', 'A5', '2000', 0], ['76cd02', -0.6, 105.60, 31000, 450, 140, 0, 'SIA322', '9V-SMB', 'A359', 'A5', '2001', 0],
-                    ['c0ffee', 1.20, 103.40, 900, 90, 10, 0, '9VHEL', '9V-HEL', 'EC35', 'A7', '7700', 4], ['ab0001', 1.60, 104.00, 9000, 250, 270, -1200, '', '', 'GLF6', 'A3', '', 8], ['ab0002', 1.00, 103.60, 12000, 300, 90, 0, XF, 'R&D', 'B738', 'A3', '1', 0]]}
+                    ['c0ffee', 1.20, 103.40, 900, 90, 10, 0, '9VHEL', '9V-HEL', 'EC35', 'A7', '7700', 4], ['ab0001', 1.60, 104.00, 9000, 250, 270, -1200, '', '', 'GLF6', 'A3', '', 8], ['ab0002', 1.00, 103.60, 12000, 300, 90, 0, '', XF, 'B738', 'A3', '1', 0]]}
         def fly(s, page):
             def rows():
                 out = []; now = time.time()
