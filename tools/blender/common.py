@@ -1,6 +1,12 @@
 """Shared helpers for the Blender scripts (Blender 5.x as a Python module: pip install bpy)."""
 
-import bpy, math, os, sys, random
+# math, random and sys also serve the scripts that import * from here
+import math  # noqa: F401
+import os
+import random  # noqa: F401
+import sys  # noqa: F401
+
+import bpy
 import numpy as np
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -130,7 +136,7 @@ def material(name, color, index=0, build=None):
     t.nodes.clear()
     nt = NT(t)
     b = nt.n('ShaderNodeBsdfPrincipled', {'Roughness': 1.0, 'Specular IOR Level': 0.0, 'Metallic': 0.0})
-    out = nt.n('ShaderNodeOutputMaterial', {0: b.outputs[0]})
+    nt.n('ShaderNodeOutputMaterial', {0: b.outputs[0]})
     col = build(nt) if build else None
     if col is not None:
         nt.link(col, b.inputs['Base Color'])

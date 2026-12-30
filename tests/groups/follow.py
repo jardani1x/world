@@ -1,21 +1,14 @@
 """Follow me: the car goes where you go."""
 
-import json
 import os
 import re
-import subprocess
 
 from groups.driving import DV, ROAD, begin, frames
-from harness import ROOT, check, km, new_net, open_page, shot
+from harness import ROOT, check, km, new_net, node_checks, open_page, shot
 
 
 def run(browser):
-    r = subprocess.run(
-        ['node', os.path.join(ROOT, 'tests', 'follow_check.mjs')], capture_output=True, text=True
-    )
-    lines = r.stdout.splitlines()
-    check('follow: all checks without a browser ran', len(lines) == 14, (len(lines), r.stderr[-300:]))
-    [check(*json.loads(l)) for l in lines]
+    node_checks('follow')
     GPS = open(os.path.join(ROOT, 'tests', 'play_gps.js')).read()
     LOOK = '__trip.look()'
     CHIP = "document.querySelector('.dv-me').textContent"
@@ -27,7 +20,7 @@ def run(browser):
     ev = page.evaluate
     begin(page)
     h0 = ev('location.hash')
-    L = ev('__trip.go(120, 60, 520, 420)')
+    ev('__trip.go(120, 60, 520, 420)')
     far = ev(LOOK)['apart']
     quiet0 = ev('__listeners()')
     page.click('.dv-f')

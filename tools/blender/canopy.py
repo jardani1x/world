@@ -1,9 +1,9 @@
 """Kit layer 23: a forest seen from above, as a repeating 36 m tile made of the same 3D trees as the sprites.
 The live map draws it wherever the satellite picture shows dense trees; single trees stand on top of it."""
 
-from common import *
 import cv2
 import trees as TR
+from common import *
 
 SIZE = 36.0
 N = 23

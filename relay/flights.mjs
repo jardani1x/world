@@ -208,6 +208,8 @@ function fetchCircle(c, ttl) {
     k.busy = null;
   }));
 }
+/** how much it is keeping, for the tests */
+export const sizes = () => ({ callers: callers.size, circles: kept.size });
 /** memory is for a few towns and a few thousand visitors; whoever asks for more only pushes out the oldest */
 function forgetOldest(map, may = () => true) {
   for (const [key, v] of map) if (may(v)) return map.delete(key);

@@ -11,6 +11,7 @@ import json
 import math
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -29,7 +30,6 @@ CHROME = os.environ.get('CHROME') or (
 SHOTS = os.path.join(ROOT, 'tests', 'shots')
 os.makedirs(SHOTS, exist_ok=True)
 SNAPS = os.path.join(ROOT, 'tests', 'fixtures', 'news')
-import subprocess
 
 subprocess.run(
     [
@@ -74,6 +74,16 @@ results = []
 def check(name, ok, detail=''):
     results.append((name, bool(ok), detail))
     print(('PASS ' if ok else 'FAIL ') + name + (' — ' + str(detail) if detail != '' else ''), flush=True)
+
+
+def node_checks(name, *args):
+    """the checks that need no browser: tests/<name>_check.mjs prints one JSON line for each, and ends with 0 if it got to its end"""
+    r = subprocess.run(
+        ['node', os.path.join(ROOT, 'tests', f'{name}_check.mjs'), *args], capture_output=True, text=True
+    )
+    for line in r.stdout.splitlines():
+        check(*json.loads(line))
+    check(f'{name}: the checks without a browser ran to their end', r.returncode == 0, r.stderr[-300:])
 
 
 def route_cdn(route):
@@ -452,8 +462,10 @@ def open_page(
     ctx=None,
     net=None,
     storage=None,
+    setup=None,
     **ctx_opts,
 ):
+    """setup(page): routes of the test's own, which go before the usual stand-ins"""
     ctx = ctx or browser.new_context(
         viewport={'width': w, 'height': h},
         device_scale_factor=2 if mobile else 1,
@@ -476,6 +488,8 @@ def open_page(
     )
     page.on('pageerror', lambda e: errs.append(f'pageerror: {e}'))
     wire(page, net)
+    if setup:
+        setup(page)
     if storage is not None:
         page.add_init_script(
             f"try {{ localStorage.setItem('world-3d', {json.dumps(json.dumps(storage))}); }} catch (e) {{}}"

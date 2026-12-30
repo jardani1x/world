@@ -3,8 +3,12 @@
 Built from a hand-placed cage that subdivision smooths; lamps, grille, plates and shut lines are pressed onto the finished skin.
 Blender frame: front towards -Y, left +X, up +Z, metres, tyres on Z = 0. glTF frame: front +Z, left +X, up +Y (Jolt's car axes)."""
 
-import math, os, sys
-import bpy, bmesh
+import math
+import os
+import sys
+
+import bmesh
+import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -856,7 +860,7 @@ def join(objs, name, parent):
             by.setdefault(m.name, []).append((o, i))
     for mn, parts in by.items():
         bm = bmesh.new()
-        uvl = bm.loops.layers.uv.new('UVMap')
+        bm.loops.layers.uv.new('UVMap')
         for o, mi in parts:
             t = bmesh.new()
             t.from_mesh(o.data)

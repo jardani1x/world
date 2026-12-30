@@ -1,0 +1,10 @@
+# ruff check . && ruff format .
+line-length = 110
+
+[lint]
+select = ["F", "I"]
+# the Blender scripts share their tools with "from common import *"
+ignore = ["F403", "F405"]
+
+[format]
+quote-style = "preserve"

@@ -204,7 +204,6 @@ def F_slab(bw, sh):
     ac = material('ac', (0.76, 0.76, 0.74), 0)
     dk = material('dk', (0.08, 0.08, 0.08), 0)
     led = material('ledge', (0, 0, 0), 0, noisy((0.70, 0.69, 0.67), W, H, 0.1, 1, 0.3))
-    grille = material('grille', (0.30, 0.30, 0.30), 0)
 
     def f(B, i, j, x, z):
         k = ('s', i % 4, j % 4)

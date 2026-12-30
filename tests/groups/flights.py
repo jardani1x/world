@@ -18,6 +18,7 @@ from harness import (
     idle,
     km,
     new_net,
+    node_checks,
     offset,
     shot,
     wire,
@@ -25,13 +26,7 @@ from harness import (
 
 
 def run(browser):
-    r = subprocess.run(
-        ['node', os.path.join(ROOT, 'tests', 'flights_check.mjs')], capture_output=True, text=True
-    )
-    lines = r.stdout.splitlines()
-    check('flights: all checks without a browser ran', len(lines) == 51, (len(lines), r.stderr[-300:]))
-    for line in lines:
-        check(*json.loads(line))
+    node_checks('flights')
     RELAY = 'https://relay.example'
     CORS = {'access-control-allow-origin': '*', 'content-type': 'application/json'}
     PORTS = {

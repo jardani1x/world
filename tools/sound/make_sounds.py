@@ -6,17 +6,19 @@ numpy makes the raw signal, pedalboard (Spotify's Python audio library) shapes i
 Loops are built as whole numbers of cycles and filtered round the loop (in the frequency domain, or with run-in and run-out
 thrown away), so they repeat without a click. The browser cross-fades the engine loops by speed and load (src/drive/sound.js)."""
 
-import json, os
-import numpy as np, soundfile as sf
+import json
+import os
+
+import numpy as np
+import soundfile as sf
 from pedalboard import (
-    Pedalboard,
     Compressor,
     Distortion,
     HighShelfFilter,
-    HighpassFilter,
-    LowShelfFilter,
     LowpassFilter,
+    LowShelfFilter,
     PeakFilter,
+    Pedalboard,
     Reverb,
 )
 

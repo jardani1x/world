@@ -2,10 +2,13 @@
 usage: city.py CITY_DIR OUT_DIR [day] [dusk] [--width 1920] [--samples 64]        CITY_DIR comes from export_city.mjs
 Real: outlines, heights, roads, water, parks (OpenStreetMap). Invented: facades, roofs, single trees, cars."""
 
-from common import *
-import argparse, json, cv2
-from mathutils import Vector, Matrix
+import argparse
+import json
+
+import cv2
 import trees as TR
+from common import *
+from mathutils import Vector
 
 A = argparse.ArgumentParser()
 A.add_argument('city')
@@ -283,7 +286,6 @@ def base_material(built, box):
 def ground_material(layer, lit):
     m, nt = mat(f'ground{layer}')
     col = spread(nt, layer)
-    em = None
     if layer == 16:
         al, ac, hw, kind = (attr(nt, n) for n in ('al', 'ac', 'hw', 'kind'))
         a = nt.math('ABSOLUTE', ac)

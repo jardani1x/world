@@ -1,20 +1,15 @@
 """The photo view: satellite globe, terrain and Blender-made streets."""
 
-import json
 import os
-import subprocess
 import tempfile
 
 import numpy as np
-from harness import BASE, ROOT, check, idle, mean_lum, new_net, open_page, shot
+from harness import BASE, ROOT, check, idle, mean_lum, new_net, node_checks, open_page, shot
 from PIL import Image
 
 
 def run(browser):
-    for line in subprocess.run(
-        ['node', os.path.join(ROOT, 'tests', 'citygen_check.mjs')], capture_output=True, text=True
-    ).stdout.splitlines():
-        check(*json.loads(line))
+    node_checks('citygen')
     with tempfile.TemporaryDirectory() as raw:  # the stand-in satellite pictures, as plain bytes for Node
         for x, y in ((8425, 5406), (8426, 5406)):
             open(os.path.join(raw, f'{x}_{y}.raw'), 'wb').write(
@@ -22,12 +17,7 @@ def run(browser):
                 .convert('RGB')
                 .tobytes()
             )
-        r = subprocess.run(
-            ['node', os.path.join(ROOT, 'tests', 'ground_check.mjs'), raw], capture_output=True, text=True
-        )
-        lines = r.stdout.splitlines()
-        check('ground: all checks ran', len(lines) == 8, (len(lines), r.stderr[-300:]))
-        [check(*json.loads(l)) for l in lines]
+        node_checks('ground', raw)
     PH = f'{BASE}/index.html?debug&life=off'
     STREET = '16.30/52.06938/5.12402/-28.0/62'
     streets = "__w.photo.city.C.state==='ready' && !__w.photo.city.busy && __w.photo.city.C.grow===1 && __w.photo.city.C.frames>2"
@@ -206,7 +196,7 @@ def run(browser):
     page.wait_for_timeout(3000)
     idle(page)
     z = ev("({ e: __w.map.queryTerrainElevation([8, 46]), layer: !!__w.map.getLayer('me-craft3d') })")
-    im = shot(page, '24_photo_pin_on_terrain')
+    shot(page, '24_photo_pin_on_terrain')
     check(
         'photo: live location and the Starship work on 3D terrain, with no errors',
         z['layer'] and z['e'] > 900 and not errs,

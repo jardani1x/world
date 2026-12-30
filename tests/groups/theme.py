@@ -27,7 +27,7 @@ def run(browser):
         and ids.index('w-3d') > ids.index('building'),
         ids,
     )
-    gd = shot(page, '05_globe_dark')
+    shot(page, '05_globe_dark')
     page.fill('#search', 'to')
     page.wait_for_timeout(200)
     shot(page, '05b_search_dark')

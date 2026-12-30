@@ -6,9 +6,12 @@ light up) and a "limb" (what swings: legs and arms about a pivot, wings that fla
 Codes: 0 fixed · 1 main tint · 2 second tint · 3 skin · 4 hair · 5 glass · 6 headlight · 7 tail light · 8 red lamp · 9 green lamp · 10 strobe · 11 lit cabin
 Limbs: 0 none · 1 swings fore and aft about (pivot x, pivot y) · 2 wing · 3 wags sideways about pivot x · 4 bobs with the step"""
 
+import json
+import struct
+import sys
+
 from common import *
-import json, struct, sys
-from mathutils import Vector, Matrix, noise
+from mathutils import Vector, noise
 
 M = {}
 CUR = []
@@ -215,7 +218,6 @@ def car(L, W, H, hood, belt, nose, a_front, r_front, r_rear, a_rear, tail, wr=0.
         (1, 1, 1),
         1,
     )
-    gl = lambda x, y, k: [(x, y, -k), (x, y, k)]
     b = belt - 0.02
     tw = hw - 0.24
     sw = hw - 0.05

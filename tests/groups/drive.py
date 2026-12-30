@@ -1,21 +1,13 @@
 """The driving simulator."""
 
-import json
-import os
 import re
-import subprocess
 
 from groups.driving import DV, ROAD, begin, frames
-from harness import ROOT, check, idle, mean_lum, new_net, open_page, shot
+from harness import check, idle, mean_lum, new_net, node_checks, open_page, shot
 
 
 def run(browser):
-    r = subprocess.run(
-        ['node', os.path.join(ROOT, 'tests', 'drive_check.mjs')], capture_output=True, text=True
-    )
-    lines = r.stdout.splitlines()
-    check('drive: all checks without a browser ran', len(lines) == 34, (len(lines), r.stderr[-300:]))
-    [check(*json.loads(l)) for l in lines]
+    node_checks('drive')
     CAR = "(() => { const d = __w.drive, c = d.car; return { state: d.D.state, x: c.now.x, y: c.now.y, z: c.now.z, kmh: c.fwd * 3.6, touch: c.touch.join(''), f: c.f, shown: +document.querySelector('.dv-gauge b').textContent, err: d.D.error }; })()"
 
     got = []
@@ -152,7 +144,6 @@ def run(browser):
     q = ev(
         "({ auto: __w.drive.D.auto, odo: __w.drive.D.odo, off: __w.drive.D.pilot.P.off, hits: __w.drive.D.hits, mesh: __w.drive.D.mesh.Q.tiles.size, err: __w.drive.D.error, ms: __w.drive.D.ms })"
     )
-    hits0 = q['hits']
     check(
         'drive: it finds a way through the streets and drives itself there, on its line',
         goal[0]

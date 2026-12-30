@@ -1,7 +1,11 @@
 """Earth textures for the live globe and the Blender render, from NASA imagery (public domain).
 usage: earth_textures.py SRC_DIR   (Albedo.jpg, Bump.jpg, Clouds.png, Ocean.png, night_lights_modified.png: see README)"""
 
-import sys, os, numpy as np, cv2
+import os
+import sys
+
+import cv2
+import numpy as np
 
 os.environ['OPENCV_IO_MAX_IMAGE_PIXELS'] = str(2**40)
 from PIL import Image

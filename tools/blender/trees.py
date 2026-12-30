@@ -5,7 +5,7 @@ Atlas: columns = camera elevation 8, 32, 58, 85 degrees; rows = broadleaf, rain 
 """
 
 from common import *
-from mathutils import Vector, Matrix, noise
+from mathutils import Vector, noise
 
 ELEV = [8, 32, 58, 85]
 CELL = 512
@@ -202,9 +202,7 @@ def main():
             e = math.radians(el)
             span = SPAN * (1.4 if row == 1 else 1.0)
             tgt = Vector((0, 0, 0.5))
-            cam = ortho_camera(
-                s, tgt + Vector((0, -math.cos(e), math.sin(e))) * 5, (math.pi / 2 - e, 0, 0), span
-            )
+            ortho_camera(s, tgt + Vector((0, -math.cos(e), math.sin(e))) * 5, (math.pi / 2 - e, 0, 0), span)
             p = render_passes(s, f'tree{row}{col}')
             al = np.clip(p['alpha'], 0, 1)
             a3 = np.maximum(al, 1e-3)[..., None]

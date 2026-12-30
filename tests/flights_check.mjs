@@ -101,6 +101,7 @@ const SITE = 'https://jardani1x.github.io',
       headers: {
         ...(o.origin === null ? {} : { origin: o.origin || SITE }),
         ...(o.ip ? { 'x-forwarded-for': o.ip } : {}),
+        ...(o.cf ? { 'cf-connecting-ip': o.cf } : {}),
       },
     }),
   ask = async (m, q, o) => {
@@ -345,6 +346,30 @@ const HERE = '?lat=52.1&lon=5.1&r=80';
     'one caller cannot flood it: 60 questions a minute, others are not affected',
     last === 429 && other.status === 200,
     [last, other.status],
+  );
+}
+{
+  const m = await relay();
+  feeds = { fi: () => reply({ ac: [plane()] }), lol: 'down' };
+  let last = 0;
+  // behind Cloudflare, one caller who claims a new address every time
+  for (let i = 0; i < 61; i++) last = (await ask(m, HERE, { ip: `10.0.0.${i}`, cf: '9.9.9.9' })).status;
+  const other = (await ask(m, HERE, { ip: '10.0.0.1', cf: '8.8.8.8' })).status;
+  out('a made-up forwarding address does not get round that limit', last === 429 && other === 200, [
+    last,
+    other,
+  ]);
+  Object.assign(m.LIMITS, { callers: 20, circles: 6 });
+  let bad = 0;
+  for (let i = 0; i < 40; i++) {
+    const r = await ask(m, `?lat=${(i % 16) * 5 - 40}&lon=${i * 4}&r=60`, { ip: `11.0.0.${i}` });
+    if (r.status !== 200) bad++;
+  }
+  const size = m.sizes();
+  out(
+    'it forgets the oldest places and callers, so its memory stays small however many ask',
+    !bad && size.callers <= 20 && size.circles <= 6,
+    { bad, ...size },
   );
 }
 {

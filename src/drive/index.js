@@ -81,7 +81,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     if (libs) return libs;
     const jolt = import('jolt-physics')
       .catch(() => {
-        throw new Error('the car physics could not be fetched. Check the connection, then reload the page');
+        throw new Error('the car physics could not be fetched. Check the connection and try again');
       })
       .then((m) => {
         step();

@@ -1,8 +1,9 @@
 """High-quality stills of the Earth in Cycles, from the same NASA imagery as the live globe.
 usage: earth.py SRC_DIR OUT_DIR [day] [night] [--width 1920] [--samples 96]     SRC_DIR as for earth_textures.py"""
 
-from common import *
 import argparse
+
+from common import *
 from mathutils import Vector
 
 A = argparse.ArgumentParser()

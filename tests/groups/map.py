@@ -79,7 +79,7 @@ def run(browser):
     page.wait_for_timeout(300)
     b1 = shot(page, '02_buildings_light')
     globe_close = ev("!!__w.map.transform.isGlobeRendering")
-    # MapLibre 5.24.1 does not return 3D features from queryRenderedFeatures under the globe projection, so query on the flat map
+    # MapLibre 5.24.2 does not return 3D features from queryRenderedFeatures under the globe projection, so query on the flat map
     ev("__w.map.setProjection({ type: 'mercator' })")
     idle(page)
     page.wait_for_timeout(200)

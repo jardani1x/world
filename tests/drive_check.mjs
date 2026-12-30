@@ -414,8 +414,8 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
       { tried, blocked, bad, longer },
     );
   }
-  const drive = (x, z, hx, hz, l, T, until = () => false) => {
-    // the self-driver in the real car, among real walls and trunks
+  // the self-driver in the real car, among real walls and trunks; after: seconds to go on once it says it is there
+  const drive = (x, z, hx, hz, l, T, until = () => false, after = 0) => {
     const hits = [],
       ph = createPhysics(J, { surfaceAt: st.surface, onHit: (h) => h.kind !== 'ground' && hits.push(h) }),
       done = new Set();
@@ -425,7 +425,8 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
     pilot.follow(l);
     let t = 0,
       off = 0,
-      top = 0;
+      top = 0,
+      there = 0;
     for (; t < T; t += 1 / 60) {
       const n = c.now;
       ph.ground(n.x, n.z);
@@ -446,7 +447,8 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
       ph.step(1 / 60 + 1e-9);
       off = Math.max(off, t > 3 ? pilot.P.off : 0);
       top = Math.max(top, c.speed);
-      if (pilot.P.state === 'there' || until(pilot, t)) break;
+      if (pilot.P.state === 'there') there += 1 / 60;
+      if (there > after || until(pilot, t)) break;
     }
     const out = {
       t: t | 0,
@@ -455,6 +457,8 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
       kmh: Math.round(top * 3.6),
       hits: hits.length,
       stuck: pilot.P.tries,
+      end: f1(Math.hypot(c.now.x - l[l.length - 1].x, c.now.z - l[l.length - 1].z)),
+      last: f2(c.speed),
     };
     ph.destroy();
     return out;
@@ -462,12 +466,13 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
   const d0 = line[0],
     d1 = line[3],
     hl = Math.hypot(d1.x - d0.x, d1.z - d0.z),
-    r1 = drive(d0.x, d0.z, (d1.x - d0.x) / hl, (d1.z - d0.z) / hl, line, 300);
+    r1 = drive(d0.x, d0.z, (d1.x - d0.x) / hl, (d1.z - d0.z) / hl, line, 300, undefined, 12);
   say(
     `the self-driver covers ${Math.round(line[line.length - 1].s)} m of town without touching a thing`,
     r1.state === 'there' && !r1.hits && r1.off < 3.5 && line[line.length - 1].s > 1500,
     r1,
   );
+  say('at the end of its route it stops, and stays there', r1.end < 6 && r1.last < 0.1, [r1.end, r1.last]);
   let back = 0,
     tries = 0,
     shut = 0;

@@ -1,7 +1,11 @@
 """Offline stand-ins for the photo view's tile services: satellite and night-light pictures cut from the site's own NASA
 Earth textures, elevation from the relief, and real OpenStreetMap tiles of Utrecht (tests/real-tiles)."""
 
-import io, math, os, re
+import io
+import math
+import os
+import re
+
 import numpy as np
 from PIL import Image
 

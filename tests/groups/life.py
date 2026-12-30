@@ -1,17 +1,10 @@
 """Street life: traffic, people, animals, birds and planes."""
 
-import json
-import os
-import subprocess
-
-from harness import BASE, ROOT, check, idle, mean_lum, new_net, open_page, shot
+from harness import BASE, check, idle, mean_lum, new_net, node_checks, open_page, shot
 
 
 def run(browser):
-    for line in subprocess.run(
-        ['node', os.path.join(ROOT, 'tests', 'life_check.mjs')], capture_output=True, text=True
-    ).stdout.splitlines():
-        check(*json.loads(line))
+    node_checks('life')
     LF = f'{BASE}/index.html?debug&look=photo'
     CROSS = '18.60/52.07138/5.12204/300.0/58'
     READY = "__w.photo.life.L.state==='ready' && __w.photo.city.C.grow===1 && !__w.photo.city.busy && __w.photo.life.sim.S.cars.length>20 && __w.photo.life.L.frames>6"

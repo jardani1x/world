@@ -5,7 +5,10 @@ for any place: take an extract (.osm.pbf), pick a box, then run tests/make_real_
      python3 tests/osm_layers.py EXTRACT.osm.pbf W,S,E,N OUT.json
 Heights follow OpenMapTiles: the height tag, else levels x 3.66 m, else 5 m. © OpenStreetMap contributors, ODbL."""
 
-import json, re, sys
+import json
+import re
+import sys
+
 import osmium
 
 src, box, out = sys.argv[1], [float(v) for v in sys.argv[2].split(',')], sys.argv[3]

@@ -1,0 +1,29 @@
+# Checks every pull request: style, unused code, the version stamp, and every check that needs no browser (about a minute).
+# The browser tests (tests/run.py) take most of an hour without a graphics card, so those are run by hand.
+name: Checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - name: Fetch the libraries the checks run against
+        run: npm run vendor
+      - run: npm run check

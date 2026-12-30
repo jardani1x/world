@@ -346,7 +346,6 @@ export function createPilot({ mesh = null } = {}) {
     if (gap < 60) v = Math.min(v, Math.max(0, gapV + (gap - 5 - gapV * 1.1) * 0.55));
     held = v < 0.4 && car.v < 0.4 && gap < 8 && !red ? held + dt : v > 2 ? 0 : held;
     if (held > 5 && gap > 0.9) v = 1.8; // someone has to go first: creep, others give way
-    if (P.left < 4 && top === Infinity) v = 0; // there. In Follow me (top is given) the line only ends for now
     const err = v - car.v;
     if (v < 0.4 && car.v < 1.2) {
       out.brake = 0;
