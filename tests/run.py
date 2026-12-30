@@ -2,8 +2,7 @@
 """Headless, fully offline test of the World 3D page: console errors, every control, screenshots.
 
 Setup:  pip install playwright pillow numpy && python -m playwright install chromium   (or CHROME=/path/to/chrome)
-        npm install                       # the libraries the page loads from a CDN, and the test tools
-        sh tools/fetch_vendor.sh          # puts them in vendor/ (CDN requests are answered from there)
+        sh tools/fetch_vendor.sh          # puts the libraries in vendor/ (CDN requests are answered from there)
         node tests/make_tiles.mjs         # synthetic vector tiles (OpenFreeMap requests are answered with them)
 Run:    python3 tests/run.py [group ...]  # no argument: all of them, in the order of GROUPS
 Screenshots land in tests/shots/ (git-ignored).

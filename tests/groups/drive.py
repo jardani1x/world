@@ -95,18 +95,25 @@ def run(browser):
         a['kmh'] > 30 and turn < -0.05 and abs(g['shown'] - g['kmh']) < 3 and not a['err'],
         (round(a['kmh']), round(turn, 2), g['shown'], round(g['kmh'])),
     )
+    # that turn can end against a house or a passing van: back on the road, with the others out of the way
+    ev("__w.drive.act('reset')")
+    ev('__w.photo.life.sim.S.cars.forEach((c) => { c.off_ = true; })')
+    page.keyboard.down('w')
+    frames(page, 45, False)
+    page.keyboard.up('w')
+    fast = ev(CAR)
     page.keyboard.down(' ')
-    frames(page, 170, False, True)
+    frames(page, 120, False, True)
     page.keyboard.up(' ')
     s0 = ev(CAR)
     page.keyboard.down('ArrowDown')
-    frames(page, 80, False, True)
+    frames(page, 40, False, True)
     r = ev(CAR)
     page.keyboard.up('ArrowDown')
     check(
         'drive: the handbrake stops it and the brake then reverses',
-        abs(s0['kmh']) < 6 and r['kmh'] < -5,
-        (round(s0['kmh']), round(r['kmh'])),
+        fast['kmh'] > 15 and abs(s0['kmh']) < 6 and r['kmh'] < -5,
+        (round(fast['kmh']), round(s0['kmh']), round(r['kmh'])),
     )
     snd = ev(
         "(() => { const s = __w.drive.D.sound.S; return { ready: s.ready, err: s.error, levels: s.levels }; })()"
