@@ -27,9 +27,16 @@ export function createFlights({ map, photo, store, onOpen = () => {}, onMove = (
   }
   /** km from the middle of the screen to its edge, more when you look towards the horizon */
   function reach(lat) { const e = map.getContainer(), px = Math.hypot(e.clientWidth, e.clientHeight) / 2; return clamp(px * metresPerPx(lat, map.getZoom()) / 1000 * (1 + map.getPitch() / 38), 70, REACH); }
-  const feed = createFeed({ view, onState: () => { if (X.open) paint(); }, onRows: (rows, now) => { traffic.take(rows, now); if (X.sel && !traffic.S.all.has(X.sel)) lost(); map.triggerRepaint(); if (X.open) paint(); } });
+  const feed = createFeed({ view, onState: () => { credit(); if (X.open) paint(); }, onRows: (rows, now) => { traffic.take(rows, now); if (X.sel && !traffic.S.all.has(X.sel)) lost(); map.triggerRepaint(); if (X.open) paint(); } });
   map.on('moveend', feed.moved); document.addEventListener('visibilitychange', feed.wake); addEventListener('online', feed.wake);
   const chosen = () => (X.sel ? traffic.S.all.get(X.sel) || null : null);
+
+  /** the feeds ask for a credit where their aircraft are shown: in the corner of the map too, not only in the panel */
+  const CREDIT = 'live-flights-credit'; let credited = '';
+  function credit() {
+    const t = X.on && feed.Q.src.length ? `Aircraft: ${feed.Q.src.map((s) => `<a href="${encodeURI(s.url)}" target="_blank" rel="noopener">${s.name.replace(/[^\w. -]/g, '')}</a>`).join(', ')}` : '';
+    try { if (t === credited && (!t || map.getSource(CREDIT))) return; if (map.getLayer(CREDIT)) map.removeLayer(CREDIT); if (map.getSource(CREDIT)) map.removeSource(CREDIT); credited = ''; if (!t) return; map.addSource(CREDIT, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: t }); map.addLayer({ id: CREDIT, type: 'circle', source: CREDIT }, layer.L.state === 'ready' && map.getLayer(LIVE_LAYER) ? LIVE_LAYER : undefined); credited = t; } catch (e) { /* the style is changing: attach() comes back here */ }
+  }
 
   /* ---------------- on and off ---------------- */
   function setOn(v) {
@@ -100,7 +107,7 @@ export function createFlights({ map, photo, store, onOpen = () => {}, onMove = (
   q('.fl-x').addEventListener('click', () => (X.mode === 'ride' ? mode('') : setOpen(false))); q('.fl-off').addEventListener('click', () => { setOn(false); setOpen(false); }); q('.fl-gear').addEventListener('click', () => { X.setup = !X.setup; ui.addr.value = X.relay; put(ui.said, ''); paint(); });
   function setOpen(v) { if (v === X.open) return; X.open = v; panel.hidden = !v; document.body.classList.toggle('flights-open', v); if (v) { onOpen(); X.setup = !X.relay; ui.addr.value = X.relay; paint(); } else { if (X.mode === 'ride') mode(''); } }
   ui.form.addEventListener('submit', async (e) => {
-    e.preventDefault(); const a = cleanAddress(ui.addr.value); ui.said.className = 'fl-said'; if (!ui.addr.value.trim() && X.relay) { setRelay(''); put(ui.said, 'Removed. Live flights are off.'); paint(); return; }
+    e.preventDefault(); const a = cleanAddress(ui.addr.value); ui.said.className = 'fl-said'; if (!ui.addr.value.trim() && X.relay) { const on = X.on; setRelay(''); put(ui.said, X.relay ? 'Back to this site’s own relay.' : 'Removed. Live flights are off.'); if (X.relay) { ui.addr.value = X.relay; if (on) setOn(true); } paint(); return; }
     if (!a) { ui.said.className = 'fl-said bad'; put(ui.said, 'That does not look like an address this page can use. It has to start with https:// (or be on this same device: http://localhost:8788).'); return; }
     ui.go.disabled = true; put(ui.said, 'Asking it…'); const r = await feed.probe(a); ui.go.disabled = false; if (!r.ok) { ui.said.className = 'fl-said bad'; put(ui.said, r.why); return; } put(ui.said, ''); setRelay(a); X.setup = false; setOn(true); paint();
   });
@@ -143,7 +150,7 @@ export function createFlights({ map, photo, store, onOpen = () => {}, onMove = (
   /* on again if it was on last time */
   if (X.relay && saved.flights) setTimeout(() => setOn(true), 0);
   return {
-    X, feed, traffic, layer, view, setOn, setOpen, select, mode, setRelay, paint, toggle: () => btn.click(), close: () => setOpen(false), moving: () => !!X.mode, attach() { layer.attach(); if (X.mode === 'ride') flat(true); }, setTheme: (t) => { layer.L.theme = t; map.triggerRepaint(); },
+    X, feed, traffic, layer, view, setOn, setOpen, select, mode, setRelay, paint, toggle: () => btn.click(), close: () => setOpen(false), moving: () => !!X.mode, attach() { layer.attach(); credit(); if (X.mode === 'ride') flat(true); }, setTheme: (t) => { layer.L.theme = t; map.triggerRepaint(); },
     get far() { return X.on && map.getZoom() < FROM; },
     /** Escape: leave the ride, then the aircraft, then the panel */
     back() { if (X.mode) mode(''); else if (X.open && X.sel) select(null); else if (X.open) setOpen(false); else return false; return true; },

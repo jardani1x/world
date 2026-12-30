@@ -1,6 +1,6 @@
 # World 3D
 
-A photorealistic 3D map of the whole Earth, built from satellite pictures, OpenStreetMap and textures made in Blender. From space it is a sunlit globe with clouds and city lights. Zoom in and mountains stand up in 3D, then streets rise with textured buildings, trees, water and shadows, in any mapped town. It has dark (night) and light (day) mode, you can **drive a car** through it, it can track your live location with the **Starship + Super Heavy** 3D pin, it shows **live news** for where you are or wherever you tap, and, with a small relay that you run, the **aircraft in the sky right now**.
+A photorealistic 3D map of the whole Earth, built from satellite pictures, OpenStreetMap and textures made in Blender. From space it is a sunlit globe with clouds and city lights. Zoom in and mountains stand up in 3D, then streets rise with textured buildings, trees, water and shadows, in any mapped town. It has dark (night) and light (day) mode, you can **drive a car** through it, it can track your live location with the **Starship + Super Heavy** 3D pin, it shows **live news** for where you are or wherever you tap, and the **aircraft in the sky right now**.
 
 It is a static site with no build step and no API keys. It uses [MapLibre GL JS](https://maplibre.org) 5.24.1 in globe projection, vector tiles from [OpenFreeMap](https://openfreemap.org), [three.js](https://threejs.org) r160 for the photo view and the pin, satellite pictures from [EOX](https://s2maps.eu) and [NASA GIBS](https://www.earthdata.nasa.gov/gibs), and the [GDELT Project](https://www.gdeltproject.org/)'s news index for headlines.
 
@@ -94,7 +94,7 @@ What it is not: the traffic lights, traffic and people are simulated, speed limi
 
 The plane button (or <kbd>F</kbd>), in both looks, shows real aircraft at their reported place, height, heading and speed: on the globe, on the flat map, over the 3D streets, and in the sky while you drive.
 
-**It needs a relay.** The free feeds do not answer web pages, so one small file has to run somewhere of yours and pass them on: [relay/README.md](relay/README.md), about five minutes. Until an address is set, live flights are off and nothing is shown in their place.
+**It works through a relay.** The free feeds do not answer web pages, so one small file passes them on: `relay/flights.mjs`. The published site has its own, a Supabase function whose address is `FLIGHTS.relay` in `src/config.js`. To run another one, for a copy of this site or just for yourself, see [relay/README.md](relay/README.md); the sliders button in the panel takes its address. Without a relay, or when it does not answer, no aircraft are shown and the panel says why.
 
 - **Tap an aircraft**, or pick one from the list, for its flight, airline, type, registration, height, speed, climb, and where it is going, with the way still to fly dashed on the map. Search covers the aircraft around the middle of the map, by flight (`SQ321` or `SIA321`), registration, type or airline.
 - **Follow** keeps it in the middle; drag to stop. **Ride along** puts the camera behind it: drag to look around, pinch or scroll to move closer, <kbd>Esc</kbd> or **Leave** to get off.
@@ -155,7 +155,7 @@ python3 tools/blender/city.py CITY OUT           # stills of a town (Utrecht), f
   - **Source:** it uses the phone's own GPS speed when the phone reports one. Otherwise it measures distance over the last ~8 seconds of positions, counting movement smaller than the GPS accuracy as standing still, so a parked phone reads 0.
   - **Dial:** the scale picks 0–20, 60, 120, 200, 400 or 1000 km/h to fit the last minute's top speed, and the needle eases to each reading.
   - **No signal:** with no fix for 8 seconds it drops to 0 and dims.
-- **Live flights:** real aircraft in 3D, once you run the relay; see [Live flights](#live-flights).
+- **Live flights:** real aircraft in 3D; see [Live flights](#live-flights).
 - **View link:** the address bar keeps the view as `#view=zoom/lat/lon/bearing/pitch`, so a link opens the same view, and the page reopens where you left it.
 - **Phones:** touch gestures work, the top bar collapses to icons, and the controls are larger.
 
@@ -165,7 +165,7 @@ Live location, the dot and the Starship use your position only in your browser. 
 
 **News near you** needs the place's name, so it sends your position, rounded to 2 decimal places (about 1 km), to OpenStreetMap Nominatim, and then that place name to GDELT. It does this only when you ask for news near you, and the panel says so while it is showing. A point you tap on the map is sent the same way, at 3 decimals, but that is a place you picked, not your location. The headline files come from this site and reveal nothing beyond which country's file was loaded. The speedometer works entirely on the device.
 
-**Live flights**, while they are on, tell the relay where the middle of the map is, rounded to 2 decimal places (about 1 km), so while the map follows you that is about where you are. The relay is yours. It asks the feeds for circles of 100 km or more whose centres lie on a coarse grid, never for your spot. Flight numbers go to the two route lists (adsb.lol and adsbdb) when you choose an aircraft.
+**Live flights**, while they are on, tell the relay where the middle of the map is, rounded to 2 decimal places (about 1 km), so while the map follows you that is about where you are. The relay is this site's own, or yours if you set one; its host (Supabase) keeps ordinary request logs. It asks the feeds for circles of 100 km or more whose centres lie on a coarse grid, never for your spot. Flight numbers go to the two route lists (adsb.lol and adsbdb) when you choose an aircraft.
 
 ## Controls
 
@@ -260,7 +260,7 @@ assets/
 relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 343 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 349 checks, screenshots to tests/shots/
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
   ground_check.mjs    checks of the sharp ground in Node
@@ -327,7 +327,7 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
   - In the page: nothing fetched early; a start on hilly ground with wheels and picture agreeing; keys, thumbs and the gauge; sound and mute; a route, self-driving and taking over; three views; night; the map restored after; a second drive; the physics missing; the phone's controls clear of each other; the small map.
 - **Flights:**
   - Without a browser: the relay passing on, trimming and marking reports; sharing one answer; spacing its questions; leaving a feed alone when told to; keys going only to their own feed; stale answers; who may use it and how often; an aircraft moving without jumps, through turns, over the date line and the pole; routes and wrong routes; names; the reader slowing down and recovering.
-  - In the page: off without a relay; good and bad addresses; an aircraft drawn where the feed says; the card; no news opened by the tap; hostile names kept as text; search; Follow; Ride along and back; a change of look and theme; the relay going away; the phone's sheet and ride; in front of the roofs over 3D streets; the real relay in its own process, also with its first feed refusing.
+  - In the page: off until the button is tapped, then on through the site's own relay, credited on the map; the setup when there is none; good and bad addresses; an aircraft drawn where the feed says; the card; no news opened by the tap; hostile names kept as text; search; Follow; Ride along and back; a change of look and theme; the relay going away; the phone's sheet and ride; in front of the roofs over 3D streets; the real relay in its own process, also with its first feed refusing.
 - **Mobile (390 × 844, dark):** the top bar fits; the globe fits; the Starship on tap; the places panel; the scale bar not covered; news as a bottom sheet with its chips intact; the speedometer clear of the chip, the buttons and the sheet.
 
 ## Known limitations
@@ -352,7 +352,7 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 >
 > Headlines: [Google News](https://news.google.com/) RSS, refreshed hourly for this personal, non-commercial project. Live local search: [The GDELT Project](https://www.gdeltproject.org/) (DOC 2.0 API). Both are credited in the news panel. Headlines and articles belong to their publishers; the panel shows titles and links only.
 >
-> Live flights: positions from [adsb.fi](https://adsb.fi) (personal, non-commercial use), [adsb.lol](https://adsb.lol) ([ODbL](https://opendatacommons.org/licenses/odbl/)) or [FlyItalyADSB](https://flyitalyadsb.com) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), whichever answers your relay; the panel names it. Routes: [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) as served by adsb.lol, and [adsbdb](https://www.adsbdb.com).
+> Live flights: positions from [adsb.fi](https://adsb.fi) (personal, non-commercial use), [adsb.lol](https://adsb.lol) ([ODbL](https://opendatacommons.org/licenses/odbl/)) or [FlyItalyADSB](https://flyitalyadsb.com) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), whichever answers the relay; the map and the panel name it. Routes: [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) as served by adsb.lol, and [adsbdb](https://www.adsbdb.com).
 >
 > Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 124k triangles (8.0 MB → 1.2 MB) with glTF-Transform. `assets/starship-block3.glb` is shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
 >

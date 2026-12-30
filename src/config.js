@@ -34,10 +34,11 @@ export const NEWS = {
   gdeltPauseMs: 10 * 60e3, // after GDELT fails, leave it alone this long (the headlines still show)
 };
 
-/* Live flights. The free feeds of aircraft positions do not answer web pages, so a small relay has to pass them on:
-   relay/flights.mjs, which you run yourself (relay/README.md). Its https address here switches live flights on for every
-   visitor; left empty, the panel asks for one and keeps it in that browser only. */
-export const FLIGHTS = { relay: '' };
+/* Live flights. The free feeds of aircraft positions do not answer web pages, so a small relay passes them on:
+   relay/flights.mjs (relay/README.md). This is the site's own, a Supabase function; it serves every visitor who taps the
+   plane button. Someone with a relay of their own can put its address in the panel, and it is then used in that browser.
+   Left empty, the panel asks for one. */
+export const FLIGHTS = { relay: 'https://whbuaotkmppyealztkhn.supabase.co/functions/v1/flights' };
 
 /* Places to fly to. ll = [lon, lat]. Coordinates are camera targets, accurate to roughly 100 m.
    z: 'fit' sizes the globe to the screen. */

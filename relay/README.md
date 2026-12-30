@@ -3,7 +3,8 @@
 The free feeds of aircraft positions do not answer web pages directly, so live flights need this one small file running
 somewhere: it asks the feeds and passes the answer on to the site. Nothing to install besides Node 18 or newer, or Docker.
 
-Until the site knows a relay address, live flights stay off.
+The published site, <https://jardani1x.github.io/world/>, already has one, so visitors need none of this. It is for running
+your own: for a copy of the site, or to stop depending on that one.
 
 ## 1. Run it
 
@@ -34,9 +35,10 @@ for the sites in `ORIGINS`, and at most 60 a minute from one visitor.
 
 ## 3. Tell the site
 
-Open the map, tap the plane button, paste the address, tap **Connect**. It is kept in that browser only.
+Open the map, tap the plane button, then the sliders button, paste the address, tap **Connect**. It is kept in that
+browser only. Empty the box and tap **Connect** to go back to the site's own relay.
 
-To switch live flights on for everyone who opens the site, put the address in `FLIGHTS.relay` in
+To use it for everyone who opens the site, put the address in `FLIGHTS.relay` in
 [`src/config.js`](../src/config.js) and push. Read the feeds' terms below first.
 
 ## Settings
