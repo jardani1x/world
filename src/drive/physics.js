@@ -3,7 +3,7 @@
    Frame: metres, x east, y up, z south. The car's own axes are Jolt's: +Z forward, +X left, +Y up. */
 export const CAR = { mass: 1380, halfW: 0.88, halfH: 0.26, halfL: 2.08, wheelR: 0.335, wheelW: 0.225, track: 0.79, front: 1.31, rear: 1.30, hub: 0.02, cabH: 0.24 };
 const STILL = 0, MOVING = 1, OTHER = 2, LAYERS = 3; // object layers: ground and walls · the player's car · other traffic
-const G = 9.81, STEP = 1 / 60;
+const G = 9.81, STEP = 1 / 60, GEARS = [3.45, 2.10, 1.46, 1.10, 0.87, 0.70];
 export const GRIP = { road: 1, pave: 0.96, off: 0.62, wet: 0.35 };
 
 /** loads Jolt once. init: the module's default export; locate: where its .wasm file is */
@@ -59,7 +59,7 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
     for (let i = 0; i < 4; i++) { const f = i < 2, w = new J.WheelSettingsWV(); w.mPosition = setV((i % 2 ? -1 : 1) * CAR.track, CAR.hub, f ? CAR.front : -CAR.rear); w.mRadius = CAR.wheelR; w.mWidth = CAR.wheelW; w.mSuspensionMinLength = 0.12; w.mSuspensionMaxLength = 0.34; w.mSuspensionSpring.mFrequency = f ? 1.75 : 1.85; w.mSuspensionSpring.mDamping = 0.55; w.mMaxSteerAngle = f ? 0.60 : 0; w.mMaxBrakeTorque = f ? 2300 : 1500; w.mMaxHandBrakeTorque = f ? 0 : 3600; w.mInertia = 1.1; w.mAngularDamping = 0.12;
       curve(w.mLongitudinalFriction, [[0, 0.85], [0.06, 1.25], [0.2, 1.02], [1, 0.92]]); /* not from 0: a tyre with no hold until it slips flips between spinning and gripping at every step */ curve(w.mLateralFriction, [[0, 0], [4, 1.22], [16, 1.04], [60, 0.90]]); vs.mWheels.push_back(w); }
     const cs = new J.WheeledVehicleControllerSettings(), e = cs.mEngine, t = cs.mTransmission; e.mMaxTorque = 330; e.mMinRPM = 850; e.mMaxRPM = 6900; e.mInertia = 0.28; e.mAngularDamping = 0.25; curve(e.mNormalizedTorque, [[0, 0.72], [0.25, 0.92], [0.5, 1], [0.8, 0.94], [1, 0.74]]);
-    t.mGearRatios.clear(); for (const r of [3.45, 2.10, 1.46, 1.10, 0.87, 0.70]) t.mGearRatios.push_back(r); t.mReverseGearRatios.clear(); t.mReverseGearRatios.push_back(-3.3); t.mShiftUpRPM = 5900; t.mShiftDownRPM = 2300; t.mSwitchTime = 0.16; t.mClutchReleaseTime = 0.12; t.mSwitchLatency = 0.35; t.mClutchStrength = 12;
+    t.mGearRatios.clear(); for (const r of GEARS) t.mGearRatios.push_back(r); t.mReverseGearRatios.clear(); t.mReverseGearRatios.push_back(-3.3); t.mShiftUpRPM = 5900; t.mShiftDownRPM = 2300; t.mSwitchTime = 0.16; t.mClutchReleaseTime = 0.12; t.mSwitchLatency = 0.35; t.mClutchStrength = 12;
     cs.mDifferentials.clear(); for (const [l, r, q] of [[0, 1, 0.42], [2, 3, 0.58]]) { const d = new J.VehicleDifferentialSettings(); d.mLeftWheel = l; d.mRightWheel = r; d.mDifferentialRatio = 3.75; d.mEngineTorqueRatio = q; d.mLimitedSlipRatio = 1.4; cs.mDifferentials.push_back(d); free(d); } cs.mDifferentialLimitedSlipRatio = 1.4; vs.mController = cs;
     vs.mAntiRollBars.clear(); for (const [l, r, k] of [[0, 1, 1500], [2, 3, 1200]]) { const a = new J.VehicleAntiRollBar(); a.mLeftWheel = l; a.mRightWheel = r; a.mStiffness = k; vs.mAntiRollBars.push_back(a); free(a); }
     const con = new J.VehicleConstraint(b, vs); con.SetVehicleCollisionTester(new J.VehicleCollisionTesterCastCylinder(MOVING, 0.05));
@@ -70,8 +70,8 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
     const car = P.car = { body: b, con, ctl, eng, gb, wheels, axR, axU, input: { throttle: 0, brake: 0, steer: 0, hand: 0 }, steer: 0, dirn: 1, grip: [1, 1, 1, 1], surf: ['road', 'road', 'road', 'road'], prev: mk(), now: mk(), speed: 0, fwd: 0, rpm: 850, gear: 1, load: 0, slip: [0, 0, 0, 0], side: [0, 0, 0, 0], touch: [0, 0, 0, 0], air: 0, v: [0, 0, 0], g: [0, 0] };
     read(car.now); read(car.prev); return car;
   }
-  /** put the car down somewhere, standing still and upright */
-  function place(x, z, hx, hz) { const id = P.car.body.GetID(); BI.SetPositionRotationAndVelocity(id, setR(x, heightAt(x, z) + 0.55, z), setQ(...facing(hx, hz)), own(v3(0, 0, 0)), own(v3(0, 0, 0))); BI.ActivateBody(id); for (const w of P.car.wheels) w.SetAngularVelocity(0); P.car.eng.SetCurrentRPM(850); P.car.gb.Set(0, 0); Object.assign(P.car, { dirn: 1, steer: 0, speed: 0, fwd: 0, v: [0, 0, 0], flipped: 0, air: 0 }); read(P.car.now); read(P.car.prev); }
+  /** put the car down somewhere, upright and standing still, or already rolling at v m/s */
+  function place(x, z, hx, hz, v = 0) { const id = P.car.body.GetID(); BI.SetPositionRotationAndVelocity(id, setR(x, heightAt(x, z) + 0.55, z), setQ(...facing(hx, hz)), setV(hx * v, 0, hz * v), size(0, 0, 0)); BI.ActivateBody(id); const turn = v / CAR.wheelR, shaft = turn * 60 / (2 * Math.PI) * 3.75; let g = 0; if (v > 1) { g = 1; while (g < 6 && shaft * GEARS[g - 1] > 3000) g++; } for (const w of P.car.wheels) w.SetAngularVelocity(turn); P.car.eng.SetCurrentRPM(Math.max(850, g ? shaft * GEARS[g - 1] : 0)); P.car.gb.Set(g, g ? 1 : 0); Object.assign(P.car, { dirn: 1, steer: 0, speed: v, fwd: v, v: [hx * v, 0, hz * v], f: [hx, 0, hz], flipped: 0, air: 0 }); read(P.car.now); read(P.car.prev); }
   function read(o) {
     const c = P.car, p = c.body.GetPosition(), q = c.body.GetRotation(); o.x = p.GetX(); o.y = p.GetY(); o.z = p.GetZ(); o.q = [q.GetX(), q.GetY(), q.GetZ(), q.GetW()];
     for (let i = 0; i < 4; i++) { const m = c.con.GetWheelLocalTransform(i, c.axR, c.axU), t = m.GetTranslation(), r = m.GetRotation().GetQuaternion(); o.w[i].p = [t.GetX(), t.GetY(), t.GetZ()]; o.w[i].q = [r.GetX(), r.GetY(), r.GetZ(), r.GetW()]; }

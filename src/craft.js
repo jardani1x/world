@@ -162,7 +162,7 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
       },
       render(gl, args) {
         const fix = getFix();
-        if (!fix || !ready()) { last = 0; return; }
+        if (!fix || !ready() || document.body.classList.contains('driving')) { last = 0; return; } // while driving, the car is there instead
         const P = clipMatrix(fix.ll, args.defaultProjectionData);
         if (!P) { last = 0; return; }
         const now = performance.now(), dt = last ? Math.min(0.25, (now - last) / 1000) : 1; last = now;

@@ -41,7 +41,9 @@ export function createMesh(R, streets) {
 export function createPilot({ streets, mesh = null }) {
   const P = { line: null, i: 0, left: 0, off: 0, target: null, local: null, stuck: 0, tries: 0, state: '' }; let due = 0, best = 0, still = 0, back = 0, backSteer = 0, held = 0, mode = 1, modeT = 9, jam = 0, lost = 0, jams = 0;
   function follow(line) { P.line = line; P.i = 0; P.local = null; P.stuck = P.tries = 0; due = best = still = back = held = jam = lost = jams = 0; mode = 1; modeT = 9; }
-  function steer(car, dt, gap = 1e3, gapV = 0, red = false) {
+  /** the same drive on a line that was drawn anew: what it is in the middle of goes on */
+  function swap(line) { if (!P.line) { follow(line); return; } P.line = line; P.i = 0; best = 0; }
+  function steer(car, dt, gap = 1e3, gapV = 0, red = false, top = 1e3) { // top: go no faster than this
     const l = P.line, out = { throttle: 0, brake: 1, steer: 0, hand: 0 }; if (!l || !l.length) return out;
     let bi = P.i, bd = Infinity; for (let i = P.i; i < Math.min(l.length, P.i + 60); i++) { const d = Math.hypot(l[i].x - car.x, l[i].z - car.z); if (d < bd) { bd = d; bi = i; } } P.i = bi; P.off = bd; P.left = l[l.length - 1].s - l[bi].s;
     const look = Math.max(5.5, 3.5 + car.v * 0.75), far = Math.max(18, 10 + car.v * 1.6); let t = bi; while (t < l.length - 1 && l[t].s - l[bi].s < look) t++; let e = bi; while (e < l.length - 1 && l[e].s - l[bi].s < far) e++;
@@ -49,7 +51,7 @@ export function createPilot({ streets, mesh = null }) {
     if (bd > 3.5 && P.local && P.local.length > 1) { let rest = Math.min(look, 4.5), q = P.local[0]; for (const p of P.local.slice(1)) { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d >= rest) { aim = { x: q.x + (p.x - q.x) * rest / d, z: q.z + (p.z - q.z) * rest / d }; break; } rest -= d; q = aim = p; } } P.target = aim;
     const dx = aim.x - car.x, dz = aim.z - car.z, d = Math.hypot(dx, dz) || 1, f = (dx * car.hx + dz * car.hz) / d, side = (dx * -car.hz + dz * car.hx) / d; // side > 0: the aim is to the right
     const ang = Math.atan2(side, f), want = Math.atan(2 * 2.61 * Math.sin(ang) / Math.max(d, 3)); out.steer = Math.max(-1, Math.min(1, want / 0.60 * (1 + (car.v / 17) ** 1.7))); if (f < -0.2) out.steer = side >= 0 ? 1 : -1;
-    let v = Math.min(l[bi].v, l[Math.min(l.length - 1, bi + 2)].v); if (bd > 3.5) v = Math.min(v, Math.abs(ang) > 0.5 ? 2.8 : 4.5); if (f < 0.6) v = Math.min(v, 3.5); if (gap < 60) v = Math.min(v, Math.max(0, gapV + (gap - 5 - gapV * 1.1) * 0.55));
+    let v = Math.min(l[bi].v, l[Math.min(l.length - 1, bi + 2)].v); if (bd > 3.5) v = Math.min(v, Math.abs(ang) > 0.5 ? 2.8 : 4.5); if (f < 0.6) v = Math.min(v, 3.5); v = Math.min(v, top); if (gap < 60) v = Math.min(v, Math.max(0, gapV + (gap - 5 - gapV * 1.1) * 0.55));
     held = v < 0.4 && car.v < 0.4 && gap < 8 && !red ? held + dt : v > 2 ? 0 : held; if (held > 5 && gap > 0.9) v = 1.8; // someone has to go first: creep, others give way if (P.left < 4) v = 0;
     const err = v - car.v; if (v < 0.4 && car.v < 1.2) { out.brake = 0; out.hand = 1; /* held still: the brake pedal would select reverse */ } else if (err > 0) { out.brake = 0; out.throttle = Math.min(0.85, 0.34 + car.v * 0.05, 0.12 + err * 0.22); /* a gentle foot when pulling away */ } else { out.throttle = 0; out.brake = err < -0.8 ? Math.min(1, -err * 0.16) : 0; }
     // off the road, often between walls: shunt backwards and forwards until the nose points along the path
@@ -66,5 +68,5 @@ export function createPilot({ streets, mesh = null }) {
     for (let i = P.i + 1; i < l.length && l[i].s - s0 < 900; i++) { let j = i; while (j < l.length - 1 && l[j].s - l[i].s < 22) j++; const t = wrap(dirAt(j) - dirAt(i)); if (Math.abs(t) > 0.7) { let k = i; while (k < j && Math.abs(wrap(dirAt(k) - dirAt(i))) < Math.abs(t) / 2) k++; return { dir: Math.abs(t) > 2.6 ? 'back' : t > 0 ? 'right' : 'left', m: l[k].s - s0 }; } }
     const left = l[l.length - 1].s - s0; return left < 900 ? { dir: 'end', m: left } : { dir: 'on', m: 900 };
   }
-  return { P, follow, steer, turn };
+  return { P, follow, swap, steer, turn };
 }

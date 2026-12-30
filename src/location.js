@@ -71,7 +71,7 @@ export function createLocation({ map }) {
     if (!LOC.on) return;
     const c = pos.coords, now = Date.now();
     // speed: the device's own (Doppler) speed in m/s when it reports one, else null; t: when the fix was taken
-    const fix = { ll: [c.longitude, c.latitude], acc: Math.max(1, c.accuracy || 0), speed: Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : null, t: Number.isFinite(pos.timestamp) ? pos.timestamp : now };
+    const fix = { ll: [c.longitude, c.latitude], acc: Math.max(1, c.accuracy || 0), speed: Number.isFinite(c.speed) && c.speed >= 0 ? c.speed : null, course: Number.isFinite(c.heading) && c.heading >= 0 ? c.heading : null, t: Number.isFinite(pos.timestamp) ? pos.timestamp : now };
     // direction of travel: the device's own course while it is moving, else the bearing since the last clearly separate fix
     if (Number.isFinite(c.heading) && (c.speed == null || c.speed > 0.7)) { LOC.heading = LOC.lastHeading = c.heading; LOC.movedAt = now; LOC.prev = fix; }
     else if (!LOC.prev) LOC.prev = fix;
@@ -98,14 +98,15 @@ export function createLocation({ map }) {
     if (!LOC.fix) setState('wait');
     chip(err.code === 3 ? 'Still looking for your position…' : 'Your position is unavailable right now (no GPS or network fix). Still trying…', 'warn');
   }
-  function start() {
+  /** quiet: only listen; the map does not move to you (the car does: drive/followme.js) */
+  function start(quiet = false) {
     if (!('geolocation' in navigator)) { setState('error'); chip('This browser has no location service.', 'err'); return; }
     if (!window.isSecureContext) { setState('error'); chip('Location needs a secure (https) page.', 'err'); return; }
     // until you move: side-on, nose to the right of the screen
-    Object.assign(LOC, { on: true, follow: true, first: true, fix: null, prev: null, heading: null, lastHeading: (map.getBearing() + 450) % 360 });
+    Object.assign(LOC, { on: true, follow: !quiet, first: !quiet, fix: null, prev: null, heading: null, lastHeading: (map.getBearing() + 450) % 360 });
     craft.resetYaw();
     setState('wait'); chip('Finding your location…');
-    craft.load(); // fetch three.js + the Starship while the GPS warms up
+    if (!quiet) craft.load(); // fetch three.js + the Starship while the GPS warms up
     LOC.watch = navigator.geolocation.watchPosition(onFix, onErr, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
   }
   function stop() {
@@ -120,7 +121,7 @@ export function createLocation({ map }) {
   function stopFollowing() { if (LOC.on && LOC.follow) { LOC.follow = false; setState(LOC.fix ? 'free' : 'wait'); } }
 
   btn.addEventListener('click', () => {
-    if (!LOC.on) return start();
+    if (!LOC.on) return start(false);
     if (LOC.fix && !LOC.follow) { LOC.follow = true; LOC.first = false; centreOnMe(true); setState('follow'); return; }
     stop();
   });
@@ -136,7 +137,9 @@ export function createLocation({ map }) {
   return {
     toggle: () => btn.click(),
     /** turn location on if it is off (never off); the caller hears the fix through onFix */
-    ensureOn() { if (!LOC.on) start(); return LOC.on; },
+    ensureOn({ quiet = false } = {}) { if (!LOC.on) start(quiet); return LOC.on; },
+    /** the map follows you again, from where it is */
+    resume() { if (!LOC.on) return; LOC.follow = true; LOC.first = false; setState(LOC.fix ? 'follow' : 'wait'); craft.load(); },
     onFix(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     getFix: () => LOC.fix,
     isOn: () => LOC.on,
