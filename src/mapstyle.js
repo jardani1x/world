@@ -10,13 +10,27 @@ export const ACC_SOURCE = 'me-acc';
 
 /** plain height-shaded OpenStreetMap buildings, growing out of the ground between z13 and z14 */
 export function buildingsLayer(source, filter, colors) {
-  const h = ['coalesce', ['get', 'render_height'], 6], z0 = CFG.buildingsFrom;
+  const h = ['coalesce', ['get', 'render_height'], 6],
+    z0 = CFG.buildingsFrom;
   return {
-    id: BUILDINGS_ID, type: 'fill-extrusion', source, 'source-layer': 'building', minzoom: z0, filter,
+    id: BUILDINGS_ID,
+    type: 'fill-extrusion',
+    source,
+    'source-layer': 'building',
+    minzoom: z0,
+    filter,
     paint: {
       'fill-extrusion-color': ['interpolate', ['linear'], h, 0, ...colors],
       'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], z0, 0, z0 + 1, h],
-      'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], z0, 0, z0 + 1, ['coalesce', ['get', 'render_min_height'], 0]],
+      'fill-extrusion-base': [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        z0,
+        0,
+        z0 + 1,
+        ['coalesce', ['get', 'render_min_height'], 0],
+      ],
       'fill-extrusion-opacity': 0.95,
       'fill-extrusion-vertical-gradient': true,
     },
@@ -30,7 +44,10 @@ export function buildStyle(next, { theme, projection, accuracyData }) {
 
   // the vector source that carries OSM buildings (OpenMapTiles: source-layer "building")
   const bLayers = layers.filter((l) => l['source-layer'] === 'building');
-  const sourceId = (bLayers[0] && bLayers[0].source) || Object.keys(sources).find((k) => sources[k] && sources[k].type === 'vector') || null;
+  const sourceId =
+    (bLayers[0] && bLayers[0].source) ||
+    Object.keys(sources).find((k) => sources[k] && sources[k].type === 'vector') ||
+    null;
 
   const old = layers.filter((l) => l.type === 'fill-extrusion' && l['source-layer'] === 'building');
   const filter = (old[0] && old[0].filter) || ['!', ['has', 'hide_3d']]; // hide_3d: parts drawn by a parent outline
@@ -38,13 +55,26 @@ export function buildStyle(next, { theme, projection, accuracyData }) {
   // keep the style's stacking: where its own 3D layer was, else under the first label layer, else on top
   let before;
   if (old.length) before = layers.slice(0, layers.indexOf(old[0])).filter((l) => !old.includes(l)).length;
-  else { before = kept.findIndex((l) => l.type === 'symbol'); if (before < 0) before = kept.length; }
+  else {
+    before = kept.findIndex((l) => l.type === 'symbol');
+    if (before < 0) before = kept.length;
+  }
 
   const add = [];
   sources[ACC_SOURCE] = { type: 'geojson', data: accuracyData };
   add.push(
-    { id: 'me-acc-fill', type: 'fill', source: ACC_SOURCE, paint: { 'fill-color': T.accuracy, 'fill-opacity': 0.14 } },
-    { id: 'me-acc-line', type: 'line', source: ACC_SOURCE, paint: { 'line-color': T.accuracy, 'line-opacity': 0.6, 'line-width': 1.2 } },
+    {
+      id: 'me-acc-fill',
+      type: 'fill',
+      source: ACC_SOURCE,
+      paint: { 'fill-color': T.accuracy, 'fill-opacity': 0.14 },
+    },
+    {
+      id: 'me-acc-line',
+      type: 'line',
+      source: ACC_SOURCE,
+      paint: { 'line-color': T.accuracy, 'line-opacity': 0.6, 'line-width': 1.2 },
+    },
   );
   if (sourceId) {
     add.push(buildingsLayer(sourceId, filter, T.buildings));
