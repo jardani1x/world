@@ -138,7 +138,7 @@ const btnDrive = document.createElement('button'); btnDrive.type = 'button'; btn
 btnDrive.innerHTML = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 16.5v-3.3l2-.7 2-4.5a2 2 0 0 1 1.8-1.2h5.4a2 2 0 0 1 1.8 1.2l2 4.5 2 .7v3.3z"/><path d="M6 12.5h12"/><circle cx="7.5" cy="17" r="1.7" fill="currentColor"/><circle cx="16.5" cy="17" r="1.7" fill="currentColor"/></svg>';
 map.addControl({ onAdd() { const d = document.createElement('div'); d.className = 'maplibregl-ctrl maplibregl-ctrl-group w-lifebox'; d.appendChild(btnDrive); return d; }, onRemove() {} }, 'top-right');
 let tellT = 0; function tell(msg) { showStatus(msg); $('#status').classList.toggle('tip', !!msg); clearTimeout(tellT); tellT = setTimeout(() => { showStatus(''); $('#status').classList.remove('tip'); }, 5200); }
-drive = createDrive({ map, photo, store, tell, onChange: (d) => {
+drive = createDrive({ map, photo, store, gps: loc, tell, onChange: (d) => {
   // the scale bar reads the ground's depth back from the graphics chip on every move: far too slow for driving, or for following an aircraft
   if (d.state === 'off') { if (!map.hasControl(scaleBar)) map.addControl(scaleBar, 'bottom-left'); } else if (map.hasControl(scaleBar)) map.removeControl(scaleBar);
   if (d.state === 'loading') { loc.stopFollowing(); if (news.N.open) news.close(); flights.mode(''); flights.close(); $('#places').hidden = true; } if (d.state === 'off' && ready) { writeHash(); updateHint(); } } });

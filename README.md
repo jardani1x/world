@@ -72,6 +72,7 @@ The car button under the walking person (or <kbd>D</kbd>) puts you in a car on t
 | Brake, then reverse | left pedal | <kbd>S</kbd> or ↓ | left trigger |
 | Handbrake · horn | the two small buttons | <kbd>Space</kbd> · <kbd>H</kbd> | A · X |
 | Self-driving | wheel button | <kbd>T</kbd> | Back |
+| Follow me | the button under the small map | <kbd>F</kbd> | |
 | Go somewhere | tap the small map, then a street | | |
 | View: behind, high, bonnet | camera button | <kbd>C</kbd> | Y |
 | Lights · sound · paint | buttons | <kbd>L</kbd> · <kbd>M</kbd> · <kbd>V</kbd> | left bumper |
@@ -84,6 +85,20 @@ The car button under the walking person (or <kbd>D</kbd>) puts you in a car on t
 - **The look:** the car was modelled in Blender (`tools/blender/drivecar.py`), an original design. Its materials are physically based and every surface is worked out in the shader, without pictures: metal-flake paint under clear coat, tyre tread and side walls, brushed rims, grained seats, mud after a drive over grass. The sun is the key light, dimmed by the same shadow map as the streets; the sky fills and a rim light picks out the edges. At night the lights are the headlamps and passing street lamps.
 - **The sounds** are synthesised in Python (`tools/sound/make_sounds.py`: numpy and Spotify's [pedalboard](https://github.com/spotify/pedalboard)), with no recordings: seven engine loops from 900 to 6,300 rpm, blended live by revs and load, plus tyres, gravel, wind, horn, bumps and crashes.
 - **The street reacts.** Traffic stops behind you and honks if you block it. People and animals step aside: nobody on foot can be hit. Motorbikes stay away while you drive.
+
+#### Follow me
+
+![The car following someone through town by day, and just started at night, on a phone](docs/follow_me.jpg)
+<sub>From the tests: the position is played back, nobody was being followed.</sub>
+
+Tap **Follow me** while you are in the car and it goes where you go in real life, on foot or as a passenger. **Never use it while you are driving a real vehicle.** If you are somewhere else in the world, the drive moves there first.
+
+- **It drives; it is not dragged along.** Each position from your device is matched to the streets, weighing how far each road is, which way it runs, how fast you go, and whether you could have come from the last road. The self-driver then takes the car there. It ignores the simulated traffic lights, and simulated cars make way.
+- **It stays a little behind you on purpose:** about two seconds, plus a car's length. GPS arrives once a second, so this is how it sees you turn before it gets to the corner. When you stop, it pulls up next to you.
+- **It jumps** when driving there would take too long: after a wrong guess between two roads, when you come out of the underground, or when GPS leaps.
+- **Off the roads:** on foot over open ground it comes along, round buildings and trees. In a train or on water it waits at the nearest road and catches up in jumps.
+- **The line at the bottom** says what it knows: your speed, how exact the position is, or how long GPS has been silent. You are the green dot on the small map. After about 10 seconds without GPS on the way, as in a tunnel, the car slows and stops until you are back.
+- **Touch a key, the self-driving button or a street on the small map** and you have the car back.
 
 What it is not: the traffic lights, traffic and people are simulated, speed limits are guessed from the kind of road, and bridges and tunnels lie on the ground. The elevation data has one dot per 10 to 20 m and bumps from roofs, so it is smoothed; small dips and embankments are missing. Do not use it for real directions.
 
@@ -98,6 +113,7 @@ The plane button (or <kbd>F</kbd>), in both looks, shows real aircraft at their 
 
 - **Tap an aircraft**, or pick one from the list, for its flight, airline, type, registration, height, speed, climb, and where it is going, with the way still to fly dashed on the map. Search covers the aircraft around the middle of the map, by flight (`SQ321` or `SIA321`), registration, type or airline.
 - **Follow** keeps it in the middle; drag to stop. **Ride along** puts the camera behind it: drag to look around, pinch or scroll to move closer, <kbd>Esc</kbd> or **Leave** to get off.
+- **The speedometer turns into a cockpit display** in both: speed on the left in knots with km/h under it, height on the right in feet with metres, climb in feet per minute, heading along the bottom, and the horizon. The speed is over the ground, marked GS as in a cockpit, because the speed through the air is not in the feed. Bank and pitch are not reported either: they are worked out from its turn and climb. Anything an aircraft does not report shows an amber flag. Your own speedometer comes back when you leave.
 - **Between reports**, which come every 6 seconds or so, an aircraft is carried on by its last speed, course, turn and climb, and eased onto the next report. After 40 seconds without one it fades, and after 75 it is gone.
 - **Size:** life size close up; from further away it is enlarged to stay visible. Heights are true in the ride and while driving. From above they are squeezed, or an airliner at 11 km would be behind the camera as soon as you zoom into a town.
 - **The simulated airliners** of the photo view make way while live flights are on, so nothing made up flies among the real ones.
@@ -161,7 +177,7 @@ python3 tools/blender/city.py CITY OUT           # stills of a town (Utrecht), f
 
 ### Your location stays on your device, with two exceptions
 
-Live location, the dot and the Starship use your position only in your browser. While the map follows you, it is kept out of the `#view` link and the saved view. (If you stop following and then save or share a view centred on yourself, that view is yours to share.) Location needs an `https` page or `localhost`.
+Live location, the dot and the Starship use your position only in your browser. While the map follows you, it is kept out of the `#view` link and the saved view. **Follow me** works in your browser as well: your position goes nowhere else, and leaving the car keeps it out of the link. As with any map, the services that send the map tiles can tell which area you are looking at. (If you stop following and then save or share a view centred on yourself, that view is yours to share.) Location needs an `https` page or `localhost`.
 
 **News near you** needs the place's name, so it sends your position, rounded to 2 decimal places (about 1 km), to OpenStreetMap Nominatim, and then that place name to GDELT. It does this only when you ask for news near you, and the panel says so while it is showing. A point you tap on the map is sent the same way, at 3 decimals, but that is a place you picked, not your location. The headline files come from this site and reveal nothing beyond which country's file was loaded. The speedometer works entirely on the device.
 
@@ -232,11 +248,13 @@ src/
     physics.js        the car, walls and crashes in Jolt Physics (pure; tested in Node)
     streets.js        what lies under and around the car, and routes over the road network (pure; tested in Node)
     nav.js            the Recast navigation mesh and the self-driver (pure; tested in Node)
+    followme.js       Follow me: your GPS matched to the streets, and where the car should be (pure; tested in Node)
     relief.js         elevation tiles → smooth ground heights (pure; runs in the worker)
     carview.js        the car: procedural materials, lights, shadow, tyre marks, smoke, the line to follow
     hud.js, sound.js  the driving screen and controls; the sound mixer
   flights/            live flights
     index.js          the button, the panel, choosing, Follow and Ride along
+    pfd.js            the cockpit display
     feed.js           asks the relay for the area in view; waits longer when something is wrong
     traffic.js        reports a few seconds apart → smooth movement, trails, great circles (pure; tested in Node)
     names.js          aircraft types and airlines; route lookup
@@ -260,13 +278,15 @@ assets/
 relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 349 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 384 checks, screenshots to tests/shots/
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
   ground_check.mjs    checks of the sharp ground in Node
   make_satellite.mjs  draws the stand-in satellite pictures next to the real tiles (not real pictures)
   life_check.mjs      checks of the road network and the simulation in Node
   drive_check.mjs     checks of the car, routes, self-driver, hills and sounds in Node
+  follow_check.mjs    trips with a drifting GPS on real streets, followed by the simulated car, in Node
+  play_gps.js         a stand-in GPS and someone to carry it, for the page
   flights_check.mjs   checks of the relay (with stand-in feeds), movement, routes and names in Node
   feed_stub.mjs       stand-in flight feeds for the real relay
   real-tiles/         6 real OpenStreetMap tiles of Utrecht, the Netherlands (© OpenStreetMap contributors, ODbL)
@@ -291,7 +311,7 @@ Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` i
 pip install playwright pillow && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 sh tools/fetch_vendor.sh
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | flights | mobile
+python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | follow | flights | mobile
 ```
 
 The test is fully offline. It serves the CDN libraries from `vendor/` and answers OpenFreeMap requests with cut-down *Liberty*-shaped and *Dark*-shaped styles over synthetic tiles: two blocks of towers, at Marina Bay and at Starbase, and a few big water areas. Nominatim (search and reverse) and GDELT are mocked. It checks:
@@ -325,9 +345,12 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 - **Drive:**
   - Without a browser: the car at rest, 0–100, top speed, braking, grass, steering, reversing, walls, rays, crashes, slopes; heights from elevation tiles with damaged dots; roads, walls and routes on real tiles of Utrecht; the navigation mesh going round buildings; 2.2 km of self-driving through town without a touch; finding the way out of yards; traffic stopping and people stepping aside; pitch, loudness and seams of every sound.
   - In the page: nothing fetched early; a start on hilly ground with wheels and picture agreeing; keys, thumbs and the gauge; sound and mute; a route, self-driving and taking over; three views; night; the map restored after; a second drive; the physics missing; the phone's controls clear of each other; the small map.
+- **Follow me:**
+  - Without a browser: 15 trips with a GPS that drifts, over real streets and with the real car physics: town rides with stops, a poor GPS without speed, a tunnel, walking, turning back, open ground, a train, a leap, a motorway, sitting still; positions that are vague or late; telling walking from riding.
+  - In the page: nothing asked before the tap; starting where you are, also when that is elsewhere; the warning; staying behind you at your speed; stopping next to you; silence; taking the wheel; location refused; the link staying free of your position; the phone's layout.
 - **Flights:**
   - Without a browser: the relay passing on, trimming and marking reports; sharing one answer; spacing its questions; leaving a feed alone when told to; keys going only to their own feed; stale answers; who may use it and how often; an aircraft moving without jumps, through turns, over the date line and the pole; routes and wrong routes; names; the reader slowing down and recovering.
-  - In the page: off until the button is tapped, then on through the site's own relay, credited on the map; the setup when there is none; good and bad addresses; an aircraft drawn where the feed says; the card; no news opened by the tap; hostile names kept as text; search; Follow; Ride along and back; a change of look and theme; the relay going away; the phone's sheet and ride; in front of the roofs over 3D streets; the real relay in its own process, also with its first feed refusing.
+  - In the page: off until the button is tapped, then on through the site's own relay, credited on the map; the setup when there is none; good and bad addresses; an aircraft drawn where the feed says; the card; no news opened by the tap; hostile names kept as text; search; Follow; Ride along and back; the cockpit display against what the feed says, on a computer and a phone; a change of look and theme; the relay going away; the phone's sheet and ride; in front of the roofs over 3D streets; the real relay in its own process, also with its first feed refusing.
 - **Mobile (390 × 844, dark):** the top bar fits; the globe fits; the Starship on tap; the places panel; the scale bar not covered; news as a bottom sheet with its chips intact; the speedometer clear of the chip, the buttons and the sheet.
 
 ## Known limitations
@@ -335,6 +358,7 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 - **Live tiles were not loaded during development.** The build sandbox could not reach `tiles.openfreemap.org`, so every check above ran on the synthetic fixture. The fixture styles mirror the real ones' structure (checked against the live *Dark* style JSON: vector source `openmaptiles`, a 2D `building` layer and no 3D layer of its own). Real-world colours, labels and the shaded-relief layer of the *Dark* style should still be looked over on the live site. The same goes for the photo view: EOX, NASA GIBS and the elevation tiles were out of reach, so it was tested with stand-in pictures cut from the NASA textures and with real OpenStreetMap tiles of Utrecht. It was drawn by a software renderer, so speed on real phones is untested too.
 - **MapLibre is pinned to 5.24.1**, on purpose. MapLibre 6 (6.21.0 at the time of writing) is ESM-only with a separate worker, and moving to it needs its own testing.
 - **Driving was tested without a graphics chip.** Physics, routes and pictures were checked frame by frame in a headless browser. How smooth it is on a real phone, how it runs on live elevation and satellite tiles, and how the sounds feel by ear were not. A device that falls below about 30 frames a second gets fewer pixels while you drive.
+- **Follow me was tested with made-up positions only,** never by someone walking or riding with a phone. In the tests it stayed on the right road for 95 to 100% of a town trip with ordinary GPS, and about 79% with poor GPS that reports no speed. Tall buildings, bridges over other roads and car parks will be harder. A browser stops sending positions when the phone is locked or shows another app; the car catches up when you come back.
 - **Live flights met the real feed only briefly.** The relay answered with real aircraft from adsb.fi on 30 December 2026, from a Supabase function in Singapore and in the US. The app itself was only tested with stand-in answers. adsb.lol and FlyItalyADSB were never tried. The relay's own address (`/`) shows what each feed last said.
 - The Starship placement on the globe uses `map.transform.getMatrixForModel()`, `isLocationOccluded()` and `map.style.projection.transitionState`. These are the calls MapLibre's own globe + three.js example uses, but they are not formally public. `craft.js` falls back to flat-map placement if a future version drops them.
 - In globe projection, MapLibre 5.24.1's `queryRenderedFeatures()` does not return 3D buildings, even when zoomed in. Nothing in the app needs it today. A future "tap a building" feature would need it, so the test queries buildings on the flat map.

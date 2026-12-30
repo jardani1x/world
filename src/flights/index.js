@@ -7,6 +7,7 @@ import { createTraffic, distKm, legOf, words } from './traffic.js';
 import { createFeed, cleanAddress } from './feed.js';
 import { createRoutes, airline, flightNo, shape, typeName } from './names.js';
 import { createLayer, LIVE_LAYER } from './layer.js';
+import { createPfd } from './pfd.js';
 export { LIVE_LAYER };
 const RAD = Math.PI / 180, REACH = 780, FROM = 4;
 const PLANE = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M12 2.2c.9 0 1.5 1.2 1.5 2.7v4.3l7.3 4.6v2l-7.3-2.3v4.6l2.1 1.6v1.6L12 20.3l-3.6 1v-1.6l2.1-1.6v-4.6L3.2 15.8v-2l7.3-4.6V4.9c0-1.5.6-2.7 1.5-2.7z"/></svg>';
@@ -65,7 +66,7 @@ export function createFlights({ map, photo, store, onOpen = () => {}, onMove = (
     if (m === X.mode) return; if (m && !chosen()) return; const was = X.mode; X.mode = m; cancelAnimationFrame(raf); raf = 0; layer.L.ride = layer.L.true3d = m === 'ride'; document.body.classList.toggle('riding', m === 'ride');
     if (m === 'ride') { before = { zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() }; Object.assign(ride, { yaw: 0, tilt: 15, back: 5.5 }); parts.forEach((p) => map[p] && map[p].disable()); map.stop(); flat(true); const at = map.getContainer().querySelector('.maplibregl-ctrl-attrib.maplibregl-compact-show'); if (at && (narrow() || innerHeight < 460)) { at.classList.remove('maplibregl-compact-show'); at.removeAttribute('open'); } }
     if (was === 'ride') { flat(false); parts.forEach((p) => map[p] && map[p].enable()); const a = chosen(), p = a && traffic.where(a, Date.now(), {}), c = p ? [p.lon, p.lat] : map.getCenter(); map.easeTo({ center: c, zoom: clamp(before.zoom, 6.5, 13), pitch: Math.min(before.pitch, 60), bearing: before.bearing, offset: sheet(), duration: reducedMotion() ? 0 : 900, essential: true }); }
-    onMove(m || 'free'); if (m) step(); paint();
+    onMove(m || 'free'); if (m) step(); paint(); cockpit();
   }
   /** move the camera with the aircraft */
   function step() {
@@ -81,6 +82,16 @@ export function createFlights({ map, photo, store, onOpen = () => {}, onMove = (
     const up = Math.max(12, h + B * Math.sin(t) - (map.getCenterElevation() || 0)) * s, ahead = up / Math.tan(t) - B * Math.cos(t) * s, x = (p.lon + 180) / 360 + Math.sin(br) * ahead, y = clamp(0.5 - Math.log(Math.tan(Math.PI / 4 + p.lat * RAD / 2)) / (2 * Math.PI) - Math.cos(br) * ahead, 0.001, 0.999);
     return { center: [((x * 360) % 360 + 360) % 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD], bearing: b, pitch: 90 - ride.tilt, zoom: clamp(Math.log2(ctc * Math.sin(t) / up / 512), 1, map.getMaxZoom()) };
   }
+  /* ---------------- the flight speedometer: a cockpit display while you follow or ride along ---------------- */
+  const pfd = createPfd(), stand = el('div'); stand.id = 'pfd'; stand.hidden = true; document.body.append(stand); let dial = 0;
+  /** what the instruments read: only what the aircraft reports; null where it reports nothing */
+  function readings(a, now) { const p = traffic.where(a, now, {}), k = a.fix.k; return { name: label(a), v: a.ground || k.v ? a.fix.v : null, about: k.v === 1, alt: a.ground ? 0 : k.alt ? p.alt : null, head: k.track ? p.head : null, roll: p.roll, pitch: p.pitch, up: a.fix.up, climb: !!k.up, ground: a.ground, old: (now - a.fix.t) / 1000 }; }
+  function cockpit() {
+    const a = chosen(), on = !!X.mode && !!a; document.body.classList.toggle('chasing', on); if (!on) { cancelAnimationFrame(dial); dial = 0; stand.hidden = true; panel.classList.remove('cockpit'); return; }
+    const seat = () => { const home = X.mode === 'ride' || narrow() ? C.pfd : stand; stand.hidden = home !== stand; panel.classList.toggle('cockpit', home !== stand); if (pfd.el.parentNode !== home) { home.append(pfd.el); return true; } return false; }; // also when the phone is turned
+    seat(); pfd.S.at = 0; pfd.update(readings(a, Date.now()), performance.now(), true); if (!dial) { const turn = (t) => { const b = X.mode && chosen(); dial = b ? requestAnimationFrame(turn) : 0; if (b && !document.hidden) { const moved = seat(); pfd.update(readings(b, Date.now()), t, moved); } }; dial = requestAnimationFrame(turn); }
+  }
+
   /* while riding, drag looks around and a pinch or the wheel moves closer or further */
   { const box = map.getCanvasContainer(), P = new Map(); let gap = 0; const zoom = (f) => { ride.back = clamp(ride.back * f, 2.2, 40); };
     box.addEventListener('pointerdown', (e) => { held.add(e.pointerId); if (X.mode !== 'ride') return; P.set(e.pointerId, [e.clientX, e.clientY]); gap = 0; });
@@ -116,7 +127,7 @@ export function createFlights({ map, photo, store, onOpen = () => {}, onMove = (
   /* the chosen aircraft */
   const C = {}; { const c = ui.card, add = (k, n) => { C[k] = n; return n; }; const back = add('back', el('button', 'linkbtn', '‹ All flights')); back.type = 'button'; back.addEventListener('click', () => select(null)); const h = el('div', 'fl-h'); h.append(add('name', el('b')), add('kind', el('span'))); const way = add('way', el('div', 'fl-way')), ends = el('div', 'fl-ends'), bar = el('div', 'fl-bar'); ends.append(add('a', el('b')), bar, add('b', el('b'))); bar.append(add('fill', el('i'))); add('plane', bar.appendChild(el('u'))).innerHTML = PLANE; way.append(ends, add('cities', el('p')), add('left', el('p')));
     const g = el('dl', 'fl-grid'); for (const [k, t] of [['alt', 'Height'], ['spd', 'Speed'], ['hdg', 'Heading'], ['vs', 'Climb'], ['reg', 'Registration'], ['type', 'Aircraft']]) { const d = el('div', `f-${k}`); d.append(el('dt', '', t), add(k, el('dd')), add(`${k}2`, el('small'))); g.append(d); }
-    const acts = el('div', 'fl-acts'); for (const [k, t] of [['follow', 'Follow'], ['ride', 'Ride along']]) { const b = add(k, el('button', 'chip', t)); b.type = 'button'; b.dataset.k = k; b.addEventListener('click', () => mode(X.mode === k ? '' : k)); acts.append(b); } c.append(back, h, add('warn', el('p', 'fl-warn')), way, g, acts, add('age', el('p', 'fl-age'))); }
+    const dash = add('pfd', el('div', 'fl-pfd')); const acts = el('div', 'fl-acts'); for (const [k, t] of [['follow', 'Follow'], ['ride', 'Ride along']]) { const b = add(k, el('button', 'chip', t)); b.type = 'button'; b.dataset.k = k; b.addEventListener('click', () => mode(X.mode === k ? '' : k)); acts.append(b); } c.append(back, h, add('warn', el('p', 'fl-warn')), way, g, dash, acts, add('age', el('p', 'fl-age'))); }
   function card(a) {
     const now = Date.now(), p = traffic.where(a, now, {}), s = Math.round((now - a.fix.t) / 1000), leg = line(), r = X.route; put(C.name, label(a)); put(C.kind, a.veiled ? 'The owner asked not to be identified' : [flightNo(a), airline(a) || (r && r.airline)].filter(Boolean).join(' · ')); show(C.kind, !!C.kind.textContent);
     const w = [a.alarm ? words.alarm(a.squawk) : '', a.rough ? 'Position estimated from several receivers: less exact' : ''].filter(Boolean).join('. '); put(C.warn, w); show(C.warn, !!w); C.warn.classList.toggle('bad', a.alarm);
@@ -150,7 +161,7 @@ export function createFlights({ map, photo, store, onOpen = () => {}, onMove = (
   /* on again if it was on last time */
   if (X.relay && saved.flights) setTimeout(() => setOn(true), 0);
   return {
-    X, feed, traffic, layer, view, setOn, setOpen, select, mode, setRelay, paint, toggle: () => btn.click(), close: () => setOpen(false), moving: () => !!X.mode, attach() { layer.attach(); credit(); if (X.mode === 'ride') flat(true); }, setTheme: (t) => { layer.L.theme = t; map.triggerRepaint(); },
+    X, feed, traffic, layer, pfd, view, setOn, setOpen, select, mode, setRelay, paint, toggle: () => btn.click(), close: () => setOpen(false), moving: () => !!X.mode, attach() { layer.attach(); credit(); if (X.mode === 'ride') flat(true); }, setTheme: (t) => { layer.L.theme = t; map.triggerRepaint(); },
     get far() { return X.on && map.getZoom() < FROM; },
     /** Escape: leave the ride, then the aircraft, then the panel */
     back() { if (X.mode) mode(''); else if (X.open && X.sel) select(null); else if (X.open) setOpen(false); else return false; return true; },
