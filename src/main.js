@@ -14,6 +14,7 @@ import { createSpeedo } from './speedo.js';
 import { createPhoto, buildPhotoStyle } from './photo/index.js';
 import { watchForUpdates } from './fresh.js';
 import { createDrive } from './drive/index.js';
+import { createFlights } from './flights/index.js';
 
 const store = createStore(CFG.store);
 const saved = store.get();
@@ -65,6 +66,7 @@ const saver = !!(navigator.connection && navigator.connection.saveData); // "dat
 let look = lookParam || saved.look || (saver ? 'map' : 'photo'); if (look !== 'map') look = 'photo';
 let ready = false; // set once the zoom hint below exists
 let drive = null; // the driving simulator, made below; its parts load on the first drive
+let flights = null; // live flights, made below; nothing loads until they are switched on
 const photo = createPhoto({ map, onChange: () => { if (ready) updateHint(); } });
 
 
@@ -86,7 +88,7 @@ function loadStyle(theme) {
 map.on('style.load', () => {
   styleBusy = false; if (styleNext) { const t = styleNext; styleNext = null; loadStyle(t); return; }
   styleReady = true; showStatus('');
-  photo.onStyleLoad(); loc.onStyleLoad(); if (drive) drive.onStyleLoad();
+  photo.onStyleLoad(); loc.onStyleLoad(); if (drive) drive.onStyleLoad(); if (flights) flights.attach();
   syncProjectionButton();
 });
 map.on('error', (e) => {
@@ -104,7 +106,7 @@ map.on('sourcedata', (e) => { if (e.tile && e.sourceId === 'openmaptiles') { til
 
 const theme = createTheme({
   store, control: $('#themeSwitch'),
-  onChange: (t) => { loc.setTheme(t); photo.setLook(t); loadStyle(t); },
+  onChange: (t) => { loc.setTheme(t); photo.setLook(t); if (flights) flights.setTheme(t); loadStyle(t); },
 });
 loc.setTheme(theme.resolved); photo.setLook(theme.resolved);
 /* moving things in the photo view: on unless you turned them off, or your device asks for less motion */
@@ -137,10 +139,14 @@ btnDrive.innerHTML = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidde
 map.addControl({ onAdd() { const d = document.createElement('div'); d.className = 'maplibregl-ctrl maplibregl-ctrl-group w-lifebox'; d.appendChild(btnDrive); return d; }, onRemove() {} }, 'top-right');
 let tellT = 0; function tell(msg) { showStatus(msg); $('#status').classList.toggle('tip', !!msg); clearTimeout(tellT); tellT = setTimeout(() => { showStatus(''); $('#status').classList.remove('tip'); }, 5200); }
 drive = createDrive({ map, photo, store, tell, onChange: (d) => {
-  // the scale bar reads the ground's depth back from the graphics chip on every move: far too slow for driving
+  // the scale bar reads the ground's depth back from the graphics chip on every move: far too slow for driving, or for following an aircraft
   if (d.state === 'off') { if (!map.hasControl(scaleBar)) map.addControl(scaleBar, 'bottom-left'); } else if (map.hasControl(scaleBar)) map.removeControl(scaleBar);
-  if (d.state === 'loading') { loc.stopFollowing(); if (news.N.open) news.close(); $('#places').hidden = true; } if (d.state === 'off' && ready) { writeHash(); updateHint(); } } });
+  if (d.state === 'loading') { loc.stopFollowing(); if (news.N.open) news.close(); flights.mode(''); flights.close(); $('#places').hidden = true; } if (d.state === 'off' && ready) { writeHash(); updateHint(); } } });
 btnDrive.addEventListener('click', () => drive.toggle());
+
+/* ---------------- live flights: a map button in both looks ---------------- */
+flights = createFlights({ map, photo, store, taken: () => loc.isFollowing(), flat: (v) => { if (styleReady && projection === 'globe') map.setProjection({ type: v ? 'mercator' : 'globe' }); }, onOpen: () => { if (news.N.open) news.close(); $('#places').hidden = true; $('#btnPlaces').setAttribute('aria-pressed', 'false'); }, onMove: (m) => { const chase = m === 'follow' || m === 'ride'; if (map.hasControl(scaleBar) === chase) { if (chase) map.removeControl(scaleBar); else map.addControl(scaleBar, 'bottom-left'); } if (chase) loc.stopFollowing(); else if (ready) writeHash(); if (m === 'lost') tell('That aircraft is no longer being received here.'); }, onSwitch: () => { if (ready) updateHint(); } });
+flights.setTheme(theme.resolved);
 
 /* ---------------- globe / flat ---------------- */
 const btnProj = $('#btnProj');
@@ -154,6 +160,7 @@ function setProjection(p) {
   projection = p === 'mercator' ? 'mercator' : 'globe';
   store.set({ projection });
   if (styleReady) map.setProjection({ type: projection });
+  if (flights) flights.attach(); // a ride keeps the flat map until it ends
   syncProjectionButton();
 }
 btnProj.addEventListener('click', () => setProjection(projection === 'globe' ? 'mercator' : 'globe'));
@@ -161,7 +168,7 @@ syncProjectionButton();
 
 /* ---------------- camera moves ---------------- */
 function goTo(p) {
-  loc.stopFollowing(); // flying somewhere else ends "follow me" (tracking continues)
+  loc.stopFollowing(); flights.mode(''); // flying somewhere else ends "follow me" (tracking continues)
   const opts = { essential: true };
   if (reducedMotion()) opts.duration = 0;
   if (p.z === 'fit') { map.flyTo({ ...opts, center: p.ll, zoom: fitZoom(p.ll[1]), pitch: 0, bearing: 0 }); return; }
@@ -177,7 +184,7 @@ function goTo(p) {
 }
 
 const search = createSearch({ goTo, isNarrow: () => innerWidth <= 760 });
-const news = createNews({ map, loc, store }); // live news near you, or wherever you tap
+const news = createNews({ map, loc, store, onOpen: () => flights.close() }); // live news near you, or wherever you tap
 const speedo = createSpeedo({ loc }); // mini speedometer while location is on
 const fresh = watchForUpdates(); // "New version ready" when the site has been updated since this page loaded
 
@@ -186,12 +193,13 @@ const hint = $('#zoomHint');
 function updateHint() {
   const z = map.getZoom(), c = photo.city.C, from = CFG.buildingsFrom + (look === 'photo' ? 0.7 : 0);
   // in the photo view the first visit to a city has textures to fetch: say so instead of showing a bare photo
-  const building = look === 'photo' && z >= from && (c.state === 'loading' || (c.state === 'ready' && !c.growTo && photo.city.busy)); hint.textContent = building ? 'Building the streets…' : 'Zoom in to see the 3D buildings';
-  hint.classList.toggle('off', !building && (z < 9 || z >= from));
+  const building = look === 'photo' && z >= from && (c.state === 'loading' || (c.state === 'ready' && !c.growTo && photo.city.busy)); const far = !!flights && flights.far; hint.textContent = building ? 'Building the streets…' : far ? 'Zoom in to a region for live flights' : 'Zoom in to see the 3D buildings';
+  hint.classList.toggle('off', !building && !far && (z < 9 || z >= from));
 }
 ready = true; map.on('zoom', updateHint); map.on('idle', updateHint); updateHint();
 function writeHash() {
   if (drive && drive.D.state !== 'off') return; // sixty times a second is more than a browser allows
+  if (flights.moving()) return; // the camera is chasing an aircraft
   if (loc.isFollowing()) return; // the view centre is your position: keep it out of the link
   const c = map.getCenter(), h = `#view=${map.getZoom().toFixed(2)}/${c.lat.toFixed(5)}/${c.lng.toFixed(5)}/${map.getBearing().toFixed(1)}/${map.getPitch().toFixed(0)}`;
   if (location.hash !== h) history.replaceState(history.state, '', h);
@@ -199,7 +207,7 @@ function writeHash() {
 let saveT = 0;
 map.on('load', writeHash);
 map.on('moveend', () => {
-  if (drive && drive.D.state !== 'off') return;
+  if ((drive && drive.D.state !== 'off') || flights.moving()) return;
   writeHash();
   clearTimeout(saveT);
   saveT = setTimeout(() => {
@@ -208,7 +216,7 @@ map.on('moveend', () => {
     store.set({ view: { center: [+c.lng.toFixed(6), +c.lat.toFixed(6)], zoom: +map.getZoom().toFixed(2), pitch: +map.getPitch().toFixed(1), bearing: +map.getBearing().toFixed(1) } });
   }, 400);
 });
-addEventListener('hashchange', () => { const v = readHash(); if (v) { if (drive) drive.stop(); loc.stopFollowing(); map.jumpTo(v); } });
+addEventListener('hashchange', () => { const v = readHash(); if (v) { if (drive) drive.stop(); flights.mode(''); loc.stopFollowing(); map.jumpTo(v); } });
 
 /* ---------------- keyboard ---------------- */
 document.addEventListener('keydown', (e) => {
@@ -220,8 +228,9 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'n' || e.key === 'N') news.toggle();
   else if (e.key === 'p' || e.key === 'P') btnLook.click();
   else if ((e.key === 'm' || e.key === 'M') && look === 'photo') btnLife.click();
-  else if ((e.key === 'd' || e.key === 'D') && look === 'photo') btnDrive.click();
-  else if (e.key === 'Escape' && news.N.open) news.close();
+  else if ((e.key === 'd' || e.key === 'D') && look === 'photo' && !flights.moving()) btnDrive.click();
+  else if (e.key === 'f' || e.key === 'F') flights.toggle();
+  else if (e.key === 'Escape' && !flights.back() && news.N.open) news.close();
 });
 
 /* the search placeholder, shortened where the top bar is tight */
@@ -235,5 +244,5 @@ document.body.classList.add('ready');
 
 /* debug / test hooks (?debug) */
 if (/[?&]debug\b/.test(location.search)) {
-  window.__w = { map, PLACES, CFG, goTo, theme, loc, setProjection, fitZoom, styleReady: () => styleReady, styleUrl: () => styleUrl, BUILDINGS_ID, search, news, speedo, photo, drive, fresh, setLook, setLife, look: () => look };
+  window.__w = { map, PLACES, CFG, goTo, theme, loc, setProjection, fitZoom, styleReady: () => styleReady, styleUrl: () => styleUrl, BUILDINGS_ID, search, news, speedo, photo, drive, flights, fresh, setLook, setLife, look: () => look };
 }

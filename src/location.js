@@ -1,8 +1,9 @@
 /* Live location: the browser's Geolocation API (watchPosition), a blue dot with a GPS-accuracy
    circle, follow mode, and the Starship pin (craft.js) flying above you.
    This module never sends your position anywhere, and while the map follows you it is kept out of the
-   #view link and the saved view (main.js asks isFollowing()). The one exception lives in news.js:
-   "News near you" sends a rounded position (~1 km) to the reverse geocoder, and says so in the panel. */
+   #view link and the saved view (main.js asks isFollowing()). Two features outside it can: "News near
+   you" (news.js) sends a position rounded to about 1 km to the reverse geocoder, and live flights (flights/feed.js) send
+   the middle of the map, rounded the same way, to their relay. Both panels say so. */
 import { $, compass, circle, distM, bearingDeg, reducedMotion, EMPTY_FC } from './util.js';
 import { ACC_SOURCE } from './mapstyle.js';
 import { createCraft } from './craft.js';
