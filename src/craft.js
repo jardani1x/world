@@ -112,20 +112,34 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
     return unit;
   }
 
+  async function hull(url) {
+    const gltf = await new CR.GLTFLoader().setMeshoptDecoder(CR.MeshoptDecoder).loadAsync(url),
+      mats = new Set();
+    gltf.scene.traverse((o) => {
+      if (o.isMesh) {
+        mats.add(o.material);
+        o.frustumCulled = false;
+      }
+    });
+    return { unit: normalise(gltf.scene, CR.THREE), mats: [...mats] };
+  }
+  /** the full model takes the place of the rough one; if it cannot be fetched, the rough one stays */
+  const loadNear = loadOnce(
+    async () => {
+      const { unit, mats } = await hull(CRAFT.near.url);
+      CR.size.remove(CR.unit);
+      CR.unit.traverse((o) => o.isMesh && o.geometry.dispose());
+      CR.size.add(unit);
+      Object.assign(CR, { unit, mats, near: true });
+      setTheme(CR.theme);
+    },
+    (why) => console.warn('[world] the detailed Starship is not there yet:', why),
+  );
   const load = loadOnce(
     async () => {
       CR.state = 'loading';
-      const THREE = await setStage();
-      const gltf = await new CR.GLTFLoader().setMeshoptDecoder(CR.MeshoptDecoder).loadAsync(CRAFT.url);
-      const model = gltf.scene,
-        mats = new Set();
-      model.traverse((o) => {
-        if (o.isMesh) {
-          mats.add(o.material);
-          o.frustumCulled = false;
-        }
-      });
-      const unit = normalise(model, THREE);
+      const THREE = await setStage(),
+        { unit, mats } = await hull(CRAFT.url);
       // engine plume: two plain cones off the tail (craft frame: tail at +Z 0.5)
       const flame = new THREE.Group();
       const cone = (r, h, col, op) => {
@@ -150,7 +164,7 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
       const size = new THREE.Group(); // unit-length craft, scaled to metres each frame
       size.add(unit, flame);
       CR.yaw.add(size);
-      Object.assign(CR, { size, flame, mats: [...mats], state: 'ready' });
+      Object.assign(CR, { size, unit, flame, mats, state: 'ready' });
       setTheme(CR.theme);
       attach();
       onChange();
@@ -251,6 +265,7 @@ export function createCraft({ map, getFix, getHeading, isMoving, onChange }) {
       .set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el))
       .multiplyScalar(100);
     const px = metresPerPx(fix.ll[1], map.getZoom());
+    if (!CR.near && L / px > CRAFT.near.px) loadNear();
     CR.tether.scale.set(0.8 * px, H, 0.8 * px);
     CR.tether.position.set(0, H / 2, 0);
     CR.camera.projectionMatrix = P;

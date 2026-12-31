@@ -12,7 +12,7 @@ import {
   sharedRenderer,
   takeOver,
 } from '../gl.js';
-import { loadModels } from '../photo/models.js';
+import { loadModels, lodFor } from '../photo/models.js';
 import { clamp, loadOnce, mercPerM, mercX, mercY, R_EARTH, RAD } from '../util.js';
 import { shape } from './names.js';
 import { distKm, greatCircle } from './traffic.js';
@@ -187,13 +187,13 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
           depthTest: true,
           depthWrite: false,
         }); // a thin rim, or a white aircraft is lost over pale roofs and clouds
-      const add = (name, g0, unit, low) => {
+      const add = (name, g0, unit, low, index = [g0.index]) => {
         const n = name === 'jet' ? cap : 160,
           data = new Float32Array(n * STRIDE),
           ib = new T.InstancedInterleavedBuffer(data, STRIDE);
         ib.setUsage(T.DynamicDrawUsage);
         const g = new T.InstancedBufferGeometry();
-        g.index = g0.index;
+        g.index = index[0];
         for (const k of ['position', 'normal', 'aC']) g.setAttribute(k, g0.attributes[k]);
         [
           ['iO', 3, 0],
@@ -210,10 +210,10 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
         e.frustumCulled = false;
         e.renderOrder = 2;
         scene.add(m, e);
-        sets[name] = { data, ib, g, m, e, cap: n, n: 0, unit, low };
+        sets[name] = { data, ib, g, m, e, cap: n, n: 0, unit, low, index, big: 0 };
       };
       const s = small(T);
-      add('jet', jet, jet.scale / MODEL_L, 2.9 / MODEL_L);
+      add('jet', jet, jet.scale / MODEL_L, 2.9 / MODEL_L, jet.index);
       add('light', s.light, 0.5, 0.15);
       add('heli', s.heli, 0.5, 0.17);
       const g = new T.InstancedBufferGeometry(),
@@ -450,7 +450,7 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
     U.uNear.value = 0;
     if (dark) U.uInk.value.setRGB(1, 0.6, 0.12);
     else U.uInk.value.setRGB(0.012, 0.09, 0.42);
-    for (const k in sets) sets[k].n = 0;
+    for (const k in sets) sets[k].n = sets[k].big = 0;
     seg.n = 0;
     L.shown.length = 0;
     let fast = 0,
@@ -509,6 +509,7 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
         len = Math.max(sh.L, (L.true3d ? (sel ? 0 : 9) : px) / ppm),
         S = sets[sh.kind];
       seen++;
+      S.big = Math.max(S.big, len * ppm);
       if (S.n < S.cap) {
         const d = S.data,
           i = S.n++ * STRIDE,
@@ -605,6 +606,7 @@ export function createLayer({ map, phone, photo, traffic, base = 'assets/photo',
     for (const k in sets) {
       const s = sets[k];
       s.g.instanceCount = s.n;
+      s.g.index = s.index[Math.min(lodFor(s.big * map.getPixelRatio()), s.index.length - 1)];
       s.m.visible = s.n > 0;
       s.e.visible = s.n > 0 && seen < 260;
       s.ib.needsUpdate = s.n > 0;

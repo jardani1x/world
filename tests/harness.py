@@ -402,7 +402,7 @@ def wire(page, net):
     wire_photo(page, net)
     page.route(f'{OFM}/**', route_ofm)
     page.route('https://nominatim.openstreetmap.org/**', route_geo)
-    page.route('**/assets/starship-block3.glb', route_glb)
+    page.route('**/assets/starship*.glb', route_glb)
 
     def route_gdelt(route):
         q = parse_qs(urlparse(route.request.url).query)

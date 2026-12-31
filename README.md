@@ -16,7 +16,7 @@ The **Photo** button (or <kbd>P</kbd>) switches between the photo view and the d
 |---|---|---|
 | Whole Earth | globe with relief, sun glint on the sea, clouds, atmosphere; city lights at night | NASA imagery in `assets/photo/earth` |
 | 4–13 | satellite pictures on 3D mountains, white place names | NASA Blue Marble, then Sentinel-2 cloudless 2024 (10 m per pixel); Tilezen elevation |
-| 13.7 and closer | textured streets with sun shadows, forest, lawns and bare earth with real edges | OpenStreetMap tiles, the satellite's colours + the Blender kit |
+| 13.7 and closer | textured streets with sun shadows, forest, lawns and bare earth with real edges | OpenStreetMap tiles, the satellite's colours + surfaces made in Blender and Material Maker |
 
 **What is real and what is not.** Building outlines, heights (where OpenStreetMap has them), roads, water, parks and woods are real map data. So are the ground's colours, and where forest, grass and bare earth lie (from the satellite). **Walls, windows, roofs, single trees, lit windows and the ground's fine detail are generated.** They are chosen by region, height and land use, so Singapore gets painted slab blocks and Paris gets old European fronts, but they are not pictures of the real buildings. The clouds are one fixed NASA picture, not today's weather. Day and night follow the light/dark switch, not the clock.
 
@@ -120,19 +120,40 @@ The plane button (or <kbd>F</kbd>), in both looks, shows real aircraft at their 
 
 What to keep in mind: volunteers run the receivers, so oceans and some countries have gaps, and a wide view shows at most 780 km around its middle. Routes are looked up by flight number and can be missing or wrong; one is only shown when the aircraft really is on it. Aircraft whose owners asked for privacy are drawn without a name. Not for navigation.
 
+## Surfaces made in Material Maker
+
+Asphalt, paving, grass, scrub, soil, railway ballast, roof tiles, slate and metal roofs come from [Material Maker](https://github.com/RodZill4/material-maker) 1.8. `tools/materials/graphs.py` writes the graphs, `*.ptex`, which you can open in Material Maker; `make.py` exports them without a screen, keeps each surface's average colour (the shaders and the satellite's colours are tuned to it) and writes the kit's picture files:
+
+```sh
+MM=/path/to/material_maker_1_8_linux python3 tools/materials/make.py            # all nine, or name some: asphalt grass …
+```
+
+Without a graphics card it needs `apt install xvfb mesa-vulkan-drivers`. Material Maker then sometimes crashes at the start; the script tries again.
+
+## 3D models, made light with meshoptimizer
+
+`tools/models/optimise.mjs` runs every model through [meshoptimizer](https://github.com/zeux/meshoptimizer): triangles nobody can see the difference of go, vertices are put in the order a graphics chip likes, and the file is packed.
+
+| | before | now |
+|---|---|---|
+| Starship | 1,142 KB, 124k triangles, always | 149 KB, 15k triangles; the full one (554 KB, 74k) only once it is drawn longer than 300 px |
+| The car you drive | 315 KB, 42k triangles | 138 KB, 18k; its shadow uses a copy of 3k |
+| Traffic, people, animals, aircraft | 512 KB, one version each | 166 KB, three versions each, chosen by their size on the screen |
+
 ## Made in Blender
 
-Everything in `assets/photo` except the Earth pictures, and the car in `assets/drive`, was modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
+The facades, trees, skies and moving things in `assets/photo`, and the car in `assets/drive`, was modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
 
 ```sh
 pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/ && pip install numpy pillow opencv-python OpenEXR
-python3 tools/blender/kit.py                     # 23 repeating surfaces: 10 facades, 6 roofs, 7 grounds (colour, relief, glass)
+python3 tools/blender/kit.py                     # repeating surfaces: 10 facades, 3 flat roofs with their machines, water
 python3 tools/blender/trees.py                   # 4 trees from 4 heights
 python3 tools/blender/canopy.py                  # forest from above, made of the same trees
 python3 tools/blender/sky.py                     # day and night skies
 python3 tools/blender/life.py --sheet life.png   # 19 moving things: vehicles, people, animals, a bird, an airliner
+node tools/models/optimise.mjs life assets/photo/life/life_raw.bin   # → life.bin (npm install first)
 python3 tools/blender/drivecar.py --preview      # the car you drive → car_raw.glb, slimmed by the next line
-npx @gltf-transform/cli meshopt assets/drive/car_raw.glb assets/drive/car.glb --level medium && rm assets/drive/car_raw.glb
+node tools/models/optimise.mjs car assets/drive/car_raw.glb          # → car.glb
 python3 tools/blender/earth_textures.py SRC      # Earth textures from NASA pictures
 python3 tools/blender/earth.py SRC OUT           # stills of the Earth
 node tools/blender/export_city.mjs CITY tests/real-tiles/14/8425/5406.pbf tests/real-tiles/14/8424/5406.pbf tests/real-tiles/14/8425/5407.pbf tests/real-tiles/14/8424/5407.pbf
@@ -277,17 +298,18 @@ src/
                       (Nominatim 1/s shared) (pure; tested in Node)
   style.css           light + dark tokens, layout, phone layout
 assets/
-  starship-block3.glb the Starship + Super Heavy model (by Clarence365, CC BY 4.0)
-  photo/              earth/ (NASA), kit/, sky/ and life/ (made in Blender)
+  starship.glb, starship-far.glb   the Starship + Super Heavy model, in full and for afar (by Clarence365, CC BY 4.0)
+  photo/              earth/ (NASA), kit/ (made in Blender and Material Maker), sky/ and life/ (made in Blender)
   drive/              car.glb (made in Blender) and sound/ (made in Python)
 relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 407 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 416 checks, screenshots to tests/shots/
   groups/             the checks, one file per topic
   harness.py          what they share: the local server, stand-ins for every outside service, measuring tools
-  check.mjs           runs the checks that need no browser (133 of them, about a minute)
+  check.mjs           runs the checks that need no browser (138 of them, about a minute)
   core_check.mjs      checks of the shared helpers in Node
+  models_check.mjs    checks of the packed 3D models: true size, rough copies that keep the shape, file sizes
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
   ground_check.mjs    checks of the sharp ground in Node
@@ -302,7 +324,9 @@ tests/
   osm_layers.py, make_real_tiles.mjs   make such tiles for any place from an OpenStreetMap extract
   make_tiles.mjs      synthetic OpenMapTiles-shaped vector tiles for the test (not real map data)
 tools/
-  blender/            scripts that made assets/photo, the car and the stills
+  blender/            scripts that made most of assets/photo, the car and the stills
+  materials/          Material Maker graphs of roofs and grounds, and the script that exports them
+  models/             makes the 3D models light, with meshoptimizer
   sound/              the script that made the car's sounds
   stamp.mjs           writes the version of src/ and assets/ into index.html
   build_news.mjs      hourly news snapshots: Google News RSS → news/<cc>.json + news/index.json (no dependencies)
@@ -397,7 +421,7 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 >
 > Live flights: positions from [adsb.fi](https://adsb.fi) (personal, non-commercial use), [adsb.lol](https://adsb.lol) ([ODbL](https://opendatacommons.org/licenses/odbl/)) or [FlyItalyADSB](https://flyitalyadsb.com) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), whichever answers the relay; the map and the panel name it. Routes: [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) as served by adsb.lol, and [adsbdb](https://www.adsbdb.com).
 >
-> Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 124k triangles (8.0 MB → 1.2 MB) with glTF-Transform. `assets/starship-block3.glb` is shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
+> Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 74k triangles (and 15k in the copy for afar) with glTF-Transform and meshoptimizer. `assets/starship.glb` and `assets/starship-far.glb` are shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
 >
 > Photo view: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2024), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so **this map is for non-commercial use**; for anything else, take a licence from EOX or change `PHOTO.satellite` in `src/photo/photostyle.js`. Blue Marble and city lights from [NASA GIBS](https://www.earthdata.nasa.gov/gibs), part of NASA's Earth Science Data and Information System (ESDIS). Elevation: [Tilezen terrain tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data ([sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). Globe pictures: NASA Visible Earth and NASA SVS ([Blue Marble](https://visibleearth.nasa.gov/images/57730/the-blue-marble-land-surface-ocean-color-and-sea-ice/82679l), [topography](https://visibleearth.nasa.gov/images/73934/topography/84331l), [clouds](https://visibleearth.nasa.gov/images/57747/blue-marble-clouds/57749l), [city lights](https://visibleearth.nasa.gov/images/55167/earths-city-lights/55169l), [ocean](https://svs.gsfc.nasa.gov/3487)), collected in [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth). The Utrecht test tiles come from an OpenStreetMap extract in the test data of [Valhalla](https://github.com/valhalla/valhalla). Polygon triangulation: [earcut](https://github.com/mapbox/earcut) (ISC). The `kit/` and `sky/` textures and the `life/` models were made for this project in Blender.
 >

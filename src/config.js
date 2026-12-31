@@ -217,7 +217,8 @@ export const THEMES = {
    "SpaceX Starship Block 3" by Clarence365, CC BY 4.0, simplified (see the README's credits). */
 export const CRAFT = {
   label: 'Starship',
-  url: 'assets/starship-block3.glb',
+  url: 'assets/starship-far.glb', // enough while it is small on the screen
+  near: { url: 'assets/starship.glb', px: 300 }, // fetched when it is first drawn longer than this
   lengthM: 124, // V3 stack
   minPx: 100, // never drawn shorter than this on screen
   altM: 120, // flies this high above you (clear of most buildings), or half its drawn length if that is more

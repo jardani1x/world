@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)),
-  ALL = ['core', 'citygen', 'life', 'drive', 'follow', 'flights'],
+  ALL = ['core', 'models', 'citygen', 'life', 'drive', 'follow', 'flights'],
   names = process.argv.slice(2);
 const run = (name) =>
   new Promise((done) => {

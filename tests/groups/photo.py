@@ -9,7 +9,27 @@ from PIL import Image
 
 
 def run(browser):
+    node_checks('models')
     node_checks('citygen')
+    # a surface repeats across a street: its left edge must follow its right one, and its top its bottom, like any two rows inside it
+    # (4 of 255 levels is what compression alone does; paving and tiles have a joint right on the edge)
+    worst = []
+    for n in (*range(12, 24),):
+        for px in (1024, 512):
+            for k in 'ab' if n != 22 else 'b':  # water has waves, but no picture
+                im = np.asarray(
+                    Image.open(f'{ROOT}/assets/photo/kit/{px}/{k}_{n:02d}.webp').convert('RGB'), np.float32
+                )
+                for ax in (0, 1):
+                    step = np.abs(im - np.roll(im, 1, ax)).mean((1 - ax, 2))
+                    worst.append(
+                        (
+                            round(float(step[0] / max(4, step[1:].max())), 2),
+                            f'{k}_{n} {px} {ax}',
+                        )
+                    )
+    worst.sort(reverse=True)
+    check('photo: roofs and grounds repeat without a seam', worst[0][0] < 1.8, worst[:4])
     with tempfile.TemporaryDirectory() as raw:  # the stand-in satellite pictures, as plain bytes for Node
         for x, y in ((8425, 5406), (8426, 5406)):
             open(os.path.join(raw, f'{x}_{y}.raw'), 'wb').write(

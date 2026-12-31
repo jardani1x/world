@@ -231,8 +231,9 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
           n = new T.BufferGeometry();
         n.setIndex(g.index);
         for (const k of ['position', 'normal']) {
-          const a = g.attributes[k],
-            f = new Float32Array(a.count * 3);
+          const a = g.attributes[k];
+          if (!a) continue;
+          const f = new Float32Array(a.count * 3);
           for (let i = 0; i < a.count; i++) {
             f[3 * i] = a.getX(i);
             f[3 * i + 1] = a.getY(i);
@@ -249,12 +250,13 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
           name = rest.join('_').replace(/\d+$/, ''),
           g = metres(o),
           m = mats[name] || mats.trim;
-        if (part === 'body') {
+        if (part === 'cast') {
+          castable.push([g, name === 'tyre']); // rough copies, only for the shadow
+        } else if (part === 'body') {
           const q = new T.Mesh(g, m);
           q.frustumCulled = false;
           q.renderOrder = name === 'glass' ? 6 : 2;
           body.add(q);
-          if (/paint|glass/.test(name)) castable.push([g, null]);
           if (/head|tail/.test(name)) {
             g.computeBoundingBox();
             D[name + 'Box'] = g.boundingBox.clone();
@@ -268,7 +270,6 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
           if (part === 'caliper') calipers = q;
           else {
             wheels[name] = q;
-            if (name === 'tyre') castable.push([g, q]);
           }
         }
       });
@@ -309,7 +310,8 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
         fragmentShader:
           'uniform float uNight; varying float vS; void main(){ gl_FragColor=vec4(.02,.023,.03,mix(.62,.40,uNight)*vS); }',
       });
-      for (const [g, inst] of castable) {
+      for (const [g, wheel] of castable) {
+        const inst = wheel && wheels.tyre;
         const q = inst ? new T.InstancedMesh(g, mCast, 4) : new T.Mesh(g, mCast);
         if (inst) q.instanceMatrix = inst.instanceMatrix;
         q.frustumCulled = false;

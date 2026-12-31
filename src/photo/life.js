@@ -3,7 +3,7 @@
 import { addLayer3d, focalPx, loadThree, removeLayer, sharedRenderer, takeOver } from '../gl.js';
 import { clamp, loadOnce, metresPerPx } from '../util.js';
 import { createSim } from './lifesim.js';
-import { loadModels } from './models.js';
+import { loadModels, lodFor } from './models.js';
 import * as G from './lifeshaders.js';
 
 export const LIFE_LAYER = 'photo-life';
@@ -40,7 +40,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
       minMs: phone ? 33 : 16,
     },
     sim = createSim(),
-    sets = {}; // model name → its instances
+    sets = {}; // model name → its instances, for each of the model's levels of detail
   let T,
     scene,
     models,
@@ -114,19 +114,22 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
         });
       for (const [name, m] of Object.entries(models)) {
         const cap = VEHICLES.includes(name)
-            ? full.cars
-            : PEOPLE.includes(name)
-              ? full.people * 2
-              : name === 'bird'
-                ? 90
-                : name === 'airliner'
-                  ? 8
-                  : 80,
-          data = new Float32Array(cap * STRIDE),
+          ? full.cars
+          : PEOPLE.includes(name)
+            ? full.people * 2
+            : name === 'bird'
+              ? 90
+              : name === 'airliner'
+                ? 8
+                : 80;
+        sets[name] = m.index.map((index, lod) => level(name, m, cap, index, m.index[lod + 1] || index));
+      }
+      function level(name, m, cap, index, rougher) {
+        const data = new Float32Array(cap * STRIDE),
           ib = new T.InstancedInterleavedBuffer(data, STRIDE);
         ib.setUsage(T.DynamicDrawUsage);
         const g = new T.InstancedBufferGeometry();
-        g.index = m.index;
+        g.index = index;
         for (const k in m.attributes) g.setAttribute(k, m.attributes[k]);
         [
           ['iP', 4, 0],
@@ -135,18 +138,20 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
           ['iA', 3, 12],
           ['iB', 3, 15],
         ].forEach(([k, n, o]) => g.setAttribute(k, new T.InterleavedBufferAttribute(ib, n, o)));
-        g.instanceCount = 0;
-        const set = (sets[name] = { name, cap, data, ib, g, n: 0, scale: m.scale, meshes: [] }),
-          add = (mat, order) => {
-            const o = new T.Mesh(g, mat);
+        const dark = new T.InstancedBufferGeometry(); // the shadow gets by with fewer triangles
+        dark.index = rougher;
+        for (const k in g.attributes) dark.setAttribute(k, g.attributes[k]);
+        const set = { cap, data, ib, geos: [g, dark], n: 0, scale: m.scale, meshes: [] },
+          add = (geo, mat, order) => {
+            const o = new T.Mesh(geo, mat);
             o.frustumCulled = false;
             o.renderOrder = order;
             scene.add(o);
             set.meshes.push(o);
             return o;
           };
-        add(mBody, 2);
-        if (name !== 'bird') add(mCast, 0);
+        add(g, mBody, 2);
+        if (name !== 'bird') add(dark, mCast, 0);
         if (VEHICLES.includes(name)) {
           const q = new T.InstancedBufferGeometry();
           q.index = new T.BufferAttribute(new Uint16Array([0, 1, 2, 0, 2, 3]), 1);
@@ -170,6 +175,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
           scene.add(o);
           set.beam = o;
         }
+        return set;
       }
       L.state = 'ready';
       L.scene = scene;
@@ -191,7 +197,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
   }
 
   /* ---------------- one frame ---------------- */
-  let V, M, fpx, W2;
+  let V, M, fpx, W2, dots;
   const o1 = {},
     o2 = {};
   /** clip test with a margin, and the size of a metre there in screen pixels (0 = not on screen) */
@@ -206,8 +212,11 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
     return Math.abs(cx) < m && Math.abs(cy) < m ? px : 0;
   }
   function put(name, x, y, z, h, size, phase, amp, seed, roll, pitch, fade, gloss, a, b) {
-    const s = sets[name];
-    if (!s || s.n >= s.cap || fade < 0.12) return;
+    if (!sets[name] || fade < 0.12) return;
+    const all = sets[name],
+      far = Math.hypot(x - V.eye[0], y - V.eye[1], z - V.eye[2]),
+      s = all[lodFor((2 * size * all[0].scale * fpx * dots) / Math.max(far, 1))];
+    if (s.n >= s.cap) return;
     const d = s.data,
       i = s.n++ * STRIDE;
     d[i] = x;
@@ -245,7 +254,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
     return clamp((d - 0.7) / 0.7, 0, 1);
   }
   function fill(ground) {
-    for (const k in sets) sets[k].n = 0;
+    for (const k in sets) for (const s of sets[k]) s.n = 0;
     const S = sim.S;
     for (const c of S.cars) {
       const w = c.L * 0.31;
@@ -386,23 +395,24 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
       );
     }
     let any = 0;
-    for (const k in sets) {
-      const s = sets[k];
-      s.g.instanceCount = s.n;
-      for (const m of s.meshes) m.visible = s.n > 0;
-      if (s.beam) {
-        s.beam.geometry.instanceCount = s.n;
-        s.beam.visible = s.n > 0 && V.night > 0;
+    for (const k in sets) L.drawn[k] = 0;
+    for (const k in sets)
+      for (const s of sets[k]) {
+        for (const g of s.geos) g.instanceCount = s.n;
+        for (const m of s.meshes) m.visible = s.n > 0;
+        if (s.beam) {
+          s.beam.geometry.instanceCount = s.n;
+          s.beam.visible = s.n > 0 && V.night > 0;
+        }
+        if (s.n) {
+          s.ib.clearUpdateRanges
+            ? (s.ib.clearUpdateRanges(), s.ib.addUpdateRange(0, s.n * STRIDE))
+            : (s.ib.updateRange = { offset: 0, count: s.n * STRIDE });
+          s.ib.needsUpdate = true;
+        }
+        L.drawn[k] += s.n;
+        any += s.n;
       }
-      if (s.n) {
-        s.ib.clearUpdateRanges
-          ? (s.ib.clearUpdateRanges(), s.ib.addUpdateRange(0, s.n * STRIDE))
-          : (s.ib.updateRange = { offset: 0, count: s.n * STRIDE });
-        s.ib.needsUpdate = true;
-      }
-      L.drawn[k] = s.n;
-      any += s.n;
-    }
     return any;
   }
   function render(gl) {
@@ -430,6 +440,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
     fpx = D ? h / 2 / Math.tan(D.cam.fov / 2) : focalPx(map);
     W2 = Math.min(w, h) / 2;
     M = V.P.elements;
+    dots = map.getPixelRatio();
     if (!org) org = { ...V.origin };
     else if (org.x !== V.origin.x || org.y !== V.origin.y) {
       sim.shift((org.x - V.origin.x) / V.s, (org.y - V.origin.y) / V.s);

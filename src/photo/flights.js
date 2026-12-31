@@ -180,7 +180,7 @@ export function createFlights({ map, phone, base = 'assets/photo' }) {
         depthWrite: false,
       };
       geo = new T.InstancedBufferGeometry();
-      geo.index = m.index;
+      geo.index = m.index[phone ? 0 : 1]; // never drawn longer than 27 pixels, which is up to 80 dots on a phone
       for (const k of ['position', 'normal', 'aC']) geo.setAttribute(k, m.attributes[k]);
       buf = new Float32Array(count * 19);
       const ib = new T.InstancedInterleavedBuffer(buf, 19);

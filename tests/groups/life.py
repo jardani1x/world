@@ -21,6 +21,12 @@ def run(browser):
         s['state'] == 'ready' and s['cars'] > 15 and s['people'] > 15 and s['calls'] < 60,
         s,
     )
+    check(
+        'life: what is far away is drawn with rougher copies, not with every triangle',
+        # in full, a car has about 700 triangles and a person 900, and each is drawn twice: itself and its shadow
+        s['tris'] < 0.4 * 2 * (700 * s['cars'] + 900 * s['people']),
+        (s['tris'], s['cars'], s['people']),
+    )
     a = shot(page, '40_life_street_day')
     where = "__w.photo.life.sim.S.cars.map((c) => [c.id, c.T.id, c.e, Math.round(c.d * 10)])"
     p0 = {c[0]: c[1:] for c in ev(where)}

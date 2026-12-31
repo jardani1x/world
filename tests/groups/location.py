@@ -71,6 +71,8 @@ def run(browser):
         abs(L - max(124, 100 * mpp)) < 0.01,
         (round(L, 2), round(100 * mpp, 2)),
     )
+    model = "(() => { const c = __w.loc.craft.debug; let n = 0; c.unit.traverse((o) => { if (o.isMesh) n += o.geometry.index.count / 3; }); return [n, !!c.near]; })()"
+    small = ev(model)
     # is it actually drawn? compare with the custom layer hidden
     on = shot(page, '08_starship_light')
     ev("__w.map.setLayoutProperty('me-craft3d', 'visibility', 'none')")
@@ -169,6 +171,14 @@ def run(browser):
         'location: switching to dark keeps tracking, the accuracy circle and the 3D Starship (re-added)',
         ds['layer'] and ds['acc'] == 'Polygon' and ds['state'] == 'follow' and n > 400 and bb[3] < dot[1],
         {**ds, 'px': n, 'bbox': bb},
+    )
+    ev("__w.map.jumpTo({ center: __w.loc.LOC.fix.ll, zoom: 17.6, pitch: 0 })")
+    page.wait_for_function('__w.loc.craft.debug.near', timeout=30000)
+    big = ev(model)
+    check(
+        'location: a rough Starship while it is small; the full one is fetched and takes its place close up',
+        small[0] < 20000 and not small[1] and big[0] > 60000 and big[1],
+        (small, big),
     )
     # zoom all the way out: the pin is enlarged and still drawn on the globe
     ev("__w.loc.stopFollowing(); __w.map.jumpTo({ center: [103.8, 5], zoom: 2.2, pitch: 0, bearing: 0 })")

@@ -1072,10 +1072,13 @@ def pack():
     j = json.dumps({'stride': 24, 'models': head}, separators=(',', ':')).encode()
     j += b' ' * (-(len(j) + 8) % 4)
     os.makedirs(f'{OUT}/life', exist_ok=True)
-    with open(f'{OUT}/life/life.bin', 'wb') as f:
+    raw = (
+        f'{OUT}/life/life_raw.bin'  # next: node tools/models/optimise.mjs life assets/photo/life/life_raw.bin
+    )
+    with open(raw, 'wb') as f:
         f.write(b'LIFE' + struct.pack('<I', len(j)) + j + blob)
     print(
-        f'[life] {len(M)} models, {sum(len(c) for c in M.values()) // 3} triangles, {os.path.getsize(OUT + "/life/life.bin") // 1024} KB',
+        f'[life] {len(M)} models, {sum(len(c) for c in M.values()) // 3} triangles, {os.path.getsize(raw) // 1024} KB',
         flush=True,
     )
 
