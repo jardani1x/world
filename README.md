@@ -160,6 +160,13 @@ The **3D** button (or <kbd>R</kbd>) opens Google's Photorealistic 3D Tiles at th
 - **Why it is a view of its own:** Google's terms do not allow its map content with or near another map, so this site's map, pin, news, flights and car are hidden while it is open. The terms also forbid tracing or saving it.
 - **Not a live picture:** the scans can be some years old.
 
+## A town in Unity
+
+![Utrecht from above, by day and by night, with shops, houses and a park](docs/unity.jpg)
+<sub>Drawn with the Unity project's shaders, models and C# code, but not by Unity itself.</sub>
+
+The folder [`unity/`](unity/README.md) is a project for the game engine **Unity 6** in which you walk or fly through a whole town: 19,790 buildings of Utrecht with modelled walls, roofs, roads and trees. Any other town can be added from the same open map. It shares the city generator and the building parts with this site; the site itself does not need it. **It has not been opened in Unity yet**, only checked outside it: [what was tested](unity/README.md#what-was-tested).
+
 ## Live flights
 
 ![The list of aircraft, one of them chosen, and riding along behind it, on a phone](docs/flights.jpg)
@@ -402,6 +409,7 @@ tests/
   make_satellite.mjs  draws the stand-in satellite pictures next to the real tiles (not real pictures)
   life_check.mjs      checks of the road network and the simulation in Node
   drive_check.mjs     checks of the car, routes, self-driver, hills and sounds in Node
+  unity_check.mjs     the tools behind the Unity project and its example town, in Node
   follow_check.mjs    trips with a drifting GPS on real streets, followed by the simulated car, in Node
   play_gps.js         a stand-in GPS and someone to carry it, for the page
   flights_check.mjs   checks of the relay (with stand-in feeds), movement, routes and names in Node
@@ -414,12 +422,14 @@ tools/
   materials/          Material Maker graphs of roofs and grounds, and the script that exports them
   models/             makes the 3D models light, with meshoptimizer
   sound/              the script that made the car's sounds
+  unity/              makes towns, building parts and trees for the Unity project; its C# tests without Unity
   stamp.mjs           writes the version of src/ and assets/ into index.html
   build_news.mjs      hourly news snapshots: Google News RSS → news/<cc>.json + news/index.json (no dependencies)
   fetch_vendor.sh     local copies of MapLibre, three.js, Jolt and Recast, and tile tools for the tests
+unity/                a whole town as a project for the Unity game engine (its own README); not part of the site
 .github/workflows/
   pages.yml           deploy to GitHub Pages with fresh news: on push to main and hourly
-  checks.yml          on every pull request: lint, format, version stamp and the checks that need no browser
+  checks.yml          on every pull request: lint, format, version stamp and the checks that need no browser or Unity
 package.json          the tools for checking; the site itself needs no install
 eslint.config.mjs, .prettierrc.json, ruff.toml   how the code is linted and formatted
 ```

@@ -1,0 +1,32 @@
+# Unity makes these itself
+/Library/
+/Temp/
+/Obj/
+/obj/
+/Logs/
+/UserSettings/
+/Builds/
+/MemoryCaptures/
+*.csproj
+*.sln
+*.slnx
+.vs/
+.idea/
+.vscode/
+/Packages/packages-lock.json
+/ProjectSettings/*
+!/ProjectSettings/ProjectVersion.txt
+
+# Made by "World > Set up again" from the files that are in git
+/Assets/World/Generated/
+/Assets/World/Generated.meta
+/Assets/UniversalRenderPipelineGlobalSettings.asset
+/Assets/DefaultVolumeProfile.asset
+
+# Nothing in git points to a file by Unity's number for it, so these numbers are not kept. As soon as you save a scene or prefab of your
+# own that others should open, take out this line and the one with ProjectSettings/*, and add what Unity shows as new.
+*.meta
+
+# Towns: Utrecht is the example, all others can be made again with tools/unity/export.mjs
+/Assets/StreamingAssets/Cities/*
+!/Assets/StreamingAssets/Cities/utrecht/

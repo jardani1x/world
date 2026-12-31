@@ -188,7 +188,7 @@ const MIX = {
     { glass: 6, office: 3 },
   ],
 };
-const PITCHED = {
+export const PITCHED = {
   NA: ['roofSlate', 0.9],
   EU_N: ['roofSlate', 0.9],
   EU_E: ['roofMetal', 0.75],
@@ -1019,13 +1019,15 @@ export function buildCity(tile, id, opt = {}) {
     });
   for (const f of feats('building')) {
     if (f.type !== 3 || f.props.hide_3d) continue;
+    // properties that begin with _ come from tools/unity/houses.mjs, never from a map
+    const { _look, _roof, _rise, _ends = [], _hip, _plain, _whole, _other, _cover } = f.props;
     const h = Math.min(900, Math.max(2.6, +f.props.render_height || 5)),
       base = Math.max(0, +f.props.render_min_height || 0);
     if (h - base < 0.4) continue;
     const polys = polygons(f.rings.map((r) => r.slice()));
     for (let pi = 0; pi < polys.length; pi++) {
       // a building across the tile's edge is cut there: the neighbouring tile draws the rest, in the same style
-      const crosses = polys[pi][0].some((v) => v < 0 || v > E),
+      const crosses = !_whole && polys[pi][0].some((v) => v < 0 || v > E),
         raw = crosses ? polys[pi].map((r) => cutToTile(r, E)).filter((r) => r.length >= 6) : polys[pi];
       if (!raw.length || (crosses && cutToTile(polys[pi][0], E).length < 6)) continue;
       const clip = raw.map((r) => {
@@ -1060,11 +1062,12 @@ export function buildCity(tile, id, opt = {}) {
             Math.round(h * 10) * 31 +
             Math.round(base * 10)) |
           0,
+        look = _look ?? seed, // what a whole row has in common
         r0 = hash(seed),
-        r1 = hash(seed + 1),
+        r1 = hash(look + 1),
         r2 = hash(seed + 2);
       const u = crosses ? undefined : USE_NAME[use.at(cx, cz)],
-        style = styleFor({ region, h, area: crosses ? 900 : area, use: u, seed }),
+        style = styleFor({ region, h, area: crosses ? 900 : area, use: u, seed: look }),
         layer = L[style],
         bw = BAY[layer],
         sh = STOREY[layer];
@@ -1077,6 +1080,11 @@ export function buildCity(tile, id, opt = {}) {
         const v = parseInt(oc[1], 16),
           g = [v >> 16, (v >> 8) & 255, v & 255].map((q) => (q / 255) ** 2.2);
         tint = g.map((q) => Math.min(1.55, 0.12 + q / 0.72));
+      }
+      if (_other) {
+        const top = _rise ? h - _rise : h;
+        blocks.push({ P, foot: base, top, from: slots.n, to: slots.n });
+        continue;
       }
       const T = tint.map((v) => Math.max(0, Math.min(255, Math.round(v * 128)))),
         sd = Math.floor(r0 * 255);
@@ -1133,16 +1141,17 @@ export function buildCity(tile, id, opt = {}) {
       // roof shape
       const pr = PITCHED[region],
         corners = clipped ? 0 : P[0].length / 2,
-        pitched =
-          base < 1 &&
-          corners === 4 &&
-          P.length === 1 &&
-          h < 14 &&
-          area < 520 &&
-          area > 18 &&
-          style !== 'metal' &&
-          style !== 'glass' &&
-          r1 < pr[1];
+        pitched = _roof
+          ? _roof !== 'flat' && corners === 4
+          : base < 1 &&
+            corners === 4 &&
+            P.length === 1 &&
+            h < 14 &&
+            area < 520 &&
+            area > 18 &&
+            style !== 'metal' &&
+            style !== 'glass' &&
+            r1 < pr[1];
       const parapet = !pitched && area > 90 && h > 7 ? 0.9 : 0;
       let wallTop = h,
         ridge;
@@ -1161,7 +1170,7 @@ export function buildCity(tile, id, opt = {}) {
       if (pitched) {
         const e0 = Math.hypot(P[0][2] - P[0][0], P[0][3] - P[0][1]),
           e1 = Math.hypot(P[0][4] - P[0][2], P[0][5] - P[0][3]);
-        ridge = Math.min((Math.min(e0, e1) / 2) * 0.72, h * 0.45, 5);
+        ridge = _rise || Math.min((Math.min(e0, e1) / 2) * 0.72, h * 0.45, 5);
         wallTop = h - ridge;
       }
 
@@ -1214,7 +1223,8 @@ export function buildCity(tile, id, opt = {}) {
               tot = len[(start + k) % n];
             }
           }
-          const bays = tot < bw * 0.6 ? 0 : Math.max(1, Math.round(tot / bw)),
+          const bays =
+              tot < bw * 0.6 || (_plain && tot < long - 0.01) ? 0 : Math.max(1, Math.round(tot / bw)),
             u0 = bays ? Math.floor(h2(seed, start + k + ri * 97) * 4) : 0;
           let acc = 0;
           for (let q = 0; q < m; q++) {
@@ -1331,12 +1341,14 @@ export function buildCity(tile, id, opt = {}) {
           (-(X - cx) * sa + (Z - cz) * ca) / sp + r1 * 3,
         ];
       if (pitched) {
-        const rl = L[pr[0]],
+        const cover = _cover || pr[0],
+          rl = L[cover],
           sp = SPAN[rl - 10],
           q = P[0],
           e0 = Math.hypot(q[2] - q[0], q[3] - q[1]),
           e1 = Math.hypot(q[4] - q[2], q[5] - q[3]),
-          o = e0 >= e1 ? 0 : 1,
+          across = _roof === 'across', // the ridge joins the long sides: a row of narrow, deep houses
+          o = _roof ? +across : e0 >= e1 ? 0 : 1,
           c = [0, 1, 2, 3].map((k) => {
             const i = (k + o) % 4;
             return [q[2 * i], q[2 * i + 1]];
@@ -1345,9 +1357,9 @@ export function buildCity(tile, id, opt = {}) {
         const mid = (a, b, t = 0.5) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
           mA = mid(c[0], c[3]),
           mB = mid(c[1], c[2]),
-          short = Math.min(e0, e1),
-          lng = Math.max(e0, e1),
-          hip = r2 < 0.45 || region === 'SG',
+          short = across ? Math.max(e0, e1) : Math.min(e0, e1),
+          lng = across ? Math.min(e0, e1) : Math.max(e0, e1),
+          hip = _roof ? !!_hip : r2 < 0.45 || region === 'SG',
           inset = hip ? Math.min(0.42, short / 2 / lng) : 0,
           rA = mid(mA, mB, inset),
           rB = mid(mA, mB, 1 - inset),
@@ -1373,10 +1385,24 @@ export function buildCity(tile, id, opt = {}) {
             return [p[0] + (X / l) * ov, p[1] + (Z / l) * ov];
           },
           cc = mid(mA, mB),
-          k = c.map((p) => out(p, cc)),
+          // at a gable that stands against the neighbour's the roof ends just behind the wall, or the two roofs would lie in one another
+          past = (p, far) => {
+            const l = Math.hypot(mB[0] - mA[0], mB[1] - mA[1]) || 1,
+              d = ((_ends[+far] ? 0.2 : ov) * (far ? 1 : -1)) / l;
+            return [p[0] + (mB[0] - mA[0]) * d, p[1] + (mB[1] - mA[1]) * d];
+          },
+          k = c.map((p, i) => {
+            if (!_roof) return out(p, cc);
+            const far = i === 1 || i === 2,
+              m = far ? mB : mA,
+              w = ov / (Math.hypot(p[0] - m[0], p[1] - m[1]) || 1);
+            return past([p[0] + (p[0] - m[0]) * w, p[1] + (p[1] - m[1]) * w], far);
+          }),
+          pA = _roof && !hip ? past(rA, false) : rA,
+          pB = _roof && !hip ? past(rB, true) : rB,
           eave = wallTop - ov * 0.5;
         const RT =
-            pr[0] === 'roofSlate' ? [96, 92, 90] : pr[0] === 'roofClay' ? [128, 124, 120] : [120, 122, 126],
+            cover === 'roofSlate' ? [96, 92, 90] : cover === 'roofClay' ? [128, 124, 120] : [120, 122, 126],
           j2 = 0.78 + 0.5 * hash(seed + 5);
         const face = (pts, eA, eB) => {
           // eA→eB is the eave; the texture runs up the slope
@@ -1419,8 +1445,8 @@ export function buildCity(tile, id, opt = {}) {
         };
         const V = (p, yy) => [p[0], yy, p[1]],
           top = h;
-        face([V(k[0], eave), V(k[1], eave), V(rB, top), V(rA, top)], V(k[0], eave), V(k[1], eave));
-        face([V(k[2], eave), V(k[3], eave), V(rA, top), V(rB, top)], V(k[2], eave), V(k[3], eave));
+        face([V(k[0], eave), V(k[1], eave), V(pB, top), V(pA, top)], V(k[0], eave), V(k[1], eave));
+        face([V(k[2], eave), V(k[3], eave), V(pA, top), V(pB, top)], V(k[2], eave), V(k[3], eave));
         if (hip) {
           face([V(k[1], eave), V(k[2], eave), V(rB, top)], V(k[1], eave), V(k[2], eave));
           face([V(k[3], eave), V(k[0], eave), V(rA, top)], V(k[3], eave), V(k[0], eave));

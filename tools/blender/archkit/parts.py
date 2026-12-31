@@ -236,23 +236,28 @@ def window(
     B.box(m, x0 + fr, x1 - fr, f - 0.012, y, z0, z0 + fr, 'blru')
     w = (x1 - x0 - 2 * fr) / lights
     s = fr * 0.72  # each light has a casement of its own
-    for q in range(lights + 1):  # the dark joint around it
+    g = f + 0.018
+    halves = (
+        ((z0 + fr, z1 - fr),)
+        if not sash
+        else ((z0 + fr, (z0 + z1) / 2 + s / 2), ((z0 + z1) / 2 - s / 2, z1 - fr))
+    )
+    for q in range(
+        lights + 1
+    ):  # the dark joint around it: just behind the faces and under both, or one sees through at a slant
         a = x0 + fr + w * q
-        B.wall(RUBBER, a - 0.006, a + 0.006, z0 + fr, z1 - fr, y - 0.004)
+        for k, (za, zb) in enumerate(halves):
+            B.wall(RUBBER, a - 0.02, a + 0.02, za, zb, g + (0.0 if k or not sash else 0.022) + 0.005)
     for q in range(lights):
         a = x0 + fr + w * q
         b = a + w
-        g = f + 0.018
-        for k, (za, zb) in enumerate(
-            ((z0 + fr, z1 - fr),)
-            if not sash
-            else ((z0 + fr, (z0 + z1) / 2 + s / 2), ((z0 + z1) / 2 - s / 2, z1 - fr))
-        ):
-            h = g + (0.0 if k else 0.022 if sash else 0)
-            B.box(m, a + 0.004, a + s, h, y, za, zb, 'blut')
-            B.box(m, b - s, b - 0.004, h, y, za, zb, 'brut')
-            B.box(m, a + s, b - s, h, y, za, za + s, 'blru')
-            B.box(m, a + s, b - s, h, y, zb - s, zb, 'blrt')
+        for k, (za, zb) in enumerate(halves):
+            h = g + (0.0 if k or not sash else 0.022)
+            e = max(y, h + 0.028)  # its frame reaches behind the glass, or one sees past the pane at a slant
+            B.box(m, a + 0.004, a + s, h, e, za, zb, 'blut')
+            B.box(m, b - s, b - 0.004, h, e, za, zb, 'brut')
+            B.box(m, a + s, b - s, h, e, za, za + s, 'blru')
+            B.box(m, a + s, b - s, h, e, zb - s, zb, 'blrt')
             # a dark gasket, then the glass
             for ga, gb, gc, gd in (
                 (a + s, a + s + 0.008, za + s, zb - s),

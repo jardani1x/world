@@ -36,6 +36,9 @@ cubes with window textures as final assets for buildings viewed at close range."
 - Repaired on the way: walls around courtyards looked into the house instead of the yard; where the map has two buildings in one place (a row of shops and the flats over it) the lower wall is left out (`covered`), or both show through each other.
 - Repaired on the way: on hills the ground's own mesh was never drawn (`uClip` was not a number), so whatever reached below the street showed through it.
 
+- `unity/`: a whole town (Utrecht) as a Unity 6.7 / URP project; `unity/README.md` says how it works and what was tested. **Never opened in Unity**: no editor in the cloud session. `tools/unity/export.mjs` makes towns (`houses.mjs` guesses heights and roofs: the map knows 44 of 19,790 in Utrecht), `kit.mjs` converts `assets/photo/arch` and must run again after `modules.py`; `src/photo/citygen.js` has properties beginning with `_` for it, which the site never sets. Tests: `tests/unity_check.mjs`, `dotnet test tools/unity/tests`.
+- To look at the Unity project without Unity: compile its shaders with DXC against the render pipeline's source on GitHub, SPIRV-Cross to GLSL, and draw the buffers that the C# code makes. Paint the sky magenta to find holes: that showed gaps between window leaves (also on the site, repaired in `parts.py`) and roofs without an underside.
+
 ### Known gaps of the close-up view
 
 - Measured only with software graphics: a rebuild takes 3–12 ms, a street 0.3–0.7 million triangles and 100–220 draw calls. The limits in `F` are guesses until someone tries a real graphics card and a phone.
@@ -46,6 +49,7 @@ cubes with window textures as final assets for buildings viewed at close range."
 
 ### After that
 
+- First: open `unity/` in a real editor, repair what shows up, then measure speed. Unity's own shader compiler (FXC on Windows) has not seen the shaders.
 - `building.py`: whole buildings from a footprint with a Geometry Nodes group that places the cells (points along each wall, Instance on Points, Pick Instance), exported as GLB with LOD0–2, `UCX_` collision boxes and packed textures → `library/buildings/`; `library/README.md`.
 - Photo materials: Poly Haven and ambientCG (CC0) were not reachable from the cloud session. Replace the maps of `surfaces.py` layer by layer, keep the packing (divide albedo by its mean), then bake again with `kit.py`.
 - Measure speed on a real graphics card and a phone, then set the limits in `F`.

@@ -27,3 +27,11 @@ jobs:
       - name: Fetch the libraries the checks run against
         run: npm run vendor
       - run: npm run check
+
+  unity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test the C# code of the Unity project that needs no Unity
+        run: dotnet test tools/unity/tests
