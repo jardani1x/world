@@ -5,6 +5,7 @@ const parts = Promise.all([
   import(`./citygen.js${self.location.search}`),
   import(`./lifenet.js${self.location.search}`),
   import(`./groundmap.js${self.location.search}`),
+  import(`./landmarks.js${self.location.search}`),
 ]);
 parts.catch((e) => self.postMessage({ broken: String((e && e.message) || e) })); // the page starts another one (city.js)
 
@@ -58,7 +59,8 @@ self.onmessage = async ({ data }) => {
     ctl = new AbortController();
   jobs.set(n, ctl);
   try {
-    const [{ decodeTile }, { buildCity, buffersOf, TILE_LAYERS }, life, { groundMap }] = await parts,
+    const [{ decodeTile }, { buildCity, buffersOf, TILE_LAYERS }, life, { groundMap }, landmarks] =
+        await parts,
       pic = picture(sat, ctl.signal);
     const res = await fetch(url, { signal: ctl.signal });
     if (!res.ok && res.status !== 204 && res.status !== 404) throw new Error(`HTTP ${res.status}`);
@@ -70,6 +72,7 @@ self.onmessage = async ({ data }) => {
       life,
       image,
       groundMap,
+      landmarks,
     });
     city.ms = performance.now() - t0;
     self.postMessage({ key, n, city }, buffersOf(city));

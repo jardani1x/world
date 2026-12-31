@@ -2,7 +2,7 @@
 
 A photorealistic 3D map of the whole Earth, built from satellite pictures, OpenStreetMap and textures made in Blender. From space it is a sunlit globe with clouds and city lights. Zoom in and mountains stand up in 3D, then streets rise with textured buildings, trees, water and shadows, in any mapped town. It has dark (night) and light (day) mode, you can **drive a car** through it, it can track your live location with the **Starship + Super Heavy** 3D pin, it shows **live news** for where you are or wherever you tap, and the **aircraft in the sky right now**.
 
-It is a static site with no build step and no API keys. It uses [MapLibre GL JS](https://maplibre.org) 5.24.2 in globe projection, vector tiles from [OpenFreeMap](https://openfreemap.org), [three.js](https://threejs.org) r160 for the photo view and the pin, satellite pictures from [EOX](https://s2maps.eu) and [NASA GIBS](https://www.earthdata.nasa.gov/gibs), and the [GDELT Project](https://www.gdeltproject.org/)'s news index for headlines.
+It is a static site with no build step and needs no API keys (only the optional [Real 3D](#real-3d) view does). It uses [MapLibre GL JS](https://maplibre.org) 5.24.2 in globe projection, vector tiles from [OpenFreeMap](https://openfreemap.org), [three.js](https://threejs.org) r160 for the photo view and the pin, satellite pictures from [EOX](https://s2maps.eu) and [NASA GIBS](https://www.earthdata.nasa.gov/gibs), and the [GDELT Project](https://www.gdeltproject.org/)'s news index for headlines.
 
 **Live (once GitHub Pages is on, see [Deploy](#deploy)):** https://jardani1x.github.io/world/
 
@@ -24,10 +24,22 @@ Known limits:
 
 - Buildings stand on level ground: OpenStreetMap has no ground height for them, so the terrain eases flat where a town rises, and the 3D mountains return when you leave. (While you drive, streets and buildings do follow the real hills.)
 - The satellite has one dot per 10 m. The map sorts those dots into forest, grass, earth and paving and draws each with its own texture, so the ground is sharp, but leaves, bushes, worn patches and the exact line of an edge are invented (right to about 10 m). Things smaller than that (a playground, parked cars) show only if OpenStreetMap maps them.
-- Landmarks are plain blocks of the right outline and height unless OpenStreetMap maps their parts.
+- Seven landmarks are [modelled](#landmarks). Any other landmark is a plain block of the right outline and height unless OpenStreetMap maps its parts.
+- For the real look of buildings, junctions and trees, see [Real 3D](#real-3d).
 - If the textures cannot load, plain 3D buildings stand in. If satellite pictures fail, a note points to the drawn map.
 
 **Size:** the globe downloads about 0.9 MB on a phone and 3 MB on a computer; the street kit about 1.2 MB and 3.1 MB more, only when you first zoom into a town.
+
+### Landmarks
+
+The Eiffel Tower, Marina Bay Sands, the Petronas Towers, the Burj Khalifa, the Sydney Opera House, The Shard and the Empire State Building stand as models of their own, made in Blender (`tools/blender/landmarks.py`) from published measurements. They have windows that light up at night, cast shadows and stop a car. Each is fetched when you get near it (12 to 305 KB).
+
+![Six of the landmarks, on a test map with made-up neighbours](docs/landmarks.jpg)
+
+- **From published figures:** heights, overall size where one is published, and the general form.
+- **Approximate:** widths in between, the height of each setback, the spacing of windows and lattice bars, the exact curve of each Opera House shell. They are models from figures, not surveys, and nothing in them comes from Google's 3D pictures.
+- **Place and direction** are read from the building's outline on OpenStreetMap while the page loads (`lay()` in `src/photo/landmarks.js`), so a model lines up with its streets. The Eiffel Tower's are fixed, and The Shard's direction is a guess. The plain block underneath is left out; if a model cannot load, it comes back.
+- **To add one:** a function in `landmarks.py`, a line in `LANDMARKS`, colours in `LOOK` in `src/photo/monuments.js`.
 
 ### Sharp ground
 
@@ -102,6 +114,21 @@ Tap **Follow me** while you are in the car and it goes where you go in real life
 
 What it is not: the traffic lights, traffic and people are simulated, speed limits are guessed from the kind of road, and bridges and tunnels lie on the ground. The elevation data has one dot per 10 to 20 m and bumps from roofs, so it is smoothed; small dips and embankments are missing. Do not use it for real directions.
 
+## Real 3D
+
+The **3D** button (or <kbd>R</kbd>) opens Google's Photorealistic 3D Tiles at the place you are looking at: real buildings, roads, junctions and trees, scanned from the air, wherever Google has them. Elsewhere it shows satellite pictures on terrain. It needs a Google key of your own:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), make a project and turn on billing.
+2. Enable the **Map Tiles API**.
+3. Create an API key. Restrict it to the website `https://jardani1x.github.io/*` and to the Map Tiles API.
+4. Under the API's **Quotas**, lower the 3D tiles root requests per day (the standard is 10,000), so a mistake cannot get expensive.
+5. Press **3D** on the site and paste the key there. It stays in that browser and goes only to Google.
+
+- **Cost:** Google counts sessions, not tiles. The site starts one when you open the view and keeps it for up to 2.9 hours. In December 2026 Google's price list gave 1,000 free ones a month; check the [current prices](https://developers.google.com/maps/billing-and-pricing/pricing).
+- **For every visitor:** put a restricted key in `REAL.key` in `src/config.js`. Anyone can read it there and every visitor uses up your quota, so set the restrictions and the quota first.
+- **Why it is a view of its own:** Google's terms do not allow its map content with or near another map, so this site's map, pin, news, flights and car are hidden while it is open. The terms also forbid tracing or saving it.
+- **Not a live picture:** the scans can be some years old.
+
 ## Live flights
 
 ![The list of aircraft, one of them chosen, and riding along behind it, on a phone](docs/flights.jpg)
@@ -154,6 +181,8 @@ python3 tools/blender/life.py --sheet life.png   # 19 moving things: vehicles, p
 node tools/models/optimise.mjs life assets/photo/life/life_raw.bin   # → life.bin (npm install first)
 python3 tools/blender/drivecar.py --preview      # the car you drive → car_raw.glb, slimmed by the next line
 node tools/models/optimise.mjs car assets/drive/car_raw.glb          # → car.glb
+python3 tools/blender/landmarks.py --sheet view  # seven landmarks → landmarks/NAME_raw.glb and a picture of each
+node tools/models/optimise.mjs landmark assets/photo/landmarks/eiffel_raw.glb   # → eiffel.glb, and so on
 python3 tools/blender/earth_textures.py SRC      # Earth textures from NASA pictures
 python3 tools/blender/earth.py SRC OUT           # stills of the Earth
 node tools/blender/export_city.mjs CITY tests/real-tiles/14/8425/5406.pbf tests/real-tiles/14/8424/5406.pbf tests/real-tiles/14/8425/5407.pbf tests/real-tiles/14/8424/5407.pbf
@@ -217,6 +246,7 @@ Live location, the dot and the Starship use your position only in your browser. 
 | Photo view / drawn map | Photo button | Photo button | <kbd>P</kbd> |
 | Street life on/off (photo view) | walking-person button | walking-person button | <kbd>M</kbd> |
 | Drive (photo view), see [Drive](#drive) | car button | car button | <kbd>D</kbd> |
+| Real 3D, see [Real 3D](#real-3d) | 3D button | 3D button | <kbd>R</kbd>, <kbd>Esc</kbd> closes |
 | Live flights, see [Live flights](#live-flights) | plane button | plane button | <kbd>F</kbd>, <kbd>Esc</kbd> steps back |
 | Globe / flat map | Globe button | Globe button | <kbd>G</kbd> |
 | News for a place | click the map | tap the map | |
@@ -263,6 +293,8 @@ src/
     flights.js        airliners over the globe
     worker.js, vt.js  background thread and vector-tile decoder
     groundmap.js      satellite picture → clean colours, sorted into canopy, grass, earth, paving (pure)
+    landmarks.js      which landmarks there are, and how one is laid on the map's outline (pure; in the worker)
+    monuments.js      draws them: glass, stone, floodlights
     shaders.js        GLSL for walls, ground, water, trees
     lib/earcut.js     polygon triangulation (Mapbox, ISC)
   drive/              the driving simulator; loaded on the first drive, except these small modules themselves
@@ -284,6 +316,10 @@ src/
     traffic.js        reports a few seconds apart → smooth movement, trails, great circles (pure; tested in Node)
     names.js          aircraft types and airlines; route lookup
     layer.js          draws them on the globe, the flat map, the streets and the drive
+  real/               Google's 3D view, loaded when first opened
+    index.js          the 3D button, the panel for the key, credits, places
+    view.js           its own canvas, camera and controls (3DTilesRendererJS)
+    google.js         sessions, credits and errors of the Map Tiles API (pure; tested in Node)
   mapstyle.js         buildStyle(): turns an OpenFreeMap style into this app's style (3D buildings, sky, projection,
                       accuracy circle) before the first frame, for the first load and every theme switch
   theme.js            Auto / Light / Dark: <html data-theme>, theme-color, the segmented control, system changes
@@ -299,19 +335,22 @@ src/
   style.css           light + dark tokens, layout, phone layout
 assets/
   starship.glb, starship-far.glb   the Starship + Super Heavy model, in full and for afar (by Clarence365, CC BY 4.0)
-  photo/              earth/ (NASA), kit/ (made in Blender and Material Maker), sky/ and life/ (made in Blender)
+  photo/              earth/ (NASA), kit/ (made in Blender and Material Maker), sky/, life/ and landmarks/ (made in Blender)
   drive/              car.glb (made in Blender) and sound/ (made in Python)
 relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 416 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 447 checks, screenshots to tests/shots/
   groups/             the checks, one file per topic
   harness.py          what they share: the local server, stand-ins for every outside service, measuring tools
-  check.mjs           runs the checks that need no browser (138 of them, about a minute)
+  check.mjs           runs the checks that need no browser (151 of them, about a minute)
   core_check.mjs      checks of the shared helpers in Node
   models_check.mjs    checks of the packed 3D models: true size, rough copies that keep the shape, file sizes
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
+  landmarks_check.mjs, landmark_shapes.mjs   checks of the landmarks' size and place, on made-up outlines
+  real_check.mjs      checks of the talk with Google in Node
+  make_google.mjs     a stand-in for Google's service: a small made-up Earth with a town
   ground_check.mjs    checks of the sharp ground in Node
   make_satellite.mjs  draws the stand-in satellite pictures next to the real tiles (not real pictures)
   life_check.mjs      checks of the road network and the simulation in Node
@@ -351,7 +390,7 @@ npm run check                       # everything that needs no browser
 
 pip install playwright pillow numpy && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | follow | flights | mobile | faults
+python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | follow | flights | mobile | faults | real | landmarks
 ```
 
 `npm run lint` and `npm run check` also run on GitHub for every pull request. The browser test takes about half an hour without a graphics card, so run it by hand before a release. Each group has its own browser, and one that breaks off counts as a failure without stopping the others.
@@ -390,6 +429,8 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 - **Follow me:**
   - Without a browser: 15 trips with a GPS that drifts, over real streets and with the real car physics: town rides with stops, a poor GPS without speed, a tunnel, walking, turning back, open ground, a train, a leap, a motorway, sitting still; positions that are vague or late; telling walking from riding.
   - In the page: nothing asked before the tap; starting where you are, also when that is elsewhere; the warning; staying behind you at your speed; stopping next to you; silence; taking the wheel; location refused; the link staying free of your position; the phone's layout.
+- **Landmarks:** each model's height and size against the published figures; laid on outlines that are moved and turned; the plain block making way and coming back when a model is missing; walls that face outwards; six of them in the page, by day and the Eiffel Tower by night. The outlines are made up.
+- **Real 3D:** against a stand-in, not Google: the panel for the key, a refused key, the same place and direction as the map, one session however often it is opened, credits, controls, forgetting the key, the phone's layout.
 - **Flights:**
   - Without a browser: the relay passing on, trimming and marking reports; sharing one answer; spacing its questions; leaving a feed alone when told to; keys going only to their own feed; stale answers; who may use it and how often; an aircraft moving without jumps, through turns, over the date line and the pole; routes and wrong routes; names; the reader slowing down and recovering.
   - In the page: off until the button is tapped, then on through the site's own relay, credited on the map; the setup when there is none; good and bad addresses; an aircraft drawn where the feed says; the card; no news opened by the tap; hostile names kept as text; search; Follow; Ride along and back; the cockpit display against what the feed says, on a computer and a phone; a change of look and theme; the relay going away; the phone's sheet and ride; in front of the roofs over 3D streets; the real relay in its own process, also with its first feed refusing.
@@ -407,6 +448,8 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 - In globe projection, MapLibre 5's `queryRenderedFeatures()` does not return 3D buildings, even when zoomed in. Nothing in the app needs it today. A future "tap a building" feature would need it, so the test queries buildings on the flat map.
 - Direction of travel comes from GPS (course or successive fixes), not the phone's compass, so it updates only while you move.
 - Building heights are only as good as OpenStreetMap's tags. Untagged buildings get a default height.
+- **Real 3D was never tried with Google itself,** only with a stand-in shaped from Google's documentation: that needs a key, and the sandbox cannot reach Google. How fast it is on a phone is untested too.
+- **The landmarks were never seen on the real map.** Their fit was checked on made-up outlines, so look them over on the live site.
 - **News sources are not live-tested here either.** The sandbox could not reach Google News, GDELT or Nominatim, so the news tests run on fixtures and mocks shaped from their documented formats. Whether Google News answers GitHub's servers is only proven by the first workflow run; if it does not, the site still deploys and the panel falls back to GDELT.
 - **GDELT's free endpoint often refuses phones.** It allows one request every 5 seconds per network, and its 429 answer carries no CORS header, so a browser only sees a failure. Mobile networks share IP addresses, so this happens often. That is why the published headlines come first.
 - **Headlines are up to about an hour old,** or older when GitHub delays a scheduled run, and the panel shows each file's age. Google News links go through news.google.com to the publisher.
@@ -423,6 +466,8 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 >
 > Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 74k triangles (and 15k in the copy for afar) with glTF-Transform and meshoptimizer. `assets/starship.glb` and `assets/starship-far.glb` are shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
 >
-> Photo view: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2024), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so **this map is for non-commercial use**; for anything else, take a licence from EOX or change `PHOTO.satellite` in `src/photo/photostyle.js`. Blue Marble and city lights from [NASA GIBS](https://www.earthdata.nasa.gov/gibs), part of NASA's Earth Science Data and Information System (ESDIS). Elevation: [Tilezen terrain tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data ([sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). Globe pictures: NASA Visible Earth and NASA SVS ([Blue Marble](https://visibleearth.nasa.gov/images/57730/the-blue-marble-land-surface-ocean-color-and-sea-ice/82679l), [topography](https://visibleearth.nasa.gov/images/73934/topography/84331l), [clouds](https://visibleearth.nasa.gov/images/57747/blue-marble-clouds/57749l), [city lights](https://visibleearth.nasa.gov/images/55167/earths-city-lights/55169l), [ocean](https://svs.gsfc.nasa.gov/3487)), collected in [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth). The Utrecht test tiles come from an OpenStreetMap extract in the test data of [Valhalla](https://github.com/valhalla/valhalla). Polygon triangulation: [earcut](https://github.com/mapbox/earcut) (ISC). The `kit/` and `sky/` textures and the `life/` models were made for this project in Blender.
+> Photo view: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2024), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so **this map is for non-commercial use**; for anything else, take a licence from EOX or change `PHOTO.satellite` in `src/photo/photostyle.js`. Blue Marble and city lights from [NASA GIBS](https://www.earthdata.nasa.gov/gibs), part of NASA's Earth Science Data and Information System (ESDIS). Elevation: [Tilezen terrain tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data ([sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). Globe pictures: NASA Visible Earth and NASA SVS ([Blue Marble](https://visibleearth.nasa.gov/images/57730/the-blue-marble-land-surface-ocean-color-and-sea-ice/82679l), [topography](https://visibleearth.nasa.gov/images/73934/topography/84331l), [clouds](https://visibleearth.nasa.gov/images/57747/blue-marble-clouds/57749l), [city lights](https://visibleearth.nasa.gov/images/55167/earths-city-lights/55169l), [ocean](https://svs.gsfc.nasa.gov/3487)), collected in [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth). The Utrecht test tiles come from an OpenStreetMap extract in the test data of [Valhalla](https://github.com/valhalla/valhalla). Polygon triangulation: [earcut](https://github.com/mapbox/earcut) (ISC). The `kit/` and `sky/` textures and the `life/` and `landmarks/` models were made for this project in Blender.
 >
-> [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and [three.js](https://github.com/mrdoob/three.js) (MIT) load from jsDelivr. So do, for driving only, [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, through [JoltPhysics.js](https://github.com/jrouwe/JoltPhysics.js) 1.1.2) and [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (Zlib, through [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js) 0.44.0, MIT). The ground while driving follows the method of [Terrain3D](https://github.com/TokisanGames/Terrain3D) (MIT); none of its code is used. The car and its sounds were made for this project.
+> [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and [three.js](https://github.com/mrdoob/three.js) (MIT) load from jsDelivr. So do, for driving only, [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, through [JoltPhysics.js](https://github.com/jrouwe/JoltPhysics.js) 1.1.2) and [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (Zlib, through [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js) 0.44.0, MIT). The ground while driving follows the method of [Terrain3D](https://github.com/TokisanGames/Terrain3D) (MIT); none of its code is used. The car and its sounds were made for this project. For Real 3D only, [3DTilesRendererJS](https://github.com/NASA-AMMOS/3DTilesRendererJS) (Apache-2.0) 0.3.46.
+>
+> Real 3D: Photorealistic 3D Tiles by Google, credited in that view, under Google's [terms](https://cloud.google.com/maps-platform/terms). Used with your own key.

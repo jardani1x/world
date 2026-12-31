@@ -8,6 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { LANDMARKS } from '../src/photo/landmarks.js';
+import { SHAPES, laid } from './landmark_shapes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOOLS = path.join(ROOT, 'vendor', 'tiletools', 'node_modules');
@@ -54,6 +56,37 @@ for (const [lon0, lat0] of Object.values(SITES)) {
         geometry: { type: 'Polygon', coordinates: [rect(lon, lat, 30, 30)] },
       });
     }
+}
+/* around each landmark but Marina Bay Sands (its place is the first test site): made-up outlines in its shape, a little off the place in
+   the site's list and turned, with low houses round about */
+const AROUND = {};
+for (const m of LANDMARKS) {
+  if (m.id === 'sands') continue;
+  const [lon0, lat0] = m.at,
+    add = (ring, h) =>
+      B.push({
+        type: 'Feature',
+        id: B.length + 1,
+        properties: { render_height: h, render_min_height: 0 },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [[...ring, ring[0]].map(([e, n]) => [lon0 + e / mLon(lat0), lat0 + n / M_LAT])],
+        },
+      });
+  for (const [ring, h] of SHAPES[m.id]) add(laid(ring, m.turn + (m.sym ? 9 : 0), 12, -8), h);
+  for (let i = -5; i <= 5; i++)
+    for (let j = -5; j <= 5; j++)
+      if (Math.hypot(i, j) > 2.9)
+        add(
+          [
+            [i * 60 - 14, j * 60 - 14],
+            [i * 60 + 14, j * 60 - 14],
+            [i * 60 + 14, j * 60 + 14],
+            [i * 60 - 14, j * 60 + 14],
+          ],
+          9 + ((i * 7 + j * 5 + 90) % 5) * 3,
+        );
+  AROUND[m.id] = m.at;
 }
 /* big water bodies, so the globe has something to show at low zoom */
 const W = [
@@ -128,7 +161,7 @@ function write(z, x, y) {
 }
 for (let z = 0; z <= 5; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) write(z, x, y);
 for (let z = 6; z <= 14; z++)
-  for (const [lon, lat] of Object.values(SITES)) {
+  for (const [lon, lat] of [...Object.values(SITES), ...Object.values(AROUND)]) {
     const d = 0.02; // ~2 km around each site
     for (let x = tileX(lon - d, z); x <= tileX(lon + d, z); x++)
       for (let y = tileY(lat + d, z); y <= tileY(lat - d, z); y++) write(z, x, y);
