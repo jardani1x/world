@@ -1,5 +1,5 @@
 /* GLSL for the photoreal streets. World frame: metres, x east, y up, z south. */
-import { BAY, SPAN, REACH } from './citygen.js';
+import { LAYERS, SPAN, REACH } from './citygen.js';
 import { FOUND, MIRROR, SPOT, WALK } from '../sun/tracer.js';
 const arr = (a) => `float[${a.length}](${a.map((v) => v.toFixed(3)).join(',')})`;
 
@@ -38,7 +38,7 @@ export function patchWalls(m, U) {
       )
       .replace(
         '#include <begin_vertex>',
-        `vec3 transformed=vec3(position.x,position.y*uGrow,position.z); if(uHgt.w>0.){ vec2 o=modelMatrix[3].xz; float h=hgt(o+aAnchor*${REACH}.); transformed.y=position.y<.01?min(h,hgt(o+position.xz))-.5:transformed.y+h; } vU=aUv; vM=aM; vT=aT.rgb*1.9921875; vY=position.y;`,
+        `vec3 transformed=vec3(position.x,position.y*uGrow,position.z); if(uHgt.w>0.){ vec2 o=modelMatrix[3].xz; float h=hgt(o+aAnchor*${REACH}.); transformed.y=position.y<.01?min(h,hgt(o+position.xz))-.5:transformed.y+h; } vU=vec2(aUv.x,max(aUv.y,0.)); if(aUv.y<0.){ float gone=floor(255.5-aT.w*255.); if(gone>.5){ transformed.y+=-aUv.y*1000.*gone*uGrow+(uHgt.w>0.?.5:0.); vU.y=gone; } } vM=aM; vT=aT.rgb*1.9921875; vY=position.y;`,
       );
     s.fragmentShader = s.fragmentShader
       .replace(
@@ -48,7 +48,7 @@ export function patchWalls(m, U) {
       #ifdef GLASS_RAYS
       uniform vec3 uSun,uSunC,uSky; ${WALK} ${SPOT} ${MIRROR}
       #endif
-      const float SP[24]=float[24](${[...BAY.map(() => '0.'), ...SPAN.map((v) => v.toFixed(1))].join(',')});
+      const float SP[${LAYERS}]=float[${LAYERS}](${Array.from({ length: LAYERS }, (_, i) => (SPAN[i - 10] || 0).toFixed(1)).join(',')});
       vec3 kA; vec3 kB; float kGlass; vec2 kCell; float kLit;`,
       )
       .replace(
@@ -171,7 +171,7 @@ export const land = {
   vertex: base.vertex,
   fragment: /* glsl */ `precision highp sampler2DArray;
 ${SHADOW_F}
-  uniform sampler2DArray tA,tB,tPal; uniform sampler2D tCol,tKind,tNoise; uniform vec3 uSun,uMean[24]; uniform vec2 uTile; uniform float uAmb,uFade,uNight,uTexel,uDim; uniform vec3 uWarm,uCool; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON} ${FOUND}
+  uniform sampler2DArray tA,tB,tPal; uniform sampler2D tCol,tKind,tNoise; uniform vec3 uSun,uMean[${LAYERS}]; uniform vec2 uTile; uniform float uAmb,uFade,uNight,uTexel,uDim; uniform vec3 uWarm,uCool; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON} ${FOUND}
   vec3 rel(vec2 p,float sp,int lay){ return texture(tA,vec3(p/sp,float(lay))).rgb/uMean[lay]; }
   float lum(vec3 c){ return dot(c,vec3(.3,.55,.15)); }
   void main(){

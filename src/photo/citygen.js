@@ -33,12 +33,35 @@ export const L = {
   ballast: 21,
   water: 22,
   canopy: 23,
+  shophouse: 24,
+  georgian: 25,
+  modern: 26,
 };
+export const LAYERS = 27;
 /* bay width and storey height of each facade, metres */
-export const BAY = [3.0, 3.6, 4.0, 3.4, 3.0, 3.0, 3.6, 6.0, 4.0, 4.0],
-  STOREY = [3.9, 3.7, 3.1, 2.8, 3.2, 3.4, 3.2, 4.5, 2.8, 4.2];
+const gap = Array(14).fill(0); // roofs and grounds have no bays
+export const BAY = [3.0, 3.6, 4.0, 3.4, 3.0, 3.0, 3.6, 6.0, 4.0, 4.0, ...gap, 2.7, 2.8, 4.2],
+  STOREY = [3.9, 3.7, 3.1, 2.8, 3.2, 3.4, 3.2, 4.5, 2.8, 4.2, ...gap, 3.7, 3.3, 3.0];
 /* metres covered by one repeat of roof and ground layers (10…23) */
 export const SPAN = [24, 24, 4, 4, 8, 24, 10, 6, 18, 18, 14, 6, 24, 36];
+
+/** façades that have close-up parts, by the name of their file (assets/photo/arch) */
+export const PARTS = {
+  glass: 1,
+  office: 1,
+  balcony: 1,
+  slab: 1,
+  brick: 1,
+  euro: 1,
+  stucco: 1,
+  metal: 1,
+  house: 1,
+  shophouse: 1,
+  georgian: 1,
+  modern: 1,
+};
+export const SLOT = 20,
+  PROP = 8;
 
 export const hash = (n) => {
   let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
@@ -76,20 +99,20 @@ export function regionOf(lon, lat) {
 /* weights per height class: low < 10 m, mid < 28 m, high < 75 m, tower */
 const MIX = {
   NA: [
-    { house: 7, brick: 2 },
-    { brick: 5, office: 3, balcony: 1 },
-    { office: 4, brick: 3, glass: 2, balcony: 1 },
+    { house: 7, brick: 2, modern: 0.6 },
+    { brick: 5, office: 3, balcony: 1, modern: 2 },
+    { office: 4, brick: 3, glass: 2, balcony: 1, modern: 1 },
     { glass: 6, office: 4, brick: 1 },
   ],
   EU_N: [
-    { brick: 4, house: 3, euro: 2 },
-    { euro: 5, brick: 3, office: 2 },
+    { georgian: 3, brick: 3, house: 3, euro: 1, modern: 0.8 },
+    { euro: 4, georgian: 3, brick: 2, office: 2, modern: 2 },
     { office: 4, balcony: 2, glass: 2 },
     { glass: 7, office: 2 },
   ],
   EU_S: [
-    { euro: 5, stucco: 4 },
-    { euro: 9, office: 1 },
+    { euro: 5, stucco: 4, modern: 0.5 },
+    { euro: 9, office: 1, modern: 0.7 },
     { balcony: 4, office: 3, glass: 1 },
     { glass: 6, office: 3 },
   ],
@@ -112,20 +135,20 @@ const MIX = {
     { balcony: 5, glass: 4 },
   ],
   SEA: [
-    { house: 5, stucco: 4 },
-    { balcony: 3, stucco: 3, office: 2, slab: 2 },
+    { house: 4, stucco: 3, shophouse: 4 },
+    { balcony: 3, stucco: 2, office: 2, slab: 2, shophouse: 3, modern: 1 },
     { balcony: 5, slab: 3, office: 1, glass: 1 },
     { glass: 5, balcony: 5 },
   ],
   SG: [
-    { house: 6, stucco: 2, office: 1 },
-    { slab: 3, office: 3, balcony: 3 },
+    { house: 5, stucco: 1, shophouse: 3, modern: 1 },
+    { slab: 3, office: 2, balcony: 2, shophouse: 2, modern: 2 },
     { slab: 10, balcony: 2 },
     { slab: 7, balcony: 3, glass: 1 },
   ],
   HK: [
-    { stucco: 5, house: 2 },
-    { stucco: 4, office: 3, slab: 2 },
+    { stucco: 4, house: 2, shophouse: 2 },
+    { stucco: 3, office: 3, slab: 2, shophouse: 2 },
     { slab: 5, balcony: 3, office: 1 },
     { slab: 5, balcony: 4, glass: 3 },
   ],
@@ -136,8 +159,8 @@ const MIX = {
     { glass: 5, balcony: 4, office: 1 },
   ],
   OCEANIA: [
-    { house: 7, brick: 2 },
-    { brick: 3, office: 3, balcony: 3 },
+    { house: 7, brick: 2, modern: 1.5 },
+    { brick: 3, office: 3, balcony: 2, modern: 3 },
     { balcony: 4, office: 3, glass: 2 },
     { glass: 7, balcony: 2 },
   ],
@@ -230,6 +253,26 @@ const TINTS = {
     [1.05, 1.02, 0.95],
     [0.72, 0.76, 0.8],
     [0.8, 0.9, 0.82],
+  ],
+  shophouse: [
+    [1.0, 1.0, 1.0],
+    [0.72, 1.0, 1.12],
+    [1.12, 0.8, 0.82],
+    [1.1, 1.06, 0.78],
+    [0.78, 1.04, 0.9],
+    [1.14, 1.14, 1.2],
+  ],
+  georgian: [
+    [1, 1, 1],
+    [1.05, 0.78, 0.62],
+    [0.82, 0.86, 0.92],
+    [1.2, 1.18, 1.1],
+  ],
+  modern: [
+    [1.04, 1.04, 1.04],
+    [0.62, 0.62, 0.64],
+    [1.04, 0.98, 0.88],
+    [0.86, 0.84, 0.8],
   ],
   house: [
     [1.04, 1.03, 1.0],
@@ -709,6 +752,9 @@ export function buildCity(tile, id, opt = {}) {
     a: new Buf(Int16Array),
     top: 0,
   }));
+  /* where close-up parts go (src/photo/facades.js): walls, SLOT numbers each, and things on roofs, PROP numbers each */
+  const slots = new Buf(Float32Array),
+    props = new Buf(Float32Array);
   const rays = new Buf(Float32Array); // walls that light can hit (src/sun/rays.js): x0, z0, x1, z1, foot, top, tint, surface
   const solid = new Buf(Float32Array); // walls a car can hit: x0, z0, x1, z1, outward normal x and z, height
   const ap = new Buf(Float32Array),
@@ -901,9 +947,11 @@ export function buildCity(tile, id, opt = {}) {
       }
 
       // walls
+      let front = { len: 0, at: -1 }; // the longest wall gets the door
       const nf = Math.max(1, Math.round((h - base) / sh)),
         v0 = base < 1 ? 0 : Math.round(base / sh) + 1,
-        vEnd = v0 + (pitched ? Math.max(0.6, ((wallTop - base) / (h - base)) * nf) : nf);
+        vEnd = v0 + (pitched ? Math.max(1, Math.round(((wallTop - base) / (h - base)) * nf)) : nf), // whole storeys: no window is cut by the eaves
+        real = (wallTop - base) / (vEnd - v0); // the height of a storey here
       P.forEach((r, ri) => {
         const n = r.length / 2,
           s2 = ri ? -sgn : sgn,
@@ -944,8 +992,16 @@ export function buildCity(tile, id, opt = {}) {
           for (let q = 0; q < m; q++) {
             const i = (start + k + q) % n,
               j = (i + 1) % n,
-              ua = bays ? u0 + (acc / tot) * bays : 0.0,
-              ub = bays ? u0 + ((acc + len[i]) / tot) * bays : 0.035;
+              // bays count from the left as you stand before the wall, so that signs and doors are not mirrored
+              back = s2 * dir > 0,
+              ta = back ? 1 - acc / tot : acc / tot,
+              tb = back ? 1 - (acc + len[i]) / tot : (acc + len[i]) / tot,
+              ua = bays ? u0 + ta * bays : 0.0,
+              ub = bays ? u0 + tb * bays : 0.035,
+              // a whole straight wall from the ground up: close by it is built from parts, and the flat one makes way.
+              // Its foot carries the height of a storey, as a tiny number below zero (shaders.js)
+              whole = m === 1 && bays > 0 && base < 0.5 && style in PARTS && len[i] > 1.4,
+              vf = whole ? -real / 1000 : v0;
             acc += len[i];
             if (len[i] < 0.01 || ((clip[ri] || [])[i] && clipped)) continue;
             const nx = dz[i] * s2 * dir,
@@ -954,11 +1010,33 @@ export function buildCity(tile, id, opt = {}) {
               z0 = r[2 * i + 1],
               x1 = r[2 * j],
               z1 = r[2 * j + 1];
-            const a = vtx(x0, base, z0, nx, 0, nz, ua, v0, layer, shop),
-              b = vtx(x1, base, z1, nx, 0, nz, ub, v0, layer, shop),
+            const a = vtx(x0, base, z0, nx, 0, nz, ua, vf, layer, shop),
+              b = vtx(x1, base, z1, nx, 0, nz, ub, vf, layer, shop),
               c = vtx(x1, wallTop, z1, nx, 0, nz, ub, vEnd, layer, shop),
               d = vtx(x0, wallTop, z0, nx, 0, nz, ua, vEnd, layer, shop);
             quad(a, b, c, d);
+            if (whole) {
+              if (!ri && len[i] > front.len && shop === 255 && bays > 1) front = { len: len[i], at: slots.n };
+              slots.push(
+                ...(back ? [x1, z1, x0, z0] : [x0, z0, x1, z1]),
+                nx,
+                nz,
+                bays,
+                vEnd,
+                real,
+                layer,
+                shop === 255 ? 0 : 1,
+                sd,
+                T[0] + T[1] * 256 + T[2] * 65536,
+                u0,
+                chunks.indexOf(C),
+                a,
+                cx,
+                cz,
+                -1,
+                base,
+              );
+            }
             rays.push(
               x0,
               z0,
@@ -1021,6 +1099,7 @@ export function buildCity(tile, id, opt = {}) {
         }
       });
 
+      if (front.at >= 0) slots.a[front.at + 18] = Math.floor(slots.a[front.at + 6] / 2);
       const ca = Math.cos(ang),
         sa = Math.sin(ang),
         rot = (X, Z, sp) => [
@@ -1050,6 +1129,19 @@ export function buildCity(tile, id, opt = {}) {
           rB = mid(mA, mB, 1 - inset),
           ov = 0.35;
         rays.push(...rA, ...rB, wallTop - 0.2, h, T[0] + T[1] * 256 + T[2] * 65536, layer); // the ridge throws the roof's shadow
+        if (['brick', 'georgian', 'euro', 'house', 'stucco'].includes(style) && lng > 7 && r1 < 0.62) {
+          const [X, Z] = mid(rA, rB, r2 < 0.5 ? 0.12 : 0.88);
+          props.push(
+            X,
+            h - 0.1,
+            Z,
+            Math.atan2(rB[1] - rA[1], rB[0] - rA[0]) + Math.PI / 2,
+            8,
+            T[0] + T[1] * 256 + T[2] * 65536,
+            cx,
+            cz,
+          );
+        }
         const out = (p, m) => {
             const X = p[0] - m[0],
               Z = p[1] - m[1],
@@ -1161,6 +1253,40 @@ export function buildCity(tile, id, opt = {}) {
           C.t.push(g, g, g + 1, 255);
         }
         for (const q of t) C.i.push(o + q);
+        // machines, vents, panels (archkit/facades.py: ROOF): only where there is room for them, never over the edge
+        if (!crosses && area > 45 && h > 3) {
+          const tall = h > 14,
+            wet = ['HK', 'SEA', 'SASIA', 'LATAM', 'MENA', 'SG'].includes(region),
+            want = Math.min(tall ? 14 : 8, Math.round(area / (tall ? 60 : 90)) + 1),
+            kinds =
+              style === 'metal'
+                ? [2, 9, 9, 3]
+                : tall
+                  ? [0, 0, 1, 1, 2, 3, 5, wet ? 4 : 2, 7]
+                  : [1, 2, 2, 7, 9, wet ? 4 : 1, 6],
+            reach = [2.7, 1.9, 1.5, 3.3, 1.5, 2.1, 2.3, 1.3, 0, 1.6],
+            put = [];
+          for (let q = 0; q < want * 3 && put.length < want; q++) {
+            const kind = kinds[Math.floor(h2(seed, 900 + q) * kinds.length)],
+              R = reach[kind],
+              e = (h2(seed, 1900 + q) - 0.5) * long,
+              f = (h2(seed, 2900 + q) - 0.5) * (area / long) * 1.2,
+              X = cx + ca * e - sa * f,
+              Z = cz + sa * e + ca * f;
+            if (kind === 5 && put.some((p) => p[3] === 5)) continue; // one stair is enough
+            if (put.some((p) => Math.hypot(p[0] - X, p[1] - Z) < p[2] + R + 0.4)) continue;
+            let fits = true;
+            for (let w = 0; w < 8 && fits; w++) {
+              const x = X + Math.cos((w * Math.PI) / 4) * (R + 0.5),
+                z = Z + Math.sin((w * Math.PI) / 4) * (R + 0.5);
+              fits = inRing(P[0], x, z) && !P.slice(1).some((r) => inRing(r, x, z));
+            }
+            if (!fits) continue;
+            put.push([X, Z, R, kind]);
+            const turn = (h2(seed, 3900 + q) < 0.5 ? 0 : Math.PI) + (kind === 7 ? h2(seed, q) : 0);
+            props.push(X, yr, Z, ang + turn, kind, T[0] + T[1] * 256 + T[2] * 65536, cx, cz);
+          }
+        }
         // plant rooms, water tanks and masts give roofs a skyline
         const box = (X, Z, w, d, y0, y1, a, lay, uu) => {
           const c1 = Math.cos(a),
@@ -1494,6 +1620,8 @@ export function buildCity(tile, id, opt = {}) {
     net,
     solid: solid.done(),
     rays: rays.done(),
+    slots: slots.done(),
+    props: props.done(),
     marks,
     wet,
     chunks: packed,
@@ -1517,7 +1645,7 @@ export function buffersOf(c) {
   const o = [];
   for (const k of c.chunks)
     o.push(k.p.buffer, k.n.buffer, k.u.buffer, k.m.buffer, k.t.buffer, k.i.buffer, k.a.buffer);
-  if (c.solid) o.push(c.solid.buffer, c.wet.buffer, c.rays.buffer);
+  if (c.solid) o.push(c.solid.buffer, c.wet.buffer, c.rays.buffer, c.slots.buffer, c.props.buffer);
   for (const t of c.trees) o.push(t.buffer);
   for (const g of [c.ground, c.water, c.ao]) for (const k in g) if (g[k].buffer) o.push(g[k].buffer);
   if (c.gmap) o.push(c.gmap.col.buffer, c.gmap.kind.buffer, c.gmap.pal.buffer);

@@ -23,6 +23,7 @@ import {
   smooth,
   wrap180,
 } from '../util.js';
+import { LAYERS } from './citygen.js';
 import * as G from './shaders.js';
 import { createMonuments } from './monuments.js';
 import { PHOTO } from './photostyle.js';
@@ -118,7 +119,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
   }
   async function layers(name, size, mean) {
     // one image per layer → one texture array, with mipmaps
-    const n = 24,
+    const n = LAYERS,
       ims = await Promise.all(
         Array.from({ length: n }, (_, i) =>
           image(`${base}/kit/${phone ? 512 : 1024}/${name}_${String(i).padStart(2, '0')}.webp`),
@@ -169,7 +170,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       T = await loadThree();
       const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js'),
         hdr = (n) => new RGBELoader().loadAsync(`${base}/sky/${n}.hdr`);
-      const mean = Array.from({ length: 24 }, () => new T.Vector3(0.5, 0.5, 0.5)),
+      const mean = Array.from({ length: LAYERS }, () => new T.Vector3(0.5, 0.5, 0.5)),
         [tA, tB, tTA, tTN, day, night] = await Promise.all([
           layers('a', phone ? 512 : 1024, mean),
           layers('b', phone ? 256 : 512),
