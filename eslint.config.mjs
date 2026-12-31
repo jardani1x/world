@@ -2,7 +2,17 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  { ignores: ['vendor/', 'assets/', 'news/', 'src/photo/lib/', 'src/sun/lib/', 'tests/shots/', 'tests/fixtures/'] },
+  {
+    ignores: [
+      'vendor/',
+      'assets/',
+      'news/',
+      'src/photo/lib/',
+      'src/sun/lib/',
+      'tests/shots/',
+      'tests/fixtures/',
+    ],
+  },
   js.configs.recommended,
   {
     languageOptions: {
