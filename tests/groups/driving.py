@@ -2,7 +2,7 @@
 
 from harness import BASE
 
-DV = f'{BASE}/index.html?debug&look=photo&life=on'
+DV = f'{BASE}/index.html?debug&sun=off&look=photo&life=on'
 ROAD = '16.60/52.07138/5.12204/-28.0/62'
 quiet = 'if (!window.__tk) { window.__tk = document.createElement("i"); __tk.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;z-index:99;background:#000"; document.body.append(__tk); }'
 

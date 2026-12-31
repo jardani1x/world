@@ -1,5 +1,6 @@
 /* GLSL for the photoreal streets. World frame: metres, x east, y up, z south. */
 import { BAY, SPAN, REACH } from './citygen.js';
+import { FOUND, MIRROR, SPOT, WALK } from '../sun/tracer.js';
 const arr = (a) => `float[${a.length}](${a.map((v) => v.toFixed(3)).join(',')})`;
 
 export const COMMON = /* glsl */ `
@@ -21,6 +22,10 @@ float hgt(vec2 p){ if(uHgt.w<=0.) return 0.; ivec2 n=textureSize(tHgt,0); vec2 q
 vec4 lift(vec4 c){ if(uHgt.w>0.) c.z+=projectionMatrix[3][2]*.045; return c; }
 `;
 
+/** in three.js' own materials: the one light is the sun, the rest is the sky's */
+export const RAYED = `#include <lights_fragment_end>
+  { vec4 ray=found(); reflectedLight.directDiffuse*=ray.a; reflectedLight.directSpecular*=ray.a; reflectedLight.indirectDiffuse*=ray.rgb; reflectedLight.indirectSpecular*=mix(vec3(1.),vec3(dot(ray.rgb,vec3(.333))),.6); }`;
+
 /* ---------------- buildings: MeshStandardMaterial with the kit's texture layers ---------------- */
 export function patchWalls(m, U) {
   m.onBeforeCompile = (s) => {
@@ -39,7 +44,10 @@ export function patchWalls(m, U) {
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
-      precision highp sampler2DArray; uniform sampler2DArray tA, tB; uniform float uNight, uHazeK, uLod; uniform vec3 uHaze, uEye; uniform sampler2D tSky; varying vec2 vU; flat varying vec4 vM; varying vec3 vT; varying float vY; ${COMMON}
+      precision highp sampler2DArray; uniform sampler2DArray tA, tB; uniform float uNight, uHazeK, uLod; uniform vec3 uHaze, uEye; uniform sampler2D tSky; varying vec2 vU; flat varying vec4 vM; varying vec3 vT; varying float vY; ${COMMON} ${FOUND}
+      #ifdef GLASS_RAYS
+      uniform vec3 uSun,uSunC,uSky; ${WALK} ${SPOT} ${MIRROR}
+      #endif
       const float SP[24]=float[24](${[...BAY.map(() => '0.'), ...SPAN.map((v) => v.toFixed(1))].join(',')});
       vec3 kA; vec3 kB; float kGlass; vec2 kCell; float kLit;`,
       )
@@ -86,18 +94,23 @@ export function patchWalls(m, U) {
         /* glsl */ `{
         // panes mirror the Blender sky (the camera frame is unrotated, so view space is world space)
         vec3 V=normalize(vViewPosition), R=reflect(-V,normal); vec3 sk=texture2D(tSky,vec2(atan(R.x,-R.z)*.15915494+.5,asin(clamp(abs(R.y)*.96+.02,0.,1.))*.31830989+.5)).rgb; sk=mix(sk,vec3(dot(sk,vec3(.333))),.25); sk=mix(sk*vec3(.20,.21,.18),sk,smoothstep(-.10,.16,R.y+(h21(kCell*3.1+vM.z)-.5)*.10));
+        
+        #ifdef GLASS_RAYS
+        if(kGlass>.3&&length(vViewPosition)<900.){ vec4 seen=mirrored(uEye-vViewPosition+normalize(vNormal)*.12,R,uSun,uSunC,uSky,uNight); sk=mix(sk,seen.rgb,seen.a*.9); } // a pane shows the building across the street
+        #endif
         float fr=(vM.x<.5?.24:.10)+.72*pow(1.-max(0.,dot(normal,V)),5.); totalEmissiveRadiance+=kGlass*sk*fr*(vM.x<.5?mix(vec3(1.),vT,.6):vec3(1.))*mix(1.,.8,uNight);
         // night: rooms in mixed colours, shop fronts, and street light washing up the lower walls
         float warm=h21(kCell*1.9+vM.z*2.); vec3 lc=warm<.55?vec3(1.,.66,.34):warm<.82?vec3(1.,.82,.58):vec3(.80,.90,1.); if(vM.x<2.) lc=mix(lc,vec3(.98,.93,.82),.6);
         float shop=(vM.y<100.&&vU.y<1.&&vM.w<.5)?1.:0.; float on=max(kLit*mix(.18,1.,pow(h21(kCell+7.),1.6)),shop*uNight*step(.35,warm)*.9); totalEmissiveRadiance+=on*kGlass*lc*(kA*1.9+.13)*(vM.x<.5?.62:1.);
         totalEmissiveRadiance+=uNight*diffuseColor.rgb*(1.-kGlass)*(vec3(1.,.66,.38)*.26*exp(-vY/8.)*step(vM.w,.5)+vec3(.050,.043,.052)); }`,
       )
+      .replace('#include <lights_fragment_end>', RAYED)
       .replace(
         '#include <opaque_fragment>',
         `outgoingLight+=diffuseColor.rgb*headlight(uEye-vViewPosition,normal)*1.4+kGlass*headlight(uEye-vViewPosition,normal)*.12; outgoingLight=haze(outgoingLight,length(vViewPosition),uHaze,uHazeK);\n#include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => 'world-walls-3';
+  m.customProgramCacheKey = () => 'world-walls-4';
   return m;
 }
 export const wallDepth = {
@@ -116,7 +129,7 @@ export const ground = {
   gl_Position=lift(projectionMatrix*viewMatrix*worldPosition); }`,
   fragment: /* glsl */ `precision highp sampler2DArray;
 ${SHADOW_F}
-  uniform sampler2DArray tA,tB; uniform vec3 uSun,uSunC,uSky,uEye,uHaze; uniform float uHazeK,uNight,uFade; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON}
+  uniform sampler2DArray tA,tB; uniform vec3 uSun,uSunC,uSky,uEye,uHaze; uniform float uHazeK,uNight,uFade; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON} ${FOUND}
   const float SP[8]=${arr(SPAN.slice(6))};
   float ln(float x,float w){ float f=max(fwidth(x),.012); return (1.-smoothstep(w-f,w+f,abs(x)))*min(1.,w*2.2/f); }
   void main(){
@@ -131,7 +144,7 @@ ${SHADOW_F}
       float s=mod(al,34.)-17.; em=vec3(1.,.66,.36)*uNight*(.10+.95*exp(-s*s/70.))*(kind>1?1.15:.7);
     } else if(kind==6){ a=mix(a,vec3(.17,.14,.12),step(.55,fract(al/.65))*step(abs(ac),1.25)*.8); a=mix(a,vec3(.52,.5,.48),max(ln(ac-.72,.05),ln(ac+.72,.05))); }
     else if(lay==17.) em=vec3(1.,.70,.42)*uNight*.22;
-    float sh=getShadowMask(); float nl=max(0.,dot(n,uSun)); vec3 c=a*(uSunC*nl*sh+uSky+headlight(vW,n))+a*em;
+    vec4 ray=found(); float sh=getShadowMask()*ray.a; float nl=max(0.,dot(n,uSun)); vec3 c=a*(uSunC*nl*sh+uSky*ray.rgb+headlight(vW,n))+a*em;
     c=haze(c,d,uHaze,uHazeK); gl_FragColor=vec4(c,op*uFade);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -147,9 +160,9 @@ export const base = {
   gl_Position=projectionMatrix*viewMatrix*worldPosition; }`,
   fragment: /* glsl */ `precision highp sampler2DArray;
 ${SHADOW_F}
-  uniform sampler2DArray tA; uniform vec3 uEye; uniform vec2 uTile; uniform float uAmb,uFade; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM;
+  uniform sampler2DArray tA; uniform vec3 uEye; uniform vec2 uTile; uniform float uAmb,uFade; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${FOUND}
   void main(){ if(uTile.x>0.&&max(abs(vL.x),abs(vL.y))>uTile.x*.5) discard; float d=length(vW-uEye); float g=dot(texture(tA,vec3(vL/11.,16.)).rgb,vec3(.333))/.402, g2=dot(texture(tA,vec3(vL.yx/47.,20.)).rgb,vec3(.333))/.655, g3=dot(texture(tA,vec3(vL/7.3,18.)).rgb,vec3(.333))/.36;
-    float det=mix(1.,g*mix(1.,g2,.6)*mix(1.,g3,.35),(1.-smoothstep(300.,1600.,d))*.85); float f=det*mix(uAmb,1.,getShadowMask()); gl_FragColor=vec4(vec3(clamp(mix(1.,f,uFade)*.5,0.,1.)),1.); }`,
+    float det=mix(1.,g*mix(1.,g2,.6)*mix(1.,g3,.35),(1.-smoothstep(300.,1600.,d))*.85); vec4 ray=found(); float f=det*(uAmb*dot(ray.rgb,vec3(.333))+(1.-uAmb)*getShadowMask()*ray.a); gl_FragColor=vec4(vec3(clamp(mix(1.,f,uFade)*.5,0.,1.)),1.); }`,
 };
 /* the same ground where the satellite picture has been sorted into kinds (groundmap.js): crisp edges, fine textures, the satellite's own colours.
    Lengths are stretched by up to 3 % so that every texture repeats a whole number of times per tile and neighbours join. */
@@ -158,7 +171,7 @@ export const land = {
   vertex: base.vertex,
   fragment: /* glsl */ `precision highp sampler2DArray;
 ${SHADOW_F}
-  uniform sampler2DArray tA,tB,tPal; uniform sampler2D tCol,tKind,tNoise; uniform vec3 uSun,uMean[24]; uniform vec2 uTile; uniform float uAmb,uFade,uNight,uTexel; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON}
+  uniform sampler2DArray tA,tB,tPal; uniform sampler2D tCol,tKind,tNoise; uniform vec3 uSun,uMean[24]; uniform vec2 uTile; uniform float uAmb,uFade,uNight,uTexel,uDim; uniform vec3 uWarm,uCool; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON} ${FOUND}
   vec3 rel(vec2 p,float sp,int lay){ return texture(tA,vec3(p/sp,float(lay))).rgb/uMean[lay]; }
   float lum(vec3 c){ return dot(c,vec3(.3,.55,.15)); }
   void main(){
@@ -180,8 +193,8 @@ ${SHADOW_F}
     vec3 n=normalize(vec3(nc.r*2.-1.,.75,1.-nc.g*2.)); float lit=mix(1.,.45+.75*max(0.,dot(n,uSun)),.8);
     vec3 c=b.x*c0*tc*lit+b.y*c1*mix(vec3(1.),tg,.9)+b.z*c2*mix(vec3(1.),ts,.8)+b.w*c3*mix(vec3(1.),tp,.6);
     vec3 day=c; // the same colour settings as the satellite layer around it (photostyle.js)
-    float av=(c.r+c.g+c.b)/3.; c+=(av-c)*mix(-.0627,.35,uNight); c=(c-.5)*mix(1.0638,1.1111,uNight)+.5; c*=mix(1.,.25,uNight); c+=day*min(vec3(1.),headlight(vW,vec3(0.,1.,0.))*.55);
-    vec2 o=abs(vL)-uTile.x*.5; float out_=max(o.x,o.y)/${HEM.toFixed(1)}*(1.+.5*mid); gl_FragColor=vec4(clamp(c*mix(uAmb,1.,getShadowMask()),0.,1.),uFade*(1.-smoothstep(0.,1.,out_))); }`,
+    float av=(c.r+c.g+c.b)/3.; c+=(av-c)*mix(-.0627,.35,uNight); c=(c-.5)*mix(1.0638,1.1111,uNight)+.5; c*=uDim; c+=day*min(vec3(1.),headlight(vW,vec3(0.,1.,0.))*.55);
+    vec2 o=abs(vL)-uTile.x*.5; float out_=max(o.x,o.y)/${HEM.toFixed(1)}*(1.+.5*mid); vec4 ray=found(); gl_FragColor=vec4(clamp(c*(uAmb*uCool*ray.rgb+(1.-uAmb)*uWarm*getShadowMask()*ray.a),0.,1.),uFade*(1.-smoothstep(0.,1.,out_))); }`,
 };
 export const contact = {
   vertex: /* glsl */ `attribute float aA; varying float vA; ${HILLS} void main(){ vA=aA; vec4 w=modelMatrix*vec4(position,1.); w.y+=hgt(w.xz); gl_Position=lift(projectionMatrix*viewMatrix*w); }`,
@@ -195,11 +208,11 @@ export const water = {
     .replace('vR=aR; vM=aM;', 'vR=vec3(0.); vM=vec4(22.,0.,0.,0.);'),
   fragment: /* glsl */ `precision highp sampler2DArray;
 ${SHADOW_F}
-  uniform sampler2DArray tB; uniform sampler2D tSky; uniform vec3 uSun,uSunC,uSky,uEye,uHaze; uniform float uHazeK,uNight,uFade,uT; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON}
+  uniform sampler2DArray tB; uniform sampler2D tSky; uniform vec3 uSun,uSunC,uSky,uEye,uHaze; uniform float uHazeK,uNight,uFade,uT; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON} ${FOUND} ${WALK} ${SPOT} ${MIRROR}
   vec3 sky(vec3 d){ return texture2D(tSky,vec2(atan(d.x,-d.z)*.15915494+.5,asin(clamp(d.y,-1.,1.))*.31830989+.5)).rgb; }
   void main(){ vec3 v=normalize(uEye-vW); float d=length(uEye-vW); vec2 t=vec2(uT*.35,uT*.22); vec2 n1=texture(tB,vec3((vL+t*3.)/24.,22.)).rg*2.-1., n2=texture(tB,vec3((vL.yx-t*2.)/67.,22.)).rg*2.-1., n3=texture(tB,vec3((vL-t)/173.,22.)).rg*2.-1.;
     vec2 nn=n1*.35*(1.-smoothstep(200.,900.,d))+n2*.35*(1.-smoothstep(700.,3000.,d))+n3*.4; vec3 n=normalize(vec3(nn.x*.42,1.,nn.y*.42)); float f=.02+.98*pow(1.-max(0.,dot(n,v)),5.); vec3 r=reflect(-v,n); r.y=abs(r.y)+.02; r=normalize(r);
-    float sh=getShadowMask(); vec3 deep=mix(vec3(.018,.040,.040),vec3(.036,.060,.050),.5+.5*n3.x); vec3 c=deep*(uSunC*max(0.,uSun.y)*.55*mix(.55,1.,sh)+uSky*1.2); c=mix(c,mix(sky(r),vec3(dot(sky(r),vec3(.333))),.45)*mix(.5,1.,uNight),f*.85); vec3 h=normalize(v+uSun); c+=uSunC*sh*pow(max(0.,dot(n,h)),420.)*3.2*(1.-uNight*.8);
+    vec4 ray=found(); float sh=getShadowMask()*ray.a; vec3 deep=mix(vec3(.018,.040,.040),vec3(.036,.060,.050),.5+.5*n3.x); vec3 c=deep*(uSunC*max(0.,uSun.y)*.55*mix(.55,1.,sh)+uSky*1.2); vec3 up=mix(sky(r),vec3(dot(sky(r),vec3(.333))),.45)*mix(.5,1.,uNight); if(d<2500.){ vec4 seen=mirrored(vW+vec3(0.,.05,0.),normalize(vec3(r.x,max(.01,r.y),r.z)),uSun,uSunC,uSky,uNight); up=mix(up,seen.rgb,seen.a); } c=mix(c,up,f*.85); vec3 h=normalize(v+uSun); c+=uSunC*sh*pow(max(0.,dot(n,h)),420.)*3.2*(1.-uNight*.8);
     c=haze(c,d,uHaze,uHazeK); gl_FragColor=vec4(c,uFade);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -207,21 +220,21 @@ ${SHADOW_F}
 };
 
 /* ---------------- trees: camera-facing pictures of Blender trees, relit by the scene's sun ---------------- */
-const SPRITE = /* glsl */ `${HILLS} attribute vec4 aI; uniform float uGrow; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE;
+const SPRITE = /* glsl */ `${HILLS} ${SPOT} flat varying float vLit; attribute vec4 aI; uniform float uGrow; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE;
   vec3 place(vec3 toward, float h, float sp, vec3 b, out vec3 R, out vec3 Up){ R=normalize(cross(vec3(0.,1.,0.),toward)); Up=cross(toward,R); float span=h*1.16*(sp==1.?1.4:1.); vC=position.xy+.5; return b+vec3(0.,h*.5,0.)+R*position.x*span+Up*position.y*span; }
   vec3 cells(float y){ float e=degrees(asin(clamp(y,-1.,1.))); float k=e<32.?(e-8.)/24.:e<58.?1.+(e-32.)/26.:2.+(e-58.)/27.; k=clamp(k,0.,3.); float c=min(2.,floor(k)); return vec3(c,c+1.,k-c); }`;
 export const tree = {
   vertex: /* glsl */ `${SHADOW_V}\n${SPRITE} uniform vec3 uEye,uSun; flat varying vec3 vRt,vUp,vTo; flat varying float vF; varying float vD; varying vec3 vP;
-  void main(){ float sp=mod(floor(aI.w),4.), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz; b.y+=hgt(b.xz); vec3 to=normalize(uEye-b-vec3(0.,h*.5,0.)); vec3 R,Up; vec3 w=place(to,h,sp,b,R,Up); vS=vec2(sp,rnd); vF=step(4.,aI.w); vE=cells(to.y); vRt=R; vUp=Up; vTo=to; vD=length(uEye-w); vP=w;
+  void main(){ float sp=mod(floor(aI.w),4.), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz; b.y+=hgt(b.xz); vec3 to=normalize(uEye-b-vec3(0.,h*.5,0.)); vec3 R,Up; vec3 w=place(to,h,sp,b,R,Up); vS=vec2(sp,rnd); vF=step(4.,aI.w); vE=cells(to.y); vRt=R; vUp=Up; vTo=to; vD=length(uEye-w); vP=w; vLit=spot(b.xz);
   vec4 worldPosition=vec4(mix(w,b+vec3(0.,h*.6,0.),.35)+uSun*h*.62,1.); vec3 transformedNormal=uSun;
   #include <shadowmap_vertex>
   gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
   fragment: /* glsl */ `
 ${SHADOW_F}
- uniform sampler2D tTA,tTN; uniform vec3 uSun,uSunC,uSky,uHaze; uniform float uHazeK,uNight; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE,vRt,vUp,vTo; flat varying float vF; varying float vD; varying vec3 vP; ${COMMON}
+ uniform sampler2D tTA,tTN; uniform vec3 uSun,uSunC,uSky,uHaze; uniform float uHazeK,uNight; varying vec2 vC; flat varying vec2 vS; flat varying vec3 vE,vRt,vUp,vTo; flat varying float vF; varying float vD; varying vec3 vP; flat varying float vLit; ${COMMON}
   vec2 cell(float c){ float x=vS.y>.5?1.-vC.x:vC.x; return (vec2(c,vS.x)+clamp(vec2(x,1.-vC.y),.004,.996))*.25; }
   void main(){ vec4 a=mix(texture2D(tTA,cell(vE.x)),texture2D(tTA,cell(vE.y)),vE.z); float al=a.a; al=(al-.42)/max(fwidth(al),.02)+.5; if(al<.04) discard; vec3 n=mix(texture2D(tTN,cell(vE.x)).rgb,texture2D(tTN,cell(vE.y)).rgb,vE.z)*2.-1.; if(vS.y>.5) n.x=-n.x; vec3 N=normalize(vRt*n.x+vUp*n.y+vTo*n.z);
-    vec3 c=pow(a.rgb,vec3(2.2))*1.42; c=mix(vec3(dot(c,vec3(.3,.55,.15))),c,.80); float r=fract(vS.y*7.13); c*=mix(vec3(.80,.92,.72),vec3(1.22,1.08,.92),r)*mix(vec3(1.),vec3(.50,.56,.54),vF); float sh=getShadowMask(); float nl=dot(N,uSun); float w=max(0.,nl*.78+.22); vec3 tr=vec3(1.05,1.25,.45)*pow(max(0.,dot(-vTo,uSun)),3.)*.35;
+    vec3 c=pow(a.rgb,vec3(2.2))*1.42; c=mix(vec3(dot(c,vec3(.3,.55,.15))),c,.80); float r=fract(vS.y*7.13); c*=mix(vec3(.80,.92,.72),vec3(1.22,1.08,.92),r)*mix(vec3(1.),vec3(.50,.56,.54),vF); float sh=getShadowMask()*vLit; float nl=dot(N,uSun); float w=max(0.,nl*.78+.22); vec3 tr=vec3(1.05,1.25,.45)*pow(max(0.,dot(-vTo,uSun)),3.)*.35;
     c*=uSunC*sh*(w+tr*.6)+uSky*(.70+.45*N.y)*1.35; c+=pow(a.rgb,vec3(2.2))*(vec3(1.,.66,.36)*uNight*.16*(1.-vC.y)+headlight(vP,-uHeadD)*.9); c=haze(c,vD,uHaze,uHazeK); gl_FragColor=vec4(c,clamp(al,0.,1.));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -230,4 +243,21 @@ ${SHADOW_F}
 export const treeDepth = {
   vertex: /* glsl */ `${SPRITE} uniform vec3 uSun; varying vec2 vZW; void main(){ float sp=mod(floor(aI.w),4.), rnd=fract(aI.w), h=aI.z*uGrow; vec3 b=(modelMatrix*vec4(aI.x,0.,aI.y,1.)).xyz, R, Up; b.y+=hgt(b.xz); vec3 w=place(uSun,h,sp,b,R,Up); vS=vec2(sp,rnd); vE=cells(uSun.y); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); vZW=gl_Position.zw; }`,
   fragment: /* glsl */ `#include <packing>\nuniform sampler2D tTA; varying vec2 vC, vZW; flat varying vec2 vS; flat varying vec3 vE; void main(){ vec2 c=(vec2(vE.z<.5?vE.x:vE.y,vS.x)+clamp(vec2(vC.x,1.-vC.y),.004,.996))*.25; if(texture2D(tTA,c).a<.4) discard; gl_FragColor=packDepthToRGBA(.5*vZW.x/vZW.y+.5); }`,
+};
+
+/* ---------------- the sky above the horizon, under the real sun: computed colours (src/sun/sky.js), the discs of sun and moon at
+   their true size and place, and at night stars, which are made up ---------------- */
+export const heaven = {
+  vertex:
+    'varying vec3 vD; uniform mat4 uBack; void main(){ vec4 p=uBack*vec4(position.xy,.5,1.); vD=p.xyz/p.w; gl_Position=vec4(position.xy,.999999,1.); }',
+  fragment: /* glsl */ `uniform sampler2D tSky; uniform vec3 uSunAt,uHaze; uniform vec4 uMoonAt; uniform float uNight,uFade; varying vec3 vD;
+  float r3(vec3 p){ p=fract(p*.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+  void main(){ vec3 d=normalize(vD); if(d.y<-.04) discard; vec3 c=texture2D(tSky,vec2(atan(d.x,-d.z)*.15915494+.5,.5+max(.0052,asin(clamp(d.y,0.,1.))*.31830989))).rgb; c=mix(uHaze,c,smoothstep(-.004,.05,d.y));
+    if(uNight>.3){ vec3 g=d*170., i=floor(g), f=fract(g)-.5; float s=r3(i); c+=step(.9965,s)*smoothstep(.34,.05,length(f-(vec3(r3(i+7.),r3(i+13.),r3(i+29.))-.5)*.5))*(s-.9965)*170.*smoothstep(.03,.35,d.y)*smoothstep(.55,1.,uNight); }
+    float a=acos(clamp(dot(d,uSunAt),-1.,1.)); c+=vec3(1.,.72,.42)*exp(-a*26.)*.9*smoothstep(-.03,.03,uSunAt.y)+vec3(1.,.93,.80)*14.*smoothstep(.0052,.0044,a);
+    vec3 m=uMoonAt.xyz; float b=acos(clamp(dot(d,m),-1.,1.)); if(b<.0048){ vec3 x=normalize(cross(vec3(0.,1.,0.),m)), y=cross(m,x); vec2 q=vec2(dot(d,x),dot(d,y))/.00455; vec3 n=normalize(x*q.x+y*q.y-m*sqrt(max(0.,1.-dot(q,q)))); c=mix(c,c+vec3(1.,.97,.9)*(.02+max(0.,dot(n,uSunAt))*1.3),smoothstep(.0048,.0043,b)); } c+=vec3(.75,.82,1.)*exp(-b*40.)*.10*uMoonAt.w*uNight;
+    gl_FragColor=vec4(c,uFade);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`,
 };

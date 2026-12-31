@@ -15,6 +15,7 @@ import { createPhoto, buildPhotoStyle } from './photo/index.js';
 import { watchForUpdates } from './fresh.js';
 import { createDrive } from './drive/index.js';
 import { createFlights } from './flights/index.js';
+import { createSun } from './sun/index.js';
 import { createReal } from './real/index.js';
 
 const store = createStore(CFG.store);
@@ -94,6 +95,7 @@ if (look !== 'map') look = 'photo';
 let real = null; // Google's scans of real places, made below; nothing loads until it is opened
 let ready = false; // set once the zoom hint below exists
 let drive = null; // the driving simulator, made below; its parts load on the first drive
+let sun = null; // the real sun and moon over the photo view, made below
 let flights = null; // live flights, made below; nothing loads until they are switched on
 const photo = createPhoto({
   map,
@@ -134,6 +136,7 @@ function loadStyle(theme) {
         theme,
         projection,
         accuracyData: loc.accuracyData(),
+        realSun: !!sun && sun.on,
       }),
   });
 }
@@ -208,9 +211,22 @@ const theme = createTheme({
     if (real) real.setTheme(t);
     loadStyle(t);
   },
+  // in the photo view Light and Dark ask for day and night, Auto for the light there is
+  onPick: (p) => {
+    if (sun && look === 'photo') sun.setOn(p === 'auto');
+  },
 });
 loc.setTheme(theme.resolved);
 photo.setLook(theme.resolved);
+sun = createSun({
+  map,
+  photo,
+  store,
+  onSwitch: () => {
+    if (ready && look === 'photo') loadStyle(theme.resolved);
+  },
+  onOpen: () => closeOthers('sun'),
+});
 /* moving things in the photo view: on unless you turned them off, or your device asks for less motion */
 const lifeParam = (/[?&]life=(on|off)\b/.exec(location.search) || [])[1];
 let life = lifeParam ? lifeParam === 'on' : typeof saved.life === 'boolean' ? saved.life : !reducedMotion();
@@ -276,6 +292,20 @@ function setLife(v) {
 btnLife.addEventListener('click', () => setLife(!life));
 syncLife();
 
+/* ---------------- the real sun: date and time, a map button, photo view only ---------------- */
+map.addControl(
+  {
+    onAdd() {
+      const d = document.createElement('div');
+      d.className = 'maplibregl-ctrl maplibregl-ctrl-group w-lifebox';
+      d.appendChild(sun.button);
+      return d;
+    },
+    onRemove() {},
+  },
+  'top-right',
+);
+
 /* ---------------- driving: a map button, photo view only ---------------- */
 const btnDrive = document.createElement('button');
 btnDrive.type = 'button';
@@ -318,6 +348,7 @@ function closeOthers(opened) {
   if (opened !== 'news' && news.N.open) news.close();
   if (opened !== 'flights') flights.close();
   if (opened !== 'places') search.setPlaces(false);
+  if (opened !== 'sun') sun.close();
 }
 drive = createDrive({
   map,
@@ -544,9 +575,11 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'n' || e.key === 'N') news.toggle();
   else if (e.key === 'p' || e.key === 'P') btnLook.click();
   else if ((e.key === 'm' || e.key === 'M') && look === 'photo') btnLife.click();
+  else if ((e.key === 't' || e.key === 'T') && look === 'photo') sun.toggle();
   else if ((e.key === 'd' || e.key === 'D') && look === 'photo' && !flights.moving()) btnDrive.click();
   else if (e.key === 'f' || e.key === 'F') flights.toggle();
   else if (e.key === 'r' || e.key === 'R') real.show();
+  else if (e.key === 'Escape' && sun.open) sun.close();
   else if (e.key === 'Escape' && !flights.back() && news.N.open) news.close();
 });
 
@@ -572,6 +605,7 @@ if (/[?&]debug\b/.test(location.search)) {
     goTo,
     theme,
     loc,
+    sun,
     setProjection,
     fitZoom,
     styleReady: () => styleReady,

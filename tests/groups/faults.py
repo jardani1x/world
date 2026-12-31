@@ -4,7 +4,7 @@ import json
 
 from harness import BASE, URL, check, diff_frac, idle, new_net, node_checks, open_page, shot
 
-STREET = f'{BASE}/index.html?debug&look=photo&life=on#view=16.60/52.07138/5.12204/-28.0/62'
+STREET = f'{BASE}/index.html?debug&sun=off&look=photo&life=on#view=16.60/52.07138/5.12204/-28.0/62'
 STATE = """(() => { const P = __w.photo, C = P.city.C; return { city: C.state, error: C.error, globe: P.globe.E.state, life: P.life.L.state,
     tiles: C.tiles.size, grow: C.grow, plain: __w.map.getLayoutProperty('w-3d', 'visibility') !== 'none' }; })()"""
 BUILT = '__w.photo.city.C.grow === 1 && !__w.photo.city.busy'

@@ -38,7 +38,7 @@ def run(browser):
                 .tobytes()
             )
         node_checks('ground', raw)
-    PH = f'{BASE}/index.html?debug&life=off'
+    PH = f'{BASE}/index.html?debug&sun=off&life=off'
     STREET = '16.30/52.06938/5.12402/-28.0/62'
     streets = "__w.photo.city.C.state==='ready' && !__w.photo.city.busy && __w.photo.city.C.grow===1 && __w.photo.city.C.frames>2"
     box = lambda im, b: [

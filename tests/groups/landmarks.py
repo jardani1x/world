@@ -3,7 +3,7 @@
 
 from harness import BASE, check, idle, new_net, node_checks, open_page, shot
 
-PAGE = f'{BASE}/index.html?debug&life=off&look=photo'
+PAGE = f'{BASE}/index.html?debug&sun=off&life=off&look=photo'
 STREETS = "__w.photo.city.C.state === 'ready' && __w.photo.city.C.grow === 1"
 STANDS = """(id) => [...__w.photo.city.C.tiles.values()].some((t) => t.group.children.some((o) => o.name === 'landmark:' + id))"""
 # where each one is seen from: zoom, pitch, bearing

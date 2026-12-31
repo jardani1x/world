@@ -1,6 +1,7 @@
 /* Draws the landmarks of landmarks.js: fetches a Blender model when a street tile that holds it arrives, and gives it glass,
    stone and lights that follow the same sun, sky and night as the streets. */
-import { HILLS, wallDepth } from './shaders.js';
+import { HILLS, RAYED, wallDepth } from './shaders.js';
+import { FOUND, LAYER } from '../sun/tracer.js';
 
 const V = new URL(import.meta.url).search; // the page's version tag, so a new model is not mixed with an old one
 
@@ -102,7 +103,20 @@ export function createMonuments({ T, U, base, ready, failed }) {
       };
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, own);
-      for (const n of ['uGrow', 'tHgt', 'uHgt', 'uHgt0', 'uNight', 'uHaze', 'uHazeK']) s.uniforms[n] = U[n];
+      for (const n of [
+        'uGrow',
+        'tHgt',
+        'uHgt',
+        'uHgt0',
+        'uNight',
+        'uHaze',
+        'uHazeK',
+        'tRt',
+        'tRtD',
+        'uRt',
+        'uRtZ',
+      ])
+        s.uniforms[n] = U[n];
       s.vertexShader = s.vertexShader
         .replace(
           '#include <common>',
@@ -116,7 +130,7 @@ export function createMonuments({ T, U, base, ready, failed }) {
         .replace(
           '#include <common>',
           /* glsl */ `#include <common>
-          uniform vec4 uWin, uGlow; uniform vec3 uGlass, uHaze; uniform float uLit, uNight, uHazeK; varying vec3 vP; varying float vUp;
+          ${FOUND} uniform vec4 uWin, uGlow; uniform vec3 uGlass, uHaze; uniform float uLit, uNight, uHazeK; varying vec3 vP; varying float vUp;
           float kG=0., kOn=0., kWarm=0.;
           float rnd(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
           /* share of a pixel that lies between the frame's edges, however far away */
@@ -135,12 +149,13 @@ export function createMonuments({ T, U, base, ready, failed }) {
           /* glsl */ `{ vec3 V=normalize(vViewPosition); float fr=.10+.6*pow(1.-abs(dot(normal,V)),4.); totalEmissiveRadiance+=kG*uHaze*fr*(1.-uNight)*.55;
             totalEmissiveRadiance+=uNight*(kG*kOn*mix(vec3(1.,.66,.36),vec3(.92,.95,1.),kWarm)*.95+(1.-kG)*(uGlow.rgb*uGlow.a*(.35+diffuseColor.rgb)+diffuseColor.rgb*vec3(.075,.066,.072))); }`,
         )
+        .replace('#include <lights_fragment_end>', RAYED)
         .replace(
           '#include <opaque_fragment>',
           'outgoingLight=mix(outgoingLight,uHaze,1.-exp(-dot(vViewPosition,vViewPosition)*uHazeK*uHazeK));\n#include <opaque_fragment>',
         );
     };
-    m.customProgramCacheKey = () => 'world-landmark-1';
+    m.customProgramCacheKey = () => 'world-landmark-2';
     return (mats[name] = m);
   }
   async function fetchModel(id) {
@@ -215,6 +230,7 @@ export function createMonuments({ T, U, base, ready, failed }) {
         geo.boundingSphere = g.boundingSphere.clone();
         const o = new T.Mesh(geo, material(name));
         o.name = `landmark:${m.id}`;
+        o.layers.enable(LAYER);
         o.matrixAutoUpdate = false;
         o.matrix.makeRotationY((-m.turn * Math.PI) / 180).setPosition(m.x, 0, m.z);
         o.castShadow = o.receiveShadow = true;

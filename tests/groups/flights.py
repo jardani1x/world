@@ -153,7 +153,7 @@ def run(browser):
         page.add_init_script(
             f"try {{ if (!localStorage.getItem('world-3d')) localStorage.setItem('world-3d', {json.dumps(json.dumps({'flightsRelay': RELAY if on else '', 'flights': on, 'newsHintSeen': True, **more}))}); }} catch (e) {{}}"
         )
-        page.goto(f'{BASE}/index.html?debug&look={look}#view={view}')
+        page.goto(f'{BASE}/index.html?debug&sun=off&look={look}#view={view}')
         page.wait_for_selector('body.ready', timeout=30000)
         page.wait_for_function('window.__w && __w.styleReady()', timeout=60000)
         return ctx, page, errs, net

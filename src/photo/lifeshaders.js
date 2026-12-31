@@ -1,4 +1,5 @@
 import { HILLS, COMMON } from './shaders.js';
+import { SPOT } from '../sun/tracer.js';
 /* GLSL for the moving things: one vertex program poses them (steps, wing beats, wagging tails), one lights them.
    Instance data: iP = x, y, z, heading · iQ = size, phase, stride (vehicles: brake), seed · iR = roll, pitch, fade, gloss · iA, iB = tints */
 const POSE = /* glsl */ `
@@ -16,7 +17,8 @@ const POSE = /* glsl */ `
 export const SHADE = /* glsl */ `
   #include <packing>
   uniform sampler2D tSh; uniform mat4 uShM; uniform vec2 uShK;
-  float shadeAt(vec3 w){ if(uShK.x<.5) return 1.; vec3 q=(uShM*vec4(w,1.)).xyz; if(q.x<.002||q.y<.002||q.x>.998||q.y>.998||q.z>1.) return 1.; float s=0.; for(int i=0;i<4;i++){ vec2 o=vec2(float(i&1)*2.-1.,float(i>>1)*2.-1.)*uShK.y; s+=step(q.z-.0012,unpackRGBAToDepth(texture2D(tSh,q.xy+o))); } return s*.25; }`;
+  ${SPOT}
+  float shadeAt(vec3 w){ if(uShK.x<.5) return 1.; float sun=spot(w.xz); vec3 q=(uShM*vec4(w,1.)).xyz; if(q.x<.002||q.y<.002||q.x>.998||q.y>.998||q.z>1.) return sun; float s=0.; for(int i=0;i<4;i++){ vec2 o=vec2(float(i&1)*2.-1.,float(i>>1)*2.-1.)*uShK.y; s+=step(q.z-.0012,unpackRGBAToDepth(texture2D(tSh,q.xy+o))); } return s*.25*sun; }`;
 const DITHER =
   'float dth(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }';
 

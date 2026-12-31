@@ -1,4 +1,5 @@
 /* The photoreal map style: worldwide satellite pictures and 3D terrain under the usual OpenStreetMap labels. Pure function. */
+import { css } from '../sun/sky.js';
 import { THEMES } from '../config.js';
 import { ACC_SOURCE, buildingsLayer } from '../mapstyle.js';
 
@@ -52,7 +53,7 @@ const SKY = {
     'atmosphere-blend': 0,
   },
 };
-export function buildPhotoStyle(next, { theme, projection, accuracyData }) {
+export function buildPhotoStyle(next, { theme, projection, accuracyData, realSun = false }) {
   const night = theme === 'dark',
     T = THEMES[theme] || THEMES.light,
     zoom = ['zoom'];
@@ -92,7 +93,7 @@ export function buildPhotoStyle(next, { theme, projection, accuracyData }) {
       ...(next.sources || {}),
       marble: src(PHOTO.marble),
       satellite: src(PHOTO.satellite),
-      ...(night ? { lights: src(PHOTO.lights) } : {}),
+      ...(night || realSun ? { lights: src(PHOTO.lights) } : {}),
       terrain: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256, ...PHOTO.terrain },
       [ACC_SOURCE]: { type: 'geojson', data: accuracyData },
     },
@@ -106,7 +107,7 @@ export function buildPhotoStyle(next, { theme, projection, accuracyData }) {
         minzoom: 5,
         paint: { ...sat, 'raster-opacity': ['interpolate', ['linear'], zoom, 5, 0, 6.5, 1] },
       },
-      ...(night
+      ...(night || realSun
         ? [
             {
               id: 'photo-lights',
@@ -144,4 +145,54 @@ export function buildPhotoStyle(next, { theme, projection, accuracyData }) {
       ...labels,
     ],
   };
+}
+
+/** satellite pictures, horizon and city lights under the real sun; light: city.js' C.light. Without it the style keeps its own colours */
+export function tuneStyle(map, light, sky) {
+  if (!light) {
+    sky.style.background = '';
+    return;
+  }
+  if (!map.style || !map.getLayer('photo-satellite')) return;
+  const n = light.night,
+    set = (id, k, v) => {
+      const old = map.getPaintProperty(id, k);
+      if (typeof old !== 'number' || Math.abs(old - v) > 0.012) map.setPaintProperty(id, k, v);
+    };
+  for (const id of ['photo-satellite', 'photo-marble']) {
+    set(id, 'raster-brightness-max', Math.round(light.dim * 200) / 200);
+    set(id, 'raster-saturation', 0.06 - 0.41 * n);
+    set(id, 'raster-contrast', 0.06 + 0.04 * n);
+  }
+  if (map.getLayer('photo-lights')) {
+    const seen = n > 0.05 ? 'visible' : 'none';
+    if (map.getLayoutProperty('photo-lights', 'visibility') !== seen)
+      map.setLayoutProperty('photo-lights', 'visibility', seen);
+    if (n > 0.05)
+      map.setPaintProperty('photo-lights', 'raster-opacity', [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        7,
+        0.86 * n,
+        11,
+        0,
+      ]);
+  }
+  // the zenith and the rim of the computed sky, for the zooms where the streets do not draw their own
+  const top = css(
+      light.sky.map((v, k) => v * [0.22, 0.36, 0.62][k] * (1 - 0.55 * n)),
+      light.exposure,
+    ),
+    rim = css(light.haze, light.exposure);
+  map.setSky({
+    'sky-color': top,
+    'horizon-color': rim,
+    'fog-color': rim,
+    'sky-horizon-blend': 0.75,
+    'horizon-fog-blend': 0.55,
+    'fog-ground-blend': 0.86,
+    'atmosphere-blend': 0,
+  });
+  sky.style.background = `linear-gradient(${top} 0, ${rim} 42%, ${rim})`;
 }

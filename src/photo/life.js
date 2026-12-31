@@ -75,6 +75,8 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
         uHgt0: cu.uHgt0,
         uHeadP: cu.uHeadP,
         uHeadD: cu.uHeadD,
+        tSpot: cu.tSpot,
+        uSpot: cu.uSpot,
         tSh: { value: null },
         uShM: { value: new T.Matrix4() },
         uShK: { value: new T.Vector2(0, 0) },
