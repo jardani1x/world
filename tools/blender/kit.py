@@ -934,7 +934,8 @@ if __name__ == '__main__':
         os.environ['_KIT'] = '1'
         os.environ['PYTHONHASHSEED'] = '0'
         os.execv(sys.executable, [sys.executable] + sys.argv)
-    want = [int(x) for x in sys.argv[1:]] or range(len(FACADES) + len(TOPS))
+    # 12 to 14 and 16 to 21 come from Material Maker now (tools/materials); ask for them by number to get the Blender versions back
+    want = [int(x) for x in sys.argv[1:]] or [*range(12), 15, 22]
     for n in want:
         if n < len(FACADES):
             p, nrm, name = bake_facade(n)

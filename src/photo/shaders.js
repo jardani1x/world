@@ -120,7 +120,7 @@ ${SHADOW_F}
   const float SP[8]=${arr(SPAN.slice(6))};
   float ln(float x,float w){ float f=max(fwidth(x),.012); return (1.-smoothstep(w-f,w+f,abs(x)))*min(1.,w*2.2/f); }
   void main(){
-    float lay=vM.x; int k=int(lay)-16; float sp=SP[k]; vec2 uv=vL/sp; vec3 a=texture(tA,vec3(uv,lay)).rgb; vec3 a2=texture(tA,vec3(uv.yx*.273+.37,lay)).rgb; a=pow(mix(a,a2,.45),vec3(2.2));
+    float lay=vM.x; int k=int(lay)-16; float sp=SP[k]; vec2 uv=vL/sp; vec3 a=texture(tA,vec3(uv,lay)).rgb; vec3 a2=texture(tA,vec3(uv.yx*.273+.37,lay)).rgb; a=pow(mix(a,a2,lay==17.?.12:.3),vec3(2.2)); // a second, larger copy hides the repeats; slabs keep theirs faint
     float d=length(vW-uEye); vec3 n=vec3(0.,1.,0.); vec2 nb=(texture(tB,vec3(uv,lay)).rg*2.-1.)*(1.-smoothstep(150.,700.,d)); n=normalize(vec3(nb.x,1.4,-nb.y));
     float op=vM.y/255.; int kind=int(vM.z)&15; bool one=int(vM.z)>=16; float al=vR.x, ac=vR.y, hw=vR.z; vec3 em=vec3(0.);
     if(kind>0&&kind<6){ // carriageway: worn wheel tracks, kerb dirt, painted lines
