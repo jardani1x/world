@@ -12,7 +12,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'),
 const walk = (d) =>
   fs
     .readdirSync(path.join(ROOT, d), { withFileTypes: true })
-    .filter((e) => !e.name.startsWith('.'))
+    // what .gitignore leaves out, such as Blender's raw exports, is on one computer only: it must not count, or GitHub gets another number
+    .filter((e) => !e.name.startsWith('.') && !/_raw\.\w+$/.test(e.name))
     .flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : [`${d}/${e.name}`]))
     .sort();
 const page = fs.readFileSync(PAGE, 'utf8'),
