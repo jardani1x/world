@@ -1,0 +1,267 @@
+#!/usr/bin/env node
+/* Makes the site's 3D models light, with meshoptimizer (https://github.com/zeux/meshoptimizer): fewer triangles where nobody can
+   see the difference, rougher copies for far away, vertices in the order a graphics chip likes, and small files.
+
+     node tools/models/optimise.mjs starship SOURCE.glb    → assets/starship.glb and assets/starship-far.glb
+     node tools/models/optimise.mjs car      SOURCE.glb    → assets/drive/car.glb
+     node tools/models/optimise.mjs life     SOURCE.bin    → assets/photo/life/life.bin
+
+   The sources are what Blender wrote (tools/blender/drivecar.py, life.py), or for the Starship the file of its author. */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NodeIO, PropertyType } from '@gltf-transform/core';
+import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+import { dedup, dequantize, meshopt, prune, textureCompress, weld } from '@gltf-transform/functions';
+import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
+
+const ASSETS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../assets');
+await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
+const io = new NodeIO()
+  .registerExtensions(ALL_EXTENSIONS)
+  .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
+const kb = (f) => `${path.relative(ASSETS, f)} ${Math.round(fs.statSync(f).size / 1024)} KB`;
+
+/* ---------------- glTF ---------------- */
+/** fewer triangles, no point of the surface off by more than `error` (in the model's units); the outline and the shading are weighed */
+function thin(doc, error) {
+  let before = 0,
+    after = 0;
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    for (const prim of mesh.listPrimitives()) {
+      const index = new Uint32Array(prim.getIndices().getArray()),
+        pos = new Float32Array(prim.getAttribute('POSITION').getArray()),
+        nor = new Float32Array(prim.getAttribute('NORMAL').getArray()),
+        uv = prim.getMaterial()?.getBaseColorTexture() && prim.getAttribute('TEXCOORD_0'),
+        n = pos.length / 3,
+        k = uv ? 5 : 3,
+        att = new Float32Array(n * k);
+      for (let i = 0; i < n; i++) {
+        att.set(nor.subarray(i * 3, i * 3 + 3), i * k);
+        if (uv) att.set(uv.getElement(i, []), i * k + 3);
+      }
+      const size = MeshoptSimplifier.getScale(pos, 3) * node.getWorldScale()[0],
+        weights = uv ? [0.5, 0.5, 0.5, 1, 1] : [0.5, 0.5, 0.5];
+      const [out] = MeshoptSimplifier.simplifyWithAttributes(
+        index,
+        pos,
+        3,
+        att,
+        k,
+        weights,
+        null,
+        0,
+        error / size,
+        ['Permissive', 'Prune'],
+      );
+      before += index.length / 3;
+      after += out.length / 3;
+      if (out.length) prim.setIndices(prim.getIndices().clone().setArray(out));
+      else prim.dispose();
+    }
+    if (!mesh.listPrimitives().length) mesh.dispose();
+  }
+  return `${before} → ${after} triangles`;
+}
+async function pack(doc, file, bits = 14) {
+  await doc.transform(
+    prune({
+      propertyTypes: [
+        PropertyType.NODE,
+        PropertyType.MESH,
+        PropertyType.PRIMITIVE,
+        PropertyType.ACCESSOR,
+        PropertyType.MATERIAL,
+        PropertyType.TEXTURE,
+      ],
+    }),
+    dedup(),
+    meshopt({ encoder: MeshoptEncoder, level: 'high', quantizePosition: bits, quantizeNormal: 10 }),
+  );
+  fs.writeFileSync(file, await io.writeBinary(doc));
+}
+const open = async (src) => {
+  const doc = await io.read(src);
+  await doc.transform(dequantize(), weld());
+  return doc;
+};
+
+/* 25.1 units stand for 124 m. Drawn 100 px long it is seen from afar, and 1 px is then 0.25 units. */
+async function starship(src) {
+  for (const [name, error, px] of [
+    ['starship.glb', 0.008, 0],
+    ['starship-far.glb', 0.06, 128],
+  ]) {
+    const doc = await open(src),
+      what = thin(doc, error),
+      a = doc.getRoot().getAsset();
+    a.extras = {
+      ...a.extras,
+      modifications: `Adapted for a web map: logo decal removed, meshes merged and simplified (glTF-Transform + meshoptimizer), ${what} in this copy.`,
+    };
+    if (px)
+      await doc.transform(
+        textureCompress({ encoder: (await import('sharp')).default, targetFormat: 'webp', resize: [px, px] }),
+      );
+    await pack(doc, path.join(ASSETS, name));
+    console.log(kb(path.join(ASSETS, name)), what);
+  }
+}
+
+/* The car, in metres. cast_* are rough copies that only throw the shadow. */
+async function car(src) {
+  const doc = await open(src),
+    scene = doc.getRoot().listScenes()[0],
+    casts = [];
+  for (const node of doc.getRoot().listNodes())
+    if (/^(body_paint|body_glass|wheel_tyre)$/.test(node.getName())) casts.push(node);
+  const rough = await open(src);
+  const roughly = thin(rough, 0.02),
+    what = thin(doc, 0.0012),
+    twin = Object.fromEntries(
+      rough
+        .getRoot()
+        .listNodes()
+        .map((n) => [n.getName(), n]),
+    );
+  for (const node of casts) {
+    const from = twin[node.getName()].getMesh()?.listPrimitives()[0];
+    if (!from) continue;
+    const [index, pos] = compact(from.getIndices().getArray(), from.getAttribute('POSITION').getArray()),
+      buffer = doc.getRoot().listBuffers()[0],
+      acc = (type, a) => doc.createAccessor().setType(type).setArray(a).setBuffer(buffer),
+      name = node.getName().replace(/^\w+?_/, 'cast_');
+    const prim = doc
+      .createPrimitive()
+      .setIndices(acc('SCALAR', index))
+      .setAttribute('POSITION', acc('VEC3', pos));
+    const copy = doc
+      .createNode(name)
+      .setMesh(doc.createMesh(name).addPrimitive(prim))
+      .setMatrix(node.getMatrix());
+    (node.getParentNode() || scene).addChild(copy);
+  }
+  await pack(doc, path.join(ASSETS, 'drive/car.glb'));
+  console.log(kb(path.join(ASSETS, 'drive/car.glb')), what, '· the rough copy for the shadow:', roughly);
+}
+function compact(index, pos) {
+  const seen = new Map(),
+    out = [],
+    I = new Uint16Array(index.length);
+  index.forEach((v, i) => {
+    const p = [pos[3 * v], pos[3 * v + 1], pos[3 * v + 2]],
+      k = p.join();
+    if (!seen.has(k)) {
+      seen.set(k, seen.size);
+      out.push(...p);
+    }
+    I[i] = seen.get(k);
+  });
+  return [I, new Float32Array(out)];
+}
+
+/* ---------------- traffic, people, animals, aircraft: life.bin ---------------- */
+/* in and out: "LIFE", length of a JSON head, the head, data. In: each model's vertices (24 bytes: position, normal, colour, limb) and
+   triangles, plain. Out (version 2): the same, packed by meshoptimizer, and three lists of triangles over one set of vertices:
+   full, about two fifths, about an eighth. */
+const LODS = [0.42, 0.12],
+  STRIDE = 24;
+function life(src) {
+  const b = fs.readFileSync(src),
+    n = b.readUInt32LE(4),
+    head = JSON.parse(b.subarray(8, 8 + n));
+  if (head.version)
+    throw new Error(`${src} is packed already: start from the file that tools/blender/life.py wrote`);
+  const parts = [],
+    models = [];
+  let at = 0;
+  const add = (u8) => {
+    const o = { at, bytes: u8.length };
+    parts.push(u8);
+    at += u8.length;
+    return o;
+  };
+  const totals = [0, 0, 0];
+  for (const { v, i, verts, tris, ...m } of head.models) {
+    const raw = b.subarray(8 + n + v, 8 + n + v + verts * STRIDE),
+      pos = new Float32Array(verts * 3),
+      att = new Float32Array(verts * 8);
+    let full = Uint32Array.from({ length: tris * 3 }, (_, k) => b.readUInt16LE(8 + n + i + 2 * k));
+    for (let k = 0; k < verts; k++)
+      for (let q = 0; q < 3; q++) {
+        pos[3 * k + q] = raw.readInt16LE(k * STRIDE + q * 2) / 32767;
+        att[8 * k + q] = raw.readInt8(k * STRIDE + 8 + q) / 127;
+        att[8 * k + 3 + q] = raw[k * STRIDE + 12 + q] / 255;
+        att[8 * k + 6] = raw[k * STRIDE + 15]; // which tint or lamp
+        att[8 * k + 7] = raw.readInt16LE(k * STRIDE + 16); // which limb
+      }
+    const reach = (list) => {
+        const r = [9, 9, 9, -9, -9, -9];
+        for (const k of list)
+          for (let q = 0; q < 3; q++) {
+            r[q] = Math.min(r[q], pos[3 * k + q]);
+            r[q + 3] = Math.max(r[q + 3], pos[3 * k + q]);
+          }
+        return r;
+      },
+      size = reach(full);
+    const rougher = (part) => {
+      for (; ; part *= 1.15) {
+        const [list] = MeshoptSimplifier.simplifyWithAttributes(
+          full,
+          pos,
+          3,
+          att,
+          8,
+          [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 1, 1],
+          null,
+          Math.floor(tris * part) * 3,
+          1,
+          ['Permissive'],
+        );
+        // a wing tip or a tail may not go missing: more triangles until it fills the same space
+        if (part > 0.6 || reach(list).every((c, q) => Math.abs(c - size[q]) < 0.08)) return list;
+      }
+    };
+    const lists = [full, ...LODS.map(rougher)];
+    // one order of vertices for all: as the full list meets them
+    full = lists[0] = lists[0].slice();
+    const [remap, used] = MeshoptEncoder.reorderMesh(full, true, true),
+      sorted = new Uint8Array(used * STRIDE);
+    for (let k = 0; k < verts; k++)
+      if (remap[k] < used) sorted.set(raw.subarray(k * STRIDE, (k + 1) * STRIDE), remap[k] * STRIDE);
+    for (let l = 1; l < lists.length; l++) {
+      lists[l] = lists[l].map((k) => remap[k]);
+      const [back, m2] = MeshoptEncoder.reorderMesh(lists[l], true, true), // best order of triangles …
+        undo = new Uint32Array(m2);
+      back.forEach((to, from) => to < m2 && (undo[to] = from));
+      lists[l] = lists[l].map((k) => undo[k]); // … with the vertices left where they are
+    }
+    lists.forEach((l, k) => (totals[k] += l.length / 3));
+    models.push({
+      ...m,
+      verts: used,
+      v: add(MeshoptEncoder.encodeVertexBufferLevel(sorted, used, STRIDE, 3, 0)),
+      lods: lists.map((l) => ({
+        tris: l.length / 3,
+        ...add(MeshoptEncoder.encodeIndexBuffer(new Uint8Array(new Uint16Array(l).buffer), l.length, 2)),
+      })),
+    });
+  }
+  let j = Buffer.from(JSON.stringify({ version: 2, stride: STRIDE, models }));
+  j = Buffer.concat([j, Buffer.alloc((4 - ((j.length + 8) % 4)) % 4, ' ')]);
+  const len = Buffer.alloc(4);
+  len.writeUInt32LE(j.length);
+  const out = path.join(ASSETS, 'photo/life/life.bin');
+  fs.writeFileSync(out, Buffer.concat([Buffer.from('LIFE'), len, j, ...parts]));
+  console.log(kb(out), `${models.length} models, triangles: ${totals.join(' / ')}`);
+}
+
+const [what, src] = process.argv.slice(2);
+if (!src || !{ starship, car, life }[what]) {
+  console.error('usage: optimise.mjs starship|car|life SOURCE');
+  process.exit(1);
+}
+await { starship, car, life }[what](path.resolve(src));

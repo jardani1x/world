@@ -6,7 +6,9 @@ import { THEMES } from './config.js';
 const PREFS = ['auto', 'light', 'dark'];
 
 export function createTheme({ store, control, onChange }) {
-  const mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : { matches: false, addEventListener() {} };
+  const mq = window.matchMedia
+    ? matchMedia('(prefers-color-scheme: dark)')
+    : { matches: false, addEventListener() {} };
   let pref = PREFS.includes(store.get().theme) ? store.get().theme : 'auto';
   let resolved = null;
   const buttons = [...control.querySelectorAll('[data-theme-pref]')];
@@ -17,7 +19,8 @@ export function createTheme({ store, control, onChange }) {
     const next = resolve();
     document.documentElement.dataset.theme = next;
     document.documentElement.style.colorScheme = next;
-    for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute('content', THEMES[next].themeColor);
+    for (const m of document.querySelectorAll('meta[name="theme-color"]'))
+      m.setAttribute('content', THEMES[next].themeColor);
     for (const b of buttons) {
       const on = b.dataset.themePref === pref;
       b.setAttribute('aria-checked', String(on));
@@ -31,21 +34,40 @@ export function createTheme({ store, control, onChange }) {
 
   function set(p) {
     if (!PREFS.includes(p)) return;
-    pref = p; store.set({ theme: p });
+    pref = p;
+    store.set({ theme: p });
     apply(true);
   }
 
   for (const b of buttons) b.addEventListener('click', () => set(b.dataset.themePref));
-  control.addEventListener('keydown', (e) => { // radio-group arrow keys
-    const i = PREFS.indexOf(pref), d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+  control.addEventListener('keydown', (e) => {
+    // radio-group arrow keys
+    const i = PREFS.indexOf(pref),
+      d =
+        e.key === 'ArrowRight' || e.key === 'ArrowDown'
+          ? 1
+          : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+            ? -1
+            : 0;
     if (!d) return;
     e.preventDefault();
     set(PREFS[(i + d + PREFS.length) % PREFS.length]);
     buttons.find((b) => b.dataset.themePref === pref).focus();
   });
-  const onSystem = () => { if (pref === 'auto') apply(true); };
-  if (mq.addEventListener) mq.addEventListener('change', onSystem); else if (mq.addListener) mq.addListener(onSystem);
+  const onSystem = () => {
+    if (pref === 'auto') apply(true);
+  };
+  if (mq.addEventListener) mq.addEventListener('change', onSystem);
+  else if (mq.addListener) mq.addListener(onSystem);
 
   apply(false);
-  return { get resolved() { return resolved; }, get pref() { return pref; }, set };
+  return {
+    get resolved() {
+      return resolved;
+    },
+    get pref() {
+      return pref;
+    },
+    set,
+  };
 }

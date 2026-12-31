@@ -50,12 +50,18 @@ jobs:
         # a failed fetch keeps the snapshots already live; the site deploys either way
         continue-on-error: true
         run: node tools/build_news.mjs --out news
+      - name: Gather what the site needs, and leave the tests, the tools and the README's pictures behind
+        if: steps.source.outputs.type != 'legacy'
+        run: |
+          mkdir _site
+          cp -r index.html src assets _site/
+          if [ -d news ]; then cp -r news _site/; fi
       - uses: actions/configure-pages@v6
         if: steps.source.outputs.type != 'legacy'
       - uses: actions/upload-pages-artifact@v5
         if: steps.source.outputs.type != 'legacy'
         with:
-          path: .
+          path: _site
       - id: deployment
         if: steps.source.outputs.type != 'legacy'
         uses: actions/deploy-pages@v5

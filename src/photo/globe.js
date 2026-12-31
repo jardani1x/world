@@ -1,14 +1,14 @@
 /* The Earth from space: a MapLibre custom layer over its own globe, shaded like the Blender render
    (tools/blender/stills.py): NASA colour, relief, sea glint, real cloud cover, city lights on the night
    side and an atmosphere. It hands over to live satellite tiles as you zoom in. */
-import { loadThree, sharedRenderer, takeOver, eyeOf } from '../gl.js';
-import { smooth } from '../util.js';
+import { addLayer3d, eyeOf, loadThree, onGlobe, removeLayer, sharedRenderer, takeOver } from '../gl.js';
+import { loadOnce, smooth } from '../util.js';
 
 export const GLOBE_LAYER = 'photo-globe';
 const FADE = [3.4, 5.0]; // zoom range in which satellite tiles take over
-const BALL_V = /* glsl */`uniform float uR; varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position*uR,1.); }`;
+const BALL_V = /* glsl */ `uniform float uR; varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position*uR,1.); }`;
 /* unit sphere, y north, longitude 0 at +z, longitude 90 E at +x (MapLibre's globe frame) */
-const EARTH_F = /* glsl */`uniform sampler2D tDay,tNight,tCloud,tRelief; uniform vec3 uEye,uSun; uniform float uFade,uCloud,uGain,uCity; varying vec3 vP;
+const EARTH_F = /* glsl */ `uniform sampler2D tDay,tNight,tCloud,tRelief; uniform vec3 uEye,uSun; uniform float uFade,uCloud,uGain,uCity; varying vec3 vP;
   const float PI=3.14159265;
   vec2 ll(vec3 p){ return vec2(atan(p.x,p.z)/(2.*PI)+.5, asin(clamp(p.y,-1.,1.))/PI+.5); }
   vec4 tex(sampler2D t, vec2 u){ vec2 a=vec2(dFdx(u.x),dFdy(u.x)); vec2 f=vec2(fract(u.x+.5)); vec2 b=vec2(dFdx(f.x),dFdy(f.x)); vec2 g=abs(a.x)+abs(a.y)<abs(b.x)+abs(b.y)+1e-6?a:b; return textureGrad(t,vec2(u.x,1.-u.y),vec2(g.x,-dFdx(u.y)),vec2(g.y,-dFdy(u.y))); }
@@ -22,34 +22,150 @@ const EARTH_F = /* glsl */`uniform sampler2D tDay,tNight,tCloud,tRelief; uniform
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
-const AIR_F = /* glsl */`uniform vec3 uEye,uSun; uniform float uFade,uR; varying vec3 vP;
+const AIR_F = /* glsl */ `uniform vec3 uEye,uSun; uniform float uFade,uR; varying vec3 vP;
   void main(){ vec3 ro=uEye, rd=normalize(vP*uR-uEye); float b=dot(ro,rd); vec3 p=ro-rd*b; float h=length(p); float t=clamp((h-1.)/(uR-1.),0.,1.); vec3 n=p/h; float mu=dot(n,uSun); float dens=exp(-t*5.2)*(1.-t)*smoothstep(.975,.995,h); vec3 air=mix(vec3(1.,.36,.12),vec3(.25,.52,1.),smoothstep(-.10,.24,mu)); float day=smoothstep(-.24,.16,mu); vec3 col=air*dens*day*1.35; col=1.-exp(-col*1.6); col=pow(col,vec3(1./2.2))*uFade; gl_FragColor=vec4(col,max(col.r,max(col.g,col.b))); }`;
 
 /** the sun stands over the viewer's shoulder by day; in dark mode it has nearly set, leaving a lit rim and the city lights */
 export function sunFor(eye, look, out) {
-  const l = Math.hypot(...eye), v = eye.map((q) => q / l), h = Math.hypot(v[0], v[2]), e = h > 1e-3 ? [v[2] / h, 0, -v[0] / h] : [1, 0, 0], n = [v[1] * e[2] - v[2] * e[1], v[2] * e[0] - v[0] * e[2], v[0] * e[1] - v[1] * e[0]], k = look === 'night' ? [-0.56, -0.80, 0.22] : [0.80, -0.52, 0.30];
+  const l = Math.hypot(...eye),
+    v = eye.map((q) => q / l),
+    h = Math.hypot(v[0], v[2]),
+    e = h > 1e-3 ? [v[2] / h, 0, -v[0] / h] : [1, 0, 0],
+    n = [v[1] * e[2] - v[2] * e[1], v[2] * e[0] - v[0] * e[2], v[0] * e[1] - v[1] * e[0]],
+    k = look === 'night' ? [-0.56, -0.8, 0.22] : [0.8, -0.52, 0.3];
   return out.set(...[0, 1, 2].map((i) => v[i] * k[0] + e[i] * k[1] + n[i] * k[2])).normalize();
 }
 
 export function createGlobe({ map, phone, base = 'assets/photo', onState = () => {} }) {
-  const E = { state: 'idle', look: 'day', on: true, clouds: true, frames: 0 }; let T, scene, cam, U, loading = null, m1, m2;
-  async function tex(n, srgb) { const im = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error(`${n} did not load`)); i.src = `${base}/earth/${n}.webp`; }), t = new T.Texture(im); t.flipY = false; t.wrapS = T.RepeatWrapping; t.minFilter = T.LinearMipmapLinearFilter; t.anisotropy = phone ? 4 : 8; t.needsUpdate = true; void srgb; return t; }
-  function load() {
-    if (loading) return loading; E.state = 'loading';
-    return (loading = (async () => {
-      T = await loadThree(); const s = phone ? '4k' : '8k', h = phone ? '2k' : '4k'; const [d, n, c, r] = await Promise.all([tex(`day_${s}`), tex(`night_${h}`), tex(`clouds_${h}`), tex(`relief_${h}`)]);
-      U = { tDay: { value: d }, tNight: { value: n }, tCloud: { value: c }, tRelief: { value: r }, uEye: { value: new T.Vector3() }, uSun: { value: new T.Vector3(0, 0, 1) }, uFade: { value: 1 }, uCloud: { value: 1 }, uGain: { value: 1.55 }, uCity: { value: 1 } };
-      scene = new T.Scene(); cam = new T.Camera(); cam.matrixAutoUpdate = false; cam.matrixWorldAutoUpdate = false; const g = new T.SphereGeometry(1, 192, 96);
-      m1 = new T.Mesh(g, new T.ShaderMaterial({ vertexShader: BALL_V, fragmentShader: EARTH_F, uniforms: { ...U, uR: { value: 1.0008 } }, transparent: true, depthTest: false, depthWrite: false })); m2 = new T.Mesh(g, new T.ShaderMaterial({ vertexShader: BALL_V, fragmentShader: AIR_F, uniforms: { ...U, uR: { value: 1.045 } }, side: T.BackSide, transparent: true, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.OneFactor, blendDstAlpha: T.OneMinusSrcAlphaFactor, depthTest: false, depthWrite: false })); for (const m of [m1, m2]) { m.frustumCulled = false; scene.add(m); } m2.renderOrder = -1;
-      E.state = 'ready'; attach(); map.triggerRepaint(); onState(E);
-    })().catch((e) => { E.state = 'failed'; E.error = String(e.message || e); console.warn('[world] photoreal globe unavailable:', E.error); onState(E); }));
+  const E = { state: 'idle', look: 'day', on: true, clouds: true, frames: 0 };
+  let T, scene, cam, U, m1, m2;
+  async function tex(n) {
+    const im = await new Promise((ok, no) => {
+        const i = new Image();
+        i.onload = () => ok(i);
+        i.onerror = () => no(new Error(`${n} did not load`));
+        i.src = `${base}/earth/${n}.webp`;
+      }),
+      t = new T.Texture(im);
+    t.flipY = false;
+    t.wrapS = T.RepeatWrapping;
+    t.minFilter = T.LinearMipmapLinearFilter;
+    t.anisotropy = phone ? 4 : 8;
+    t.needsUpdate = true;
+    return t;
   }
-  function attach() { if (E.state !== 'ready' || !E.on) return; try { if (map.getLayer(GLOBE_LAYER)) return; const b = (map.getStyle().layers.find((l) => l.type === 'symbol') || {}).id; map.addLayer({ id: GLOBE_LAYER, type: 'custom', renderingMode: '3d', render }, b); } catch (e) { /* style.load calls attach() again */ } }
+  const load = loadOnce(
+    async () => {
+      E.state = 'loading';
+      T = await loadThree();
+      const s = phone ? '4k' : '8k',
+        h = phone ? '2k' : '4k';
+      const [d, n, c, r] = await Promise.all([
+        tex(`day_${s}`),
+        tex(`night_${h}`),
+        tex(`clouds_${h}`),
+        tex(`relief_${h}`),
+      ]);
+      U = {
+        tDay: { value: d },
+        tNight: { value: n },
+        tCloud: { value: c },
+        tRelief: { value: r },
+        uEye: { value: new T.Vector3() },
+        uSun: { value: new T.Vector3(0, 0, 1) },
+        uFade: { value: 1 },
+        uCloud: { value: 1 },
+        uGain: { value: 1.55 },
+        uCity: { value: 1 },
+      };
+      scene = new T.Scene();
+      cam = new T.Camera();
+      cam.matrixAutoUpdate = false;
+      cam.matrixWorldAutoUpdate = false;
+      const g = new T.SphereGeometry(1, 192, 96);
+      m1 = new T.Mesh(
+        g,
+        new T.ShaderMaterial({
+          vertexShader: BALL_V,
+          fragmentShader: EARTH_F,
+          uniforms: { ...U, uR: { value: 1.0008 } },
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      m2 = new T.Mesh(
+        g,
+        new T.ShaderMaterial({
+          vertexShader: BALL_V,
+          fragmentShader: AIR_F,
+          uniforms: { ...U, uR: { value: 1.045 } },
+          side: T.BackSide,
+          transparent: true,
+          blending: T.CustomBlending,
+          blendSrc: T.OneFactor,
+          blendDst: T.OneMinusSrcAlphaFactor,
+          blendSrcAlpha: T.OneFactor,
+          blendDstAlpha: T.OneMinusSrcAlphaFactor,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      for (const m of [m1, m2]) {
+        m.frustumCulled = false;
+        scene.add(m);
+      }
+      m2.renderOrder = -1;
+      E.state = 'ready';
+      attach();
+      map.triggerRepaint();
+      onState(E);
+    },
+    (why) => {
+      E.state = 'failed';
+      E.error = why;
+      console.warn('[world] photoreal globe unavailable:', why);
+      onState(E);
+    },
+  );
+  function attach() {
+    if (E.state === 'ready' && E.on) addLayer3d(map, { id: GLOBE_LAYER, render });
+  }
   function render(gl, args) {
-    const z = map.getZoom(), tr = map.transform; if (!tr.isGlobeRendering || z > FADE[1]) return; const f = 1 - smooth(FADE[0], FADE[1], z); if (f <= 0) return;
-    const P = new T.Matrix4().fromArray(args.defaultProjectionData.mainMatrix), eye = eyeOf(P.elements); cam.matrixWorld.makeTranslation(...eye); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); cam.projectionMatrix.copy(P).multiply(cam.matrixWorld); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); U.uEye.value.fromArray(eye);
+    const z = map.getZoom();
+    if (!onGlobe(map) || z > FADE[1]) return;
+    const f = 1 - smooth(FADE[0], FADE[1], z);
+    if (f <= 0) return;
+    const P = new T.Matrix4().fromArray(args.defaultProjectionData.mainMatrix),
+      eye = eyeOf(P.elements);
+    cam.matrixWorld.makeTranslation(...eye);
+    cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    cam.projectionMatrix.copy(P).multiply(cam.matrixWorld);
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+    U.uEye.value.fromArray(eye);
     sunFor(eye, E.look, U.uSun.value);
-    U.uFade.value = f; U.uCloud.value = E.clouds ? smooth(4.6, 2.6, z) || (z < 2.6 ? 1 : 0) : 0; const r = sharedRenderer(T, map, gl); r.shadowMap.enabled = false; takeOver(r, gl, { tone: T.ACESFilmicToneMapping, exposure: 1.0 }); r.render(scene, cam); r.resetState(); E.frames++;
+    U.uFade.value = f;
+    U.uCloud.value = E.clouds ? smooth(4.6, 2.6, z) || (z < 2.6 ? 1 : 0) : 0;
+    const r = sharedRenderer(T, map, gl);
+    r.shadowMap.enabled = false;
+    takeOver(r, gl, { tone: T.ACESFilmicToneMapping, exposure: 1.0 });
+    r.render(scene, cam);
+    r.resetState();
+    E.frames++;
   }
-  return { load, attach, E, setLook(l) { E.look = l; map.triggerRepaint(); }, setOn(v) { E.on = v; if (!v) { try { if (map.getLayer(GLOBE_LAYER)) map.removeLayer(GLOBE_LAYER); } catch (e) { /* mid-swap */ } } else attach(); } };
+  return {
+    load,
+    attach,
+    E,
+    setLook(l) {
+      E.look = l;
+      map.triggerRepaint();
+    },
+    setOn(v) {
+      E.on = v;
+      if (!v) {
+        removeLayer(map, GLOBE_LAYER);
+      } else attach();
+    },
+  };
 }

@@ -1,0 +1,12 @@
+vendor/
+assets/
+news/
+docs/
+tests/shots/
+tests/fixtures/
+tests/real-tiles/
+# somebody else's code, kept as published
+src/photo/lib/
+# written by tools/stamp.mjs
+index.html
+*.md

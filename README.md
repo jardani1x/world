@@ -2,7 +2,7 @@
 
 A photorealistic 3D map of the whole Earth, built from satellite pictures, OpenStreetMap and textures made in Blender. From space it is a sunlit globe with clouds and city lights. Zoom in and mountains stand up in 3D, then streets rise with textured buildings, trees, water and shadows, in any mapped town. It has dark (night) and light (day) mode, you can **drive a car** through it, it can track your live location with the **Starship + Super Heavy** 3D pin, it shows **live news** for where you are or wherever you tap, and the **aircraft in the sky right now**.
 
-It is a static site with no build step and no API keys. It uses [MapLibre GL JS](https://maplibre.org) 5.24.1 in globe projection, vector tiles from [OpenFreeMap](https://openfreemap.org), [three.js](https://threejs.org) r160 for the photo view and the pin, satellite pictures from [EOX](https://s2maps.eu) and [NASA GIBS](https://www.earthdata.nasa.gov/gibs), and the [GDELT Project](https://www.gdeltproject.org/)'s news index for headlines.
+It is a static site with no build step and no API keys. It uses [MapLibre GL JS](https://maplibre.org) 5.24.2 in globe projection, vector tiles from [OpenFreeMap](https://openfreemap.org), [three.js](https://threejs.org) r160 for the photo view and the pin, satellite pictures from [EOX](https://s2maps.eu) and [NASA GIBS](https://www.earthdata.nasa.gov/gibs), and the [GDELT Project](https://www.gdeltproject.org/)'s news index for headlines.
 
 **Live (once GitHub Pages is on, see [Deploy](#deploy)):** https://jardani1x.github.io/world/
 
@@ -16,7 +16,7 @@ The **Photo** button (or <kbd>P</kbd>) switches between the photo view and the d
 |---|---|---|
 | Whole Earth | globe with relief, sun glint on the sea, clouds, atmosphere; city lights at night | NASA imagery in `assets/photo/earth` |
 | 4–13 | satellite pictures on 3D mountains, white place names | NASA Blue Marble, then Sentinel-2 cloudless 2024 (10 m per pixel); Tilezen elevation |
-| 13.7 and closer | textured streets with sun shadows, forest, lawns and bare earth with real edges | OpenStreetMap tiles, the satellite's colours + the Blender kit |
+| 13.7 and closer | textured streets with sun shadows, forest, lawns and bare earth with real edges | OpenStreetMap tiles, the satellite's colours + surfaces made in Blender and Material Maker |
 
 **What is real and what is not.** Building outlines, heights (where OpenStreetMap has them), roads, water, parks and woods are real map data. So are the ground's colours, and where forest, grass and bare earth lie (from the satellite). **Walls, windows, roofs, single trees, lit windows and the ground's fine detail are generated.** They are chosen by region, height and land use, so Singapore gets painted slab blocks and Paris gets old European fronts, but they are not pictures of the real buildings. The clouds are one fixed NASA picture, not today's weather. Day and night follow the light/dark switch, not the clock.
 
@@ -120,19 +120,40 @@ The plane button (or <kbd>F</kbd>), in both looks, shows real aircraft at their 
 
 What to keep in mind: volunteers run the receivers, so oceans and some countries have gaps, and a wide view shows at most 780 km around its middle. Routes are looked up by flight number and can be missing or wrong; one is only shown when the aircraft really is on it. Aircraft whose owners asked for privacy are drawn without a name. Not for navigation.
 
+## Surfaces made in Material Maker
+
+Asphalt, paving, grass, scrub, soil, railway ballast, roof tiles, slate and metal roofs come from [Material Maker](https://github.com/RodZill4/material-maker) 1.8. `tools/materials/graphs.py` writes the graphs, `*.ptex`, which you can open in Material Maker; `make.py` exports them without a screen, keeps each surface's average colour (the shaders and the satellite's colours are tuned to it) and writes the kit's picture files:
+
+```sh
+MM=/path/to/material_maker_1_8_linux python3 tools/materials/make.py            # all nine, or name some: asphalt grass …
+```
+
+Without a graphics card it needs `apt install xvfb mesa-vulkan-drivers`. Material Maker then sometimes crashes at the start; the script tries again.
+
+## 3D models, made light with meshoptimizer
+
+`tools/models/optimise.mjs` runs every model through [meshoptimizer](https://github.com/zeux/meshoptimizer): triangles nobody can see the difference of go, vertices are put in the order a graphics chip likes, and the file is packed.
+
+| | before | now |
+|---|---|---|
+| Starship | 1,142 KB, 124k triangles, always | 149 KB, 15k triangles; the full one (554 KB, 74k) only once it is drawn longer than 300 px |
+| The car you drive | 315 KB, 42k triangles | 138 KB, 18k; its shadow uses a copy of 3k |
+| Traffic, people, animals, aircraft | 512 KB, one version each | 166 KB, three versions each, chosen by their size on the screen |
+
 ## Made in Blender
 
-Everything in `assets/photo` except the Earth pictures, and the car in `assets/drive`, was modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
+The facades, trees, skies and moving things in `assets/photo`, and the car in `assets/drive`, was modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
 
 ```sh
 pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/ && pip install numpy pillow opencv-python OpenEXR
-python3 tools/blender/kit.py                     # 23 repeating surfaces: 10 facades, 6 roofs, 7 grounds (colour, relief, glass)
+python3 tools/blender/kit.py                     # repeating surfaces: 10 facades, 3 flat roofs with their machines, water
 python3 tools/blender/trees.py                   # 4 trees from 4 heights
 python3 tools/blender/canopy.py                  # forest from above, made of the same trees
 python3 tools/blender/sky.py                     # day and night skies
 python3 tools/blender/life.py --sheet life.png   # 19 moving things: vehicles, people, animals, a bird, an airliner
+node tools/models/optimise.mjs life assets/photo/life/life_raw.bin   # → life.bin (npm install first)
 python3 tools/blender/drivecar.py --preview      # the car you drive → car_raw.glb, slimmed by the next line
-npx @gltf-transform/cli meshopt assets/drive/car_raw.glb assets/drive/car.glb --level medium && rm assets/drive/car_raw.glb
+node tools/models/optimise.mjs car assets/drive/car_raw.glb          # → car.glb
 python3 tools/blender/earth_textures.py SRC      # Earth textures from NASA pictures
 python3 tools/blender/earth.py SRC OUT           # stills of the Earth
 node tools/blender/export_city.mjs CITY tests/real-tiles/14/8425/5406.pbf tests/real-tiles/14/8424/5406.pbf tests/real-tiles/14/8425/5407.pbf tests/real-tiles/14/8424/5407.pbf
@@ -215,7 +236,7 @@ Shortcuts never fire while you are typing in the search box.
 1. Turn it on once: **Settings → Pages → Build and deployment → Source: GitHub Actions**. Until then the workflow runs but deploys nothing, and says so in its log.
 2. Start it from **Actions → Deploy site with fresh news → Run workflow**, or wait for the next hourly run.
 
-The workflow runs `node tools/build_news.mjs`, which reads Google News RSS for about 240 countries. Countries with an English Google News edition get its top stories; the rest get a last-day search for the country's name. A country whose fetch fails keeps the file already on the site, and the site deploys even if every fetch fails.
+The workflow runs `node tools/build_news.mjs`, which reads Google News RSS for about 240 countries. Countries with an English Google News edition get its top stories; the rest get a last-day search for the country's name. A country whose fetch fails keeps the file already on the site, and the site deploys even if every fetch fails. Only `index.html`, `src/`, `assets/` and `news/` are published; the tests and tools stay in the repository.
 
 **Without it:** **Settings → Pages → Deploy from a branch → `main` / root** still works. There is nothing to build, but the news panel then has only the live GDELT search.
 
@@ -228,7 +249,8 @@ index.html            page shell: top bar, map, panels; loads MapLibre (UMD) and
 src/
   main.js             wiring: map, style + theme, globe/flat, view link, keyboard, ?debug hooks
   config.js           data: tile/geocoder URLs, places, per-theme colours/sky/light, the Starship's size and credit
-  gl.js               one three.js renderer on the map's own WebGL context, shared by every 3D layer
+  gl.js               one three.js renderer on the map's own WebGL context, shared by every 3D layer; adds layers, notices
+                      when the browser resets the graphics
   photo/
     index.js          the photo view: ties the parts below together, eases terrain flat under towns
     photostyle.js     buildPhotoStyle(): satellite, terrain and night-light sources under OpenFreeMap's labels
@@ -244,7 +266,10 @@ src/
     shaders.js        GLSL for walls, ground, water, trees
     lib/earcut.js     polygon triangulation (Mapbox, ISC)
   drive/              the driving simulator; loaded on the first drive, except these small modules themselves
-    index.js          runs it: start and stop, the frame loop, cameras, hills, traffic, where to
+    index.js          runs it: start and stop, the frame loop, hills, where to
+    chase.js          the camera: behind the car, high and wide, on the bonnet
+    others.js         the other traffic, as the car meets it: crashes, room ahead, red lights, making way
+    vec.js            small vector maths (pure)
     physics.js        the car, walls and crashes in Jolt Physics (pure; tested in Node)
     streets.js        what lies under and around the car, and routes over the road network (pure; tested in Node)
     nav.js            the Recast navigation mesh and the self-driver (pure; tested in Node)
@@ -269,16 +294,22 @@ src/
   location.js         geolocation watch, follow mode, the dot, accuracy circle, status chip, ◎ button
   craft.js            the Starship: three.js custom 3D layer; globe placement, transition blend, size, heading, lighting
   fresh.js            "New version ready": compares this page's version with the published one
-  util.js             helpers: geodesy, formatting, storage, request limiters (Nominatim 1/s shared)
+  util.js             helpers: map maths, fetching with a time limit and trying again, storage, request limiters
+                      (Nominatim 1/s shared) (pure; tested in Node)
   style.css           light + dark tokens, layout, phone layout
 assets/
-  starship-block3.glb the Starship + Super Heavy model (by Clarence365, CC BY 4.0)
-  photo/              earth/ (NASA), kit/, sky/ and life/ (made in Blender)
+  starship.glb, starship-far.glb   the Starship + Super Heavy model, in full and for afar (by Clarence365, CC BY 4.0)
+  photo/              earth/ (NASA), kit/ (made in Blender and Material Maker), sky/ and life/ (made in Blender)
   drive/              car.glb (made in Blender) and sound/ (made in Python)
 relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 384 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 416 checks, screenshots to tests/shots/
+  groups/             the checks, one file per topic
+  harness.py          what they share: the local server, stand-ins for every outside service, measuring tools
+  check.mjs           runs the checks that need no browser (138 of them, about a minute)
+  core_check.mjs      checks of the shared helpers in Node
+  models_check.mjs    checks of the packed 3D models: true size, rough copies that keep the shape, file sizes
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
   ground_check.mjs    checks of the sharp ground in Node
@@ -291,16 +322,20 @@ tests/
   feed_stub.mjs       stand-in flight feeds for the real relay
   real-tiles/         6 real OpenStreetMap tiles of Utrecht, the Netherlands (© OpenStreetMap contributors, ODbL)
   osm_layers.py, make_real_tiles.mjs   make such tiles for any place from an OpenStreetMap extract
-  make_real_tiles.mjs how those were made
   make_tiles.mjs      synthetic OpenMapTiles-shaped vector tiles for the test (not real map data)
 tools/
-  blender/            scripts that made assets/photo, the car and the stills
+  blender/            scripts that made most of assets/photo, the car and the stills
+  materials/          Material Maker graphs of roofs and grounds, and the script that exports them
+  models/             makes the 3D models light, with meshoptimizer
   sound/              the script that made the car's sounds
   stamp.mjs           writes the version of src/ and assets/ into index.html
   build_news.mjs      hourly news snapshots: Google News RSS → news/<cc>.json + news/index.json (no dependencies)
   fetch_vendor.sh     local copies of MapLibre, three.js, Jolt and Recast, and tile tools for the tests
 .github/workflows/
   pages.yml           deploy to GitHub Pages with fresh news: on push to main and hourly
+  checks.yml          on every pull request: lint, format, version stamp and the checks that need no browser
+package.json          the tools for checking; the site itself needs no install
+eslint.config.mjs, .prettierrc.json, ruff.toml   how the code is linted and formatted
 ```
 
 Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` is a pure function of (style, theme, projection, accuracy data). The location state lives in `location.js`, and the Starship reads it through getters, so a style swap rebuilds the map without losing state.
@@ -308,13 +343,20 @@ Data and rendering are kept apart. `config.js` holds data only. `buildStyle()` i
 ## Tests
 
 ```sh
-pip install playwright pillow && python -m playwright install chromium   # or set CHROME=/path/to/chrome
-sh tools/fetch_vendor.sh
+npm install                         # ESLint and Prettier
+npm run vendor                      # local copies of the libraries the page loads
+npm run format                      # before a commit; Python: ruff format . && ruff check .
+npm run lint                        # unused or undefined names, format, version stamp
+npm run check                       # everything that needs no browser
+
+pip install playwright pillow numpy && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | follow | flights | mobile
+python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | follow | flights | mobile | faults
 ```
 
-The test is fully offline. It serves the CDN libraries from `vendor/` and answers OpenFreeMap requests with cut-down *Liberty*-shaped and *Dark*-shaped styles over synthetic tiles: two blocks of towers, at Marina Bay and at Starbase, and a few big water areas. Nominatim (search and reverse) and GDELT are mocked. It checks:
+`npm run lint` and `npm run check` also run on GitHub for every pull request. The browser test takes about half an hour without a graphics card, so run it by hand before a release. Each group has its own browser, and one that breaks off counts as a failure without stopping the others.
+
+The browser test is fully offline. It serves the CDN libraries from `vendor/` and answers OpenFreeMap requests with cut-down *Liberty*-shaped and *Dark*-shaped styles over synthetic tiles: two blocks of towers, at Marina Bay and at Starbase, and a few big water areas. Nominatim (search and reverse) and GDELT are mocked. It checks:
 
 - **Map:** loading with no console errors; the first globe view; the 3D-layer swap and its position in both style shapes; that buildings render and `hide_3d` parts are skipped; the zoom hint; globe/flat switching (button and <kbd>G</kbd>, remembered); places; search (local, aliases, Nominatim worldwide, caching, failure); the view link; a style that fails to load.
 - **Fresh:** the version stamp is current; every script, the style sheet and the worker load by version; the new-version button appears and reloads to the same view.
@@ -352,16 +394,17 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
   - Without a browser: the relay passing on, trimming and marking reports; sharing one answer; spacing its questions; leaving a feed alone when told to; keys going only to their own feed; stale answers; who may use it and how often; an aircraft moving without jumps, through turns, over the date line and the pole; routes and wrong routes; names; the reader slowing down and recovering.
   - In the page: off until the button is tapped, then on through the site's own relay, credited on the map; the setup when there is none; good and bad addresses; an aircraft drawn where the feed says; the card; no news opened by the tap; hostile names kept as text; search; Follow; Ride along and back; the cockpit display against what the feed says, on a computer and a phone; a change of look and theme; the relay going away; the phone's sheet and ride; in front of the roofs over 3D streets; the real relay in its own process, also with its first feed refusing.
 - **Mobile (390 × 844, dark):** the top bar fits; the globe fits; the Starship on tap; the places panel; the scale bar not covered; news as a bottom sheet with its chips intact; the speedometer clear of the chip, the buttons and the sheet.
+- **Faults:** the connection dropping while the 3D parts load, and coming back; the browser resetting the graphics; the street builder not arriving; a drive that cannot fetch its parts, then can; a search that never answers, or answers late; a refused location in Near me; one panel at a time on a phone.
 
 ## Known limitations
 
 - **Live tiles were not loaded during development.** The build sandbox could not reach `tiles.openfreemap.org`, so every check above ran on the synthetic fixture. The fixture styles mirror the real ones' structure (checked against the live *Dark* style JSON: vector source `openmaptiles`, a 2D `building` layer and no 3D layer of its own). Real-world colours, labels and the shaded-relief layer of the *Dark* style should still be looked over on the live site. The same goes for the photo view: EOX, NASA GIBS and the elevation tiles were out of reach, so it was tested with stand-in pictures cut from the NASA textures and with real OpenStreetMap tiles of Utrecht. It was drawn by a software renderer, so speed on real phones is untested too.
-- **MapLibre is pinned to 5.24.1**, on purpose. MapLibre 6 (6.21.0 at the time of writing) is ESM-only with a separate worker, and moving to it needs its own testing.
+- **MapLibre is pinned to 5.24.2**, on purpose, and its two files are loaded with fingerprints (`integrity`), so the browser refuses a changed file. MapLibre 6 (6.23.1 at the time of writing) is ESM-only with a separate worker and drops `map.transform`, which the 3D layers use. Moving to it is a project of its own, and so is moving three.js on from r160.
 - **Driving was tested without a graphics chip.** Physics, routes and pictures were checked frame by frame in a headless browser. How smooth it is on a real phone, how it runs on live elevation and satellite tiles, and how the sounds feel by ear were not. A device that falls below about 30 frames a second gets fewer pixels while you drive.
 - **Follow me was tested with made-up positions only,** never by someone walking or riding with a phone. In the tests it stayed on the right road for 95 to 100% of a town trip with ordinary GPS, and about 79% with poor GPS that reports no speed. Tall buildings, bridges over other roads and car parks will be harder. A browser stops sending positions when the phone is locked or shows another app; the car catches up when you come back.
 - **Live flights met the real feed only briefly.** The relay answered with real aircraft from adsb.fi on 30 December 2026, from a Supabase function in Singapore and in the US. The app itself was only tested with stand-in answers. adsb.lol and FlyItalyADSB were never tried. The relay's own address (`/`) shows what each feed last said.
 - The Starship placement on the globe uses `map.transform.getMatrixForModel()`, `isLocationOccluded()` and `map.style.projection.transitionState`. These are the calls MapLibre's own globe + three.js example uses, but they are not formally public. `craft.js` falls back to flat-map placement if a future version drops them.
-- In globe projection, MapLibre 5.24.1's `queryRenderedFeatures()` does not return 3D buildings, even when zoomed in. Nothing in the app needs it today. A future "tap a building" feature would need it, so the test queries buildings on the flat map.
+- In globe projection, MapLibre 5's `queryRenderedFeatures()` does not return 3D buildings, even when zoomed in. Nothing in the app needs it today. A future "tap a building" feature would need it, so the test queries buildings on the flat map.
 - Direction of travel comes from GPS (course or successive fixes), not the phone's compass, so it updates only while you move.
 - Building heights are only as good as OpenStreetMap's tags. Untagged buildings get a default height.
 - **News sources are not live-tested here either.** The sandbox could not reach Google News, GDELT or Nominatim, so the news tests run on fixtures and mocks shaped from their documented formats. Whether Google News answers GitHub's servers is only proven by the first workflow run; if it does not, the site still deploys and the panel falls back to GDELT.
@@ -378,7 +421,7 @@ The test is fully offline. It serves the CDN libraries from `vendor/` and answer
 >
 > Live flights: positions from [adsb.fi](https://adsb.fi) (personal, non-commercial use), [adsb.lol](https://adsb.lol) ([ODbL](https://opendatacommons.org/licenses/odbl/)) or [FlyItalyADSB](https://flyitalyadsb.com) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), whichever answers the relay; the map and the panel name it. Routes: [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) as served by adsb.lol, and [adsbdb](https://www.adsbdb.com).
 >
-> Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 124k triangles (8.0 MB → 1.2 MB) with glTF-Transform. `assets/starship-block3.glb` is shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
+> Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 74k triangles (and 15k in the copy for afar) with glTF-Transform and meshoptimizer. `assets/starship.glb` and `assets/starship-far.glb` are shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
 >
 > Photo view: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2024), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so **this map is for non-commercial use**; for anything else, take a licence from EOX or change `PHOTO.satellite` in `src/photo/photostyle.js`. Blue Marble and city lights from [NASA GIBS](https://www.earthdata.nasa.gov/gibs), part of NASA's Earth Science Data and Information System (ESDIS). Elevation: [Tilezen terrain tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data ([sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). Globe pictures: NASA Visible Earth and NASA SVS ([Blue Marble](https://visibleearth.nasa.gov/images/57730/the-blue-marble-land-surface-ocean-color-and-sea-ice/82679l), [topography](https://visibleearth.nasa.gov/images/73934/topography/84331l), [clouds](https://visibleearth.nasa.gov/images/57747/blue-marble-clouds/57749l), [city lights](https://visibleearth.nasa.gov/images/55167/earths-city-lights/55169l), [ocean](https://svs.gsfc.nasa.gov/3487)), collected in [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth). The Utrecht test tiles come from an OpenStreetMap extract in the test data of [Valhalla](https://github.com/valhalla/valhalla). Polygon triangulation: [earcut](https://github.com/mapbox/earcut) (ISC). The `kit/` and `sky/` textures and the `life/` models were made for this project in Blender.
 >
