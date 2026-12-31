@@ -1,7 +1,8 @@
 """Writes the kit's parts for the live map: assets/photo/arch/<family>_raw.bin; then
      node tools/models/optimise.mjs arch assets/photo/arch      → <family>.bin, packed by meshoptimizer
 
-A family has 16 cells (bay i + 4 × storey j) in two levels of detail; 'entry' holds the doors, 'roof' what stands on roofs.
+A family has 16 cells (bay i + 4 × storey j) in two levels of detail; 'entry' holds the doors, 'roof' what stands on roofs, 'blank' a
+piece of plain wall 1 × 1 m and a gable for each family (their file names what is in it, in order).
 File: "ARCH", length of a JSON head, head, vertices, triangles. A vertex takes 28 bytes: position (1/4096 m) and a spare, normal,
 colour (square root) with surface + 16 × takes the building's tint + 32 × kind, place on the surface (1/1024 m), opening (1/4096 m).
 Frame: x right along the wall, y up, z out towards the street."""
@@ -24,13 +25,14 @@ WALLS = {
     'balcony': Mat(PLASTER, (0.60, 0.585, 0.555), True),
     'slab': Mat(PLASTER, (0.66, 0.65, 0.62), True),
     'brick': Mat(BRICK, (0.315, 0.128, 0.082), True),
-    'euro': Mat(STONE, (0.58, 0.535, 0.455), True),
+    'euro': Mat(PLASTER, (0.62, 0.565, 0.47), True),
     'stucco': Mat(PLASTER, (0.60, 0.50, 0.37), True),
     'house': Mat(BOARDS, (0.63, 0.615, 0.575), True),
     'shophouse': Mat(PLASTER, (0.62, 0.55, 0.42), True),
-    'georgian': Mat(PLASTER, (0.66, 0.64, 0.585)),
+    'georgian': Mat(BRICK, (0.30, 0.225, 0.145), True),
     'modern': Mat(PLASTER, (0.68, 0.67, 0.64), True),
 }
+BLANK = {**WALLS, 'metal': Mat(PAINT, (0.40, 0.43, 0.45), True)}
 
 
 def pack(faces):
@@ -65,16 +67,18 @@ def pack(faces):
     return u, tri[good]
 
 
-def write(name, bw, sh, cells):
+def write(name, bw, sh, cells, names=None):
     head, vb, ib = [], bytearray(), bytearray()
     for make in cells:
         c = []
+        room = 0  # how far it reaches into the house
         for lod in (0, 1):
-            B = Kit(lod)
+            B = Kit(lod, bw)
             make(B)
             B.faces.sort(
                 key=lambda f: f[0].kind == CLEAR
             )  # see-through panes last: they are drawn after the rest
+            room = max([room] + [q[1] for f in B.faces for q in f[1]])
             u, t = pack(B.faces)
             see = 6 * sum(f[0].kind == CLEAR for f in B.faces)
             c.append(
@@ -92,9 +96,21 @@ def write(name, bw, sh, cells):
                     for b in sorted(B.boxes, key=size, reverse=True)[:4]
                 ]
                 deep = max([-p[1] for f in B.faces for p in f[1]] + [0])
-        head.append({'lod': c, 'boxes': boxes, 'out': round(float(deep), 2)})
+                # where the sun gets in to a room you can walk into: what its see-through panes cover together
+                p = [q for f in B.faces if f[0].kind == CLEAR for q in f[1] if min(r[1] for r in f[1]) > 0.01]
+        cell = {'lod': c, 'boxes': boxes, 'out': round(float(deep), 2), 'in': round(float(room), 2)}
+        if p:
+            cell['mouth'] = [round(fn(q[k] for q in p), 3) for k in (0, 2) for fn in (min, max)]
+        head.append(cell)
     j = json.dumps(
-        {'bw': bw, 'sh': sh, 'cells': head, 'verts': len(vb) // V.itemsize, 'index': len(ib) // 2},
+        {
+            'bw': bw,
+            'sh': sh,
+            **({'names': names} if names else {}),
+            'cells': head,
+            'verts': len(vb) // V.itemsize,
+            'index': len(ib) // 2,
+        },
         separators=(',', ':'),
     ).encode()
     j += b' ' * (-(len(j) + 8) % 4)
@@ -105,6 +121,14 @@ def write(name, bw, sh, cells):
     print(f'[modules] {name}: {len(head)} parts, {t[0]} and {t[1]} triangles each on average')
 
 
+def rectangle(B, wall):
+    B.wall(wall, 0, 1, 0, 1)
+
+
+def gable(B, wall):
+    B.quad(wall, [(0, 0, 0), (1, 0, 0), (0.5, 0, 1), (0.5, 0, 1)])
+
+
 def main():
     for name, fn, bw, sh, _ in FAMILIES:
         write(name, bw, sh, [lambda B, i=i, j=j: fn(B, i, j, bw, sh) for j in range(4) for i in range(4)])
@@ -112,8 +136,15 @@ def main():
     for name in WALLS:
         fn = entry_house if name in ('house', 'georgian') else entry_flats
         doors.append(lambda B, fn=fn, w=WALLS[name]: fn(B, 3.6, 3.2, w))
-    write('entry', 3.6, 3.2, doors)
-    write('roof', 1, 1, ROOF)
+    write('entry', 3.6, 3.2, doors, list(WALLS))
+    write('roof', 1, 1, ROOF, [fn.__name__.removeprefix('roof_') for fn in ROOF])
+    write(
+        'blank',
+        1,
+        1,
+        [lambda B, fn=fn, w=w: fn(B, w) for w in BLANK.values() for fn in (rectangle, gable)],
+        [f'{name}{what}' for name in BLANK for what in ('', '_gable')],
+    )
 
 
 if __name__ == '__main__':

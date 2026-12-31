@@ -22,6 +22,9 @@ def glass_tower(B, i, j, bw, sh):
         B.wall(Mat(PAINT, (0.0, 0.0, 0.5 + 0.02 * s), False, PANE), x0 + 0.025, x1 - 0.025, 0.035, 0.92, y)
         B.open = (0, 0, 0, 0)
         B.box(ALU, x0 - 0.025, x0 + 0.025, -0.05 if s else 0.0, y, 0, sh, 'btu')
+    # half a post and half a beam, for the last bay and the top floor: elsewhere those of the next one cover them
+    B.wall(ALU, bw - 0.025, bw, 0, sh, 0.01)
+    B.wall(ALU, 0, bw - 0.025, sh - 0.035, sh, 0.01)
     B.box(ALU, 0, bw, 0.0, y, 0.92, 0.98, 'blr')
     B.box(ALU, 0, bw, -0.02, y, -0.035, 0.035, 'blr')
     if B.lod == 0:
@@ -67,6 +70,9 @@ def balcony(B, i, j, bw, sh):
         hole_y(B, w, 0.2, bw, 0.08, sh - 0.12, 0.62, bw - 0.35, 0.1, sh - 0.55, d)
         window(B, DARK, 0.62, bw - 0.35, 0.1, sh - 0.55, d + 0.1, k, 3, (), 0.06, curtains=0.6, opens=False)
         B.box(sl, 0, bw, -0.36, d, -0.12, 0.08, 'blr')
+        B.wall(
+            w, 0.2, bw, sh - 0.126, sh
+        )  # over the opening. The slab of the next floor hides it, but the top floor has none
         B.shade(-0.0, bw, -0.36, 1.45, sh - 0.12, sh + 0.08)
         if j % 2:
             glass_rail(B, ALU, 0.0, bw, -0.31, 0.08)
@@ -204,7 +210,7 @@ def euro(B, i, j, bw, sh):
     st = c(STONE, (0.58, 0.535, 0.455), True)
     k = ('e', i, j)
     x0, x1, z0, z1 = 0.97, bw - 0.97, 0.28, sh - 0.62
-    hole(B, w, 0, bw, 0.1, sh, x0, x1, z0, z1, 0.30)
+    hole(B, w, 0, bw, 0 if j == 1 else 0.08, sh, x0, x1, z0, z1, 0.30)
     window(B, WHITE, x0, x1, z0, z1, 0.28, k, 2, (0.27, 0.52, 0.76), 0.05, 0.06, 0.65)
     B.open = (0, 0, 0, 0)
     for a, b in ((x0 - 0.17, x0), (x1, x1 + 0.17)):  # the surround, stepped
@@ -312,15 +318,15 @@ def shed(B, i, j, bw, sh):
     door = j == 0 and i in (0, 2)
     n = round(bw / 0.3)
     f = bw / n
+    wave = (
+        [(0, 0.04), (0.35, 0.04), (0.5, 0.0), (0.85, 0.0), (1, 0.04)]
+        if B.lod == 0
+        else [(0, 0.04), (0.6, 0), (1, 0.04)]
+    )
     for q in range(n):
         a = q * f
-        for (xa, ya), (xb, yb) in zip(
-            [(0, 0.04), (0.35, 0.04), (0.5, 0.0), (0.85, 0.0)],
-            [(0.35, 0.04), (0.5, 0.0), (0.85, 0.0), (1, 0.04)],
-        ):
+        for (xa, ya), (xb, yb) in zip(wave, wave[1:]):
             u, v = a + xa * f, a + xb * f
-            if B.lod and ya != yb:
-                continue
             if door and u > 0.99 and v < bw - 0.99:
                 if sh > 3.7:
                     B.quad(w, [(u, ya, 3.7), (v, yb, 3.7), (v, yb, sh), (u, ya, sh)])
@@ -373,7 +379,10 @@ def house(B, i, j, bw, sh):
         a, b = sh * q / n, sh * (q + 1) / n
         for u, v in ((0, bw),) if B.lod == 0 and (b <= z0 or a >= z1) else ((0, x0), (x1, bw)):
             if B.lod == 0:
-                B.quad(w, [(u, -0.02, a), (v, -0.02, a), (v, 0.0, b), (u, 0.0, b)])
+                e = b - 0.016 if B.width else b  # close by: the thin shade under the next board
+                B.quad(w, [(u, -0.02, a), (v, -0.02, a), (v, 0.0, e), (u, 0.0, e)])
+                if B.width:
+                    B.wall(w.of(rgb=[0.4 * q for q in w.rgb]), u, v, e, b)
                 B.quad(w, [(u, 0.0, a), (v, 0.0, a), (v, -0.02, a), (u, -0.02, a)])
             else:
                 B.wall(w, u, v, a, b, -0.01)
@@ -457,6 +466,7 @@ def shop(B, i, j, bw, sh):
     # fascia with a cornice, letters, and lamps on swan necks
     B.box(c(BOARDS, sign), 0.12, bw - 0.12, -0.12, 0.05, top + 0.06, sh - 0.36, 'b')
     B.mould(st, 0, bw, [(y * 0.9, sh - 0.36 + z * 0.7) for y, z in CORNICE], ends=False)
+    B.wall(st, 0, bw, sh - 0.36, sh)  # behind it, up to the floor above
     B.shade(-1, bw + 1, -0.22, 0, sh - 0.3, sh - 0.2)
     ink = c(PAINT, (0.68, 0.60, 0.42))
     x = 0.75
@@ -614,7 +624,7 @@ def shophouse(B, i, j, bw, sh):
                 ],
             )
         B.wall(m.of(rgb=[v * 0.65 for v in m.rgb]), a + fr, b - fr, z0 + fr, z1 - fr, y + 0.04)
-    glass(B, x0 + 0.04, x1 - 0.04, z1 + 0.04, z1 + 0.30, 0.14, k, 0)  # the fanlight
+    glass(B, x0, x1, z1 + 0.04, z1 + 0.30, 0.14, k, 0)  # the fanlight
     B.box(m, x0, x1, y, 0.16, z1, z1 + 0.04, 'blr')
     B.box(m, x0, x1, y, 0.16, z1 + 0.29, z1 + 0.32, 'blr')
     B.open = (0, 0, 0, 0)
@@ -952,15 +962,15 @@ def roof_tank(B):
     for r0, r1, z0, z1 in ((1.14, 0.25, 2.7, 3.05), (0.25, 0.0, 3.05, 3.08), (0.0, 1.1, 0.9, 0.901)):
         for q in range(s):
             a, b = 2 * math.pi * q / s, 2 * math.pi * (q + 1) / s
+            p = [
+                (r0 * math.cos(a) + 1e-4, r0 * math.sin(a), z0),
+                (r0 * math.cos(b), r0 * math.sin(b), z0),
+                (r1 * math.cos(b), r1 * math.sin(b), z1),
+                (r1 * math.cos(a) + 1e-4, r1 * math.sin(a), z1),
+            ]
             B.quad(
-                m,
-                [
-                    (r0 * math.cos(a) + 1e-4, r0 * math.sin(a), z0),
-                    (r0 * math.cos(b), r0 * math.sin(b), z0),
-                    (r1 * math.cos(b), r1 * math.sin(b), z1),
-                    (r1 * math.cos(a) + 1e-4, r1 * math.sin(a), z1),
-                ],
-            )
+                m, p if r0 else p[2:] + p[:2]
+            )  # begin where the side is not a point: that is where the normal comes from
     if B.lod == 0:
         for z in (1.2, 1.8, 2.4):
             B.tube(GALV, (0, 0, z), (0, 0, z + 0.05), 1.115, s)

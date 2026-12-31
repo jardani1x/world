@@ -60,7 +60,18 @@ export const PARTS = {
   georgian: 1,
   modern: 1,
 };
-export const SLOT = 20,
+/* A slot is a wall that can be built from parts. Its numbers:
+    0 x0, 1 z0, 2 x1, 3 z1   from its left end to its right end, as seen from the street
+    4 nx, 5 nz               the way it faces
+    6 bays, 7 rows           0 bays: a blank wall, one part as large as the wall; then 13 tells which: 0 = a rectangle, 1 = a gable
+    8 height of a row        9 layer (L), 10 with shops at the foot, 11 seed, 12 tint (r + 256 g + 65536 b, 128 = 1)
+   13 first bay              14 chunk, 15 the first of its vertices there, 16 how many of them (4, a gable has 3)
+   17 x, 18 z                where the building's height above the sea is read
+   19 door                   the bay with the front door, or -1
+   20 foot                   metres above the ground, 21 number of its lowest row
+   22 veil                   where its bays begin in `veil`: how many rows of each, from the foot up, stand against a neighbour;
+                             and in `rooms`: how much room there is behind each */
+export const SLOT = 23,
   PROP = 8;
 
 export const hash = (n) => {
@@ -526,6 +537,190 @@ const USE = {
 const SOFT = new Set(['wood', 'grass', 'sand', 'wetland', 'cemetery', 'stadium', 'school']); // land the satellite picture shows well enough to draw from
 const USE_NAME = [null, 'industrial', 'commercial', 'residential', 'civic', 'military', 'cemetery', 'green'];
 
+/** what the foot of a wall that can make way carries as the height of its texture: below zero, its lowest row and the height of a
+    row in one number that a 32-bit float still holds to the millimetre. The shader of the walls takes it apart */
+export const makeWay = (row, high) => (row ? -(row + high / 10) : -high / 1000);
+/** a coarse table of the buildings (each { P: rings, foot, top, from, to: its slots }) → those near a place, half a metre and more around it */
+function whoStands(blocks, S) {
+  const n = Math.ceil(S / 20),
+    where = (v) => Math.max(0, Math.min(n - 1, Math.floor(((v + S / 2) / S) * n))),
+    bins = Array.from({ length: n * n }, () => []);
+  for (const b of blocks) {
+    const r = b.P[0];
+    let x0 = Infinity,
+      x1 = -Infinity,
+      z0 = Infinity,
+      z1 = -Infinity;
+    for (let i = 0; i < r.length; i += 2) {
+      x0 = Math.min(x0, r[i]);
+      x1 = Math.max(x1, r[i]);
+      z0 = Math.min(z0, r[i + 1]);
+      z1 = Math.max(z1, r[i + 1]);
+    }
+    Object.assign(b, { x0: x0 - 0.5, x1: x1 + 0.5, z0: z0 - 0.5, z1: z1 + 0.5 });
+    for (let j = where(b.z0); j <= where(b.z1); j++)
+      for (let i = where(b.x0); i <= where(b.x1); i++) bins[j * n + i].push(b);
+  }
+  return (x, z) => bins[where(z) * n + where(x)];
+}
+const within = (b, x, z) =>
+  x > b.x0 &&
+  x < b.x1 &&
+  z > b.z0 &&
+  z < b.z1 &&
+  inRing(b.P[0], x, z) &&
+  !b.P.slice(1).some((r) => inRing(r, x, z));
+/** maps often hold a row of shops and the flats above them as two buildings, one inside the other, with walls in the very same place. Both
+    would show through each other. The higher building keeps its wall → the walls of others that cover the wall `o` of the building `b` */
+function covers(s, b, o, near) {
+  const out = [],
+    x0 = Math.min(s[o], s[o + 2]),
+    x1 = Math.max(s[o], s[o + 2]),
+    z0 = Math.min(s[o + 1], s[o + 3]),
+    z1 = Math.max(s[o + 1], s[o + 3]),
+    foot = s[o + 20],
+    high = s[o + 7] * s[o + 8],
+    steps = Math.ceil(Math.max(x1 - x0, z1 - z0) / 20);
+  for (let i = 0; i <= steps; i++)
+    for (const q of near(
+      s[o] + ((s[o + 2] - s[o]) * i) / (steps || 1),
+      s[o + 1] + ((s[o + 3] - s[o + 1]) * i) / (steps || 1),
+    )) {
+      if (q === b || q.x0 > x1 || q.x1 < x0 || q.z0 > z1 || q.z1 < z0) continue;
+      for (let w = q.from; w < q.to; w += SLOT) {
+        if (s[w + 4] * s[o + 4] + s[w + 5] * s[o + 5] < 0.97) continue;
+        const f = s[w + 20],
+          h = s[w + 7] * s[w + 8];
+        // of two that are the same height one must stay: the later one
+        if (f > foot + 0.1 || f + h < foot + high - 0.3 || h < high || (h === high && q.from < b.from))
+          continue;
+        const ahead = (s[o] - s[w]) * s[w + 4] + (s[o + 1] - s[w + 1]) * s[w + 5];
+        if (Math.abs(ahead) < 0.5 + 0.25 * (x1 - x0 + z1 - z0) && !out.includes(w)) out.push(w);
+      }
+    }
+  return out;
+}
+function covered(s, walls, x, z) {
+  for (const w of walls) {
+    const X = x - s[w],
+      Z = z - s[w + 1],
+      ahead = X * s[w + 4] + Z * s[w + 5],
+      dx = s[w + 2] - s[w],
+      dz = s[w + 3] - s[w + 1],
+      along = (X * dx + Z * dz) / (dx * dx + dz * dz);
+    if (ahead >= -0.5 && ahead <= 0.35 && along >= 0 && along <= 1) return true;
+  }
+  return false;
+}
+/** for each bay of each slot, how many rows from its foot up nobody can see, because they stand against a neighbouring building or have
+    its wall in the same place. → { veil, gone: the slots of which nothing at all is left to see } */
+function behind(slots, blocks, near) {
+  const s = slots.a,
+    veil = new Buf(Uint8Array),
+    gone = [],
+    owner = new Map();
+  for (const b of blocks) for (let o = b.from; o < b.to; o += SLOT) owner.set(o, b);
+  for (let o = 0; o < slots.n; o += SLOT) {
+    s[o + 22] = veil.n;
+    const bays = Math.max(1, s[o + 6]),
+      foot = s[o + 20],
+      own = owner.get(o),
+      over = own ? covers(s, own, o, near) : [];
+    let seen = bays;
+    for (let b = 0; b < bays; b++) {
+      const place = (t, out) => [
+          s[o] + ((s[o + 2] - s[o]) * (b + t)) / bays + s[o + 4] * out,
+          s[o + 1] + ((s[o + 3] - s[o + 1]) * (b + t)) / bays + s[o + 5] * out,
+        ],
+        [x, z] = place(0.5, 0.45);
+      if (over.length && [0.5, 0.08, 0.92].every((t) => covered(s, over, ...place(t, 0)))) {
+        veil.push(Math.min(255, s[o + 7]));
+        seen--;
+        continue;
+      }
+      let top = foot;
+      for (const q of near(x, z)) if (q.foot <= foot + 0.5 && q.top > top && within(q, x, z)) top = q.top;
+      veil.push(Math.min(255, s[o + 7], Math.floor((top - foot) / s[o + 8] + 0.02)));
+    }
+    if (!seen) gone.push(o);
+  }
+  return { veil: veil.done(), gone };
+}
+/** take the entries at `gone` (in order) out of a list of `size` numbers each */
+function without(list, gone, size) {
+  const drop = new Set(gone);
+  let n = 0;
+  for (let o = 0; o < list.n; o += size)
+    if (!drop.has(o)) {
+      list.a.copyWithin(n, o, o + size);
+      n += size;
+    }
+  list.n = n;
+}
+/** for each bay of each slot, how much room there is behind it, in steps of 5 cm: a shop or a hall is made shallower where the house is.
+    Only bays you can look into are measured, all others get 255 */
+function roomBehind(slots, blocks, bays) {
+  const s = slots.a,
+    room = new Uint8Array(bays).fill(255);
+  for (const b of blocks)
+    for (let o = b.from; o < b.to; o += SLOT) {
+      const n = s[o + 6],
+        all = s[o + 9] === L.balcony || (s[o + 10] && !s[o + 21]);
+      if (!n || (!all && s[o + 19] < 0)) continue;
+      for (let k = all ? 0 : s[o + 19]; k < (all ? n : s[o + 19] + 1); k++) {
+        let free = 12.7;
+        for (const at of [0.04, 0.27, 0.5, 0.73, 0.96]) {
+          // straight into the house until the next wall
+          const t = (k + at) / n,
+            x = s[o] + (s[o + 2] - s[o]) * t,
+            z = s[o + 1] + (s[o + 3] - s[o + 1]) * t;
+          for (const r of b.P)
+            for (let i = 0; i < r.length; i += 2) {
+              const j = (i + 2) % r.length,
+                ax = r[i] - x,
+                az = r[i + 1] - z,
+                ex = r[j] - r[i],
+                ez = r[j + 1] - r[i + 1],
+                d = s[o + 5] * ex - s[o + 4] * ez;
+              if (Math.abs(d) < 1e-9) continue;
+              const far = (ax * ez - az * ex) / d,
+                v = (s[o + 4] * az - s[o + 5] * ax) / d;
+              if (far > 0.05 && far < free && v >= 0 && v <= 1) free = far;
+            }
+        }
+        room[s[o + 22] + k] = Math.floor(free * 20);
+      }
+    }
+  return room;
+}
+/** every building without shops gets one front door: in the wall that looks at a street, else in the longest one that is free */
+function openDoors(slots, veil, fronts, way) {
+  const s = slots.a;
+  for (const list of fronts) {
+    let best = 0,
+      at = -1,
+      bay = 0;
+    for (const o of list) {
+      const n = s[o + 6],
+        free = (b) => !veil[s[o + 22] + b];
+      let b = -1;
+      for (let k = 0; k < n && b < 0; k++) {
+        const q = Math.floor(n / 2) + (k & 1 ? -1 : 1) * Math.ceil(k / 2); // from the middle outwards
+        if (q >= 0 && q < n && free(q)) b = q;
+      }
+      if (b < 0) continue;
+      const X = (s[o] + s[o + 2]) / 2,
+        Z = (s[o + 1] + s[o + 3]) / 2;
+      let near = 0;
+      for (let d = 2; d < 26 && !near; d += 1.5)
+        if (way.at(X + s[o + 4] * d, Z + s[o + 5] * d)) near = 40 - d;
+      const score = Math.hypot(s[o + 2] - s[o], s[o + 3] - s[o + 1]) + near * 3;
+      if (score > best) [best, at, bay] = [score, o, b];
+    }
+    if (at >= 0) s[at + 19] = bay;
+  }
+}
+
 export function buildCity(tile, id, opt = {}) {
   const { z, x, y } = id,
     maxTrees = opt.maxTrees || 7000,
@@ -754,7 +949,9 @@ export function buildCity(tile, id, opt = {}) {
   }));
   /* where close-up parts go (src/photo/facades.js): walls, SLOT numbers each, and things on roofs, PROP numbers each */
   const slots = new Buf(Float32Array),
-    props = new Buf(Float32Array);
+    props = new Buf(Float32Array),
+    fronts = [], // for each building the slots that may get its front door
+    blocks = []; // every building as { P, foot, top }, to see which walls stand against another one
   const rays = new Buf(Float32Array); // walls that light can hit (src/sun/rays.js): x0, z0, x1, z1, foot, top, tint, surface
   const solid = new Buf(Float32Array); // walls a car can hit: x0, z0, x1, z1, outward normal x and z, height
   const ap = new Buf(Float32Array),
@@ -900,7 +1097,6 @@ export function buildCity(tile, id, opt = {}) {
       tallest = Math.max(tallest, h);
       count++;
       const v0a = C.p.n / 3;
-      const sgn = Math.sign(ringArea(P[0])); // > 0: clockwise seen from above (z south)
       const vtx = (X, Y, Z, nx, ny, nz, U, V, lay, shp) => {
         C.p.push(X, Y, Z);
         C.n.push(nx * 127, ny * 127, nz * 127, 0);
@@ -910,6 +1106,29 @@ export function buildCity(tile, id, opt = {}) {
         return C.p.n / 3 - 1;
       };
       const quad = (a, b, c, d) => C.i.push(a, b, c, a, c, d);
+      const slot = (ends, nx, nz, bays, rows, high, first, vertex, many, foot, row) =>
+        slots.push(
+          ...ends,
+          nx,
+          nz,
+          bays,
+          rows,
+          high,
+          layer,
+          shop === 255 || !bays ? 0 : 1,
+          sd,
+          T[0] + T[1] * 256 + T[2] * 65536,
+          first,
+          chunks.indexOf(C),
+          vertex,
+          many,
+          cx,
+          cz,
+          -1,
+          foot,
+          row,
+          0,
+        );
 
       // roof shape
       const pr = PITCHED[region],
@@ -947,15 +1166,15 @@ export function buildCity(tile, id, opt = {}) {
       }
 
       // walls
-      let front = { len: 0, at: -1 }; // the longest wall gets the door
+      const doors = [], // the slots its front door may go into
+        from = slots.n;
       const nf = Math.max(1, Math.round((h - base) / sh)),
         v0 = base < 1 ? 0 : Math.round(base / sh) + 1,
         vEnd = v0 + (pitched ? Math.max(1, Math.round(((wallTop - base) / (h - base)) * nf)) : nf), // whole storeys: no window is cut by the eaves
         real = (wallTop - base) / (vEnd - v0); // the height of a storey here
       P.forEach((r, ri) => {
         const n = r.length / 2,
-          s2 = ri ? -sgn : sgn,
-          dir = Math.sign(ringArea(r)) === s2 ? 1 : -1,
+          out = Math.sign(ringArea(r)) * (ri ? -1 : 1), // walls look out of the building: those of a courtyard into the yard
           len = [],
           dx = [],
           dz = [];
@@ -986,6 +1205,15 @@ export function buildCity(tile, id, opt = {}) {
             tot += len[a];
             m++;
           }
+          // a wall that bends in long pieces: each piece is a wall of its own, with whole bays. Only round ones stay one strip
+          if (m > 1) {
+            let least = Infinity;
+            for (let q = 0; q < m; q++) least = Math.min(least, len[(start + k + q) % n]);
+            if (least > Math.max(1.4, bw * 0.55)) {
+              m = 1;
+              tot = len[(start + k) % n];
+            }
+          }
           const bays = tot < bw * 0.6 ? 0 : Math.max(1, Math.round(tot / bw)),
             u0 = bays ? Math.floor(h2(seed, start + k + ri * 97) * 4) : 0;
           let acc = 0;
@@ -993,19 +1221,20 @@ export function buildCity(tile, id, opt = {}) {
             const i = (start + k + q) % n,
               j = (i + 1) % n,
               // bays count from the left as you stand before the wall, so that signs and doors are not mirrored
-              back = s2 * dir > 0,
+              back = out > 0,
               ta = back ? 1 - acc / tot : acc / tot,
               tb = back ? 1 - (acc + len[i]) / tot : (acc + len[i]) / tot,
               ua = bays ? u0 + ta * bays : 0.0,
               ub = bays ? u0 + tb * bays : 0.035,
-              // a whole straight wall from the ground up: close by it is built from parts, and the flat one makes way.
-              // Its foot carries the height of a storey, as a tiny number below zero (shaders.js)
-              whole = m === 1 && bays > 0 && base < 0.5 && style in PARTS && len[i] > 1.4,
-              vf = whole ? -real / 1000 : v0;
+              // a straight wall: close by it is built from parts, and the flat one makes way. Its foot carries the number of its
+              // lowest row and the height of a row, packed into one number below zero (shaders.js)
+              whole = m === 1 && style in PARTS && len[i] > (bays ? 1.4 : 0.05),
+              high = bays ? real : wallTop - base,
+              vf = whole ? makeWay(bays ? v0 : 0, high) : v0;
             acc += len[i];
             if (len[i] < 0.01 || ((clip[ri] || [])[i] && clipped)) continue;
-            const nx = dz[i] * s2 * dir,
-              nz = -dx[i] * s2 * dir,
+            const nx = dz[i] * out,
+              nz = -dx[i] * out,
               x0 = r[2 * i],
               z0 = r[2 * i + 1],
               x1 = r[2 * j],
@@ -1016,25 +1245,19 @@ export function buildCity(tile, id, opt = {}) {
               d = vtx(x0, wallTop, z0, nx, 0, nz, ua, vEnd, layer, shop);
             quad(a, b, c, d);
             if (whole) {
-              if (!ri && len[i] > front.len && shop === 255 && bays > 1) front = { len: len[i], at: slots.n };
-              slots.push(
-                ...(back ? [x1, z1, x0, z0] : [x0, z0, x1, z1]),
+              if (!ri && base < 0.5 && shop === 255 && bays > 1) doors.push(slots.n);
+              slot(
+                back ? [x1, z1, x0, z0] : [x0, z0, x1, z1],
                 nx,
                 nz,
                 bays,
-                vEnd,
-                real,
-                layer,
-                shop === 255 ? 0 : 1,
-                sd,
-                T[0] + T[1] * 256 + T[2] * 65536,
+                bays ? vEnd - v0 : 1,
+                high,
                 u0,
-                chunks.indexOf(C),
                 a,
-                cx,
-                cz,
-                -1,
+                4,
                 base,
+                bays ? v0 : 0,
               );
             }
             rays.push(
@@ -1099,7 +1322,8 @@ export function buildCity(tile, id, opt = {}) {
         }
       });
 
-      if (front.at >= 0) slots.a[front.at + 18] = Math.floor(slots.a[front.at + 6] / 2);
+      if (doors.length) fronts.push(doors);
+      blocks.push({ P, foot: base, top: wallTop, from, to: slots.n });
       const ca = Math.cos(ang),
         sa = Math.sin(ang),
         rot = (X, Z, sp) => [
@@ -1214,10 +1438,16 @@ export function buildCity(tile, id, opt = {}) {
               nx = -nx;
               nz = -nz;
             }
-            const i0 = vtx(a[0], wallTop, a[1], nx, 0, nz, 0.0, 0.05, layer, 255),
-              i1 = vtx(b[0], wallTop, b[1], nx, 0, nz, 0.03, 0.05, layer, 255),
+            const parts = style in PARTS,
+              vf = parts ? makeWay(0, top - wallTop) : 0.05,
+              i0 = vtx(a[0], wallTop, a[1], nx, 0, nz, 0.0, vf, layer, 255),
+              i1 = vtx(b[0], wallTop, b[1], nx, 0, nz, 0.03, vf, layer, 255),
               i2 = vtx(m[0], top, m[1], nx, 0, nz, 0.015, 0.12, layer, 255);
             C.i.push(i0, i1, i2);
+            // from left to right as seen from outside: right = (nz, -nx)
+            const right = (b[0] - a[0]) * nz - (b[1] - a[1]) * nx > 0;
+            if (parts)
+              slot(right ? [...a, ...b] : [...b, ...a], nx, nz, 0, 1, top - wallTop, 1, i0, 3, wallTop, 0);
           }
       } else {
         const yr = h - parapet,
@@ -1373,6 +1603,26 @@ export function buildCity(tile, id, opt = {}) {
       }
     }
   }
+
+  // walls close by: what of them can be seen, how deep they are, and where the front doors go
+  const near = whoStands(blocks, S),
+    { veil, gone } = behind(slots, blocks, near);
+  openDoors(slots, veil, fronts, way);
+  const rooms = roomBehind(slots, blocks, veil.length);
+  for (const o of gone) {
+    // the flat wall shrinks to a point
+    const p = chunks[slots.a[o + 14]].p.a,
+      v = slots.a[o + 15] * 3;
+    for (let i = 3; i < slots.a[o + 16] * 3; i++) p[v + i] = p[v + (i % 3)];
+  }
+  without(slots, gone, SLOT);
+  // … and no machine stands on a roof that lies inside a higher building
+  const lost = [];
+  for (let o = 0; o < props.n; o += PROP) {
+    const [x, y, z] = props.a.subarray(o, o + 3);
+    if (near(x, z).some((b) => b.foot < y && b.top > y + 1.5 && within(b, x, z))) lost.push(o);
+  }
+  without(props, lost, PROP);
 
   /* the satellite picture, cleaned of roofs and roads and sorted into canopy, grass, earth and paving */
   let gmap = null;
@@ -1621,6 +1871,8 @@ export function buildCity(tile, id, opt = {}) {
     solid: solid.done(),
     rays: rays.done(),
     slots: slots.done(),
+    veil,
+    rooms,
     props: props.done(),
     marks,
     wet,
@@ -1645,7 +1897,16 @@ export function buffersOf(c) {
   const o = [];
   for (const k of c.chunks)
     o.push(k.p.buffer, k.n.buffer, k.u.buffer, k.m.buffer, k.t.buffer, k.i.buffer, k.a.buffer);
-  if (c.solid) o.push(c.solid.buffer, c.wet.buffer, c.rays.buffer, c.slots.buffer, c.props.buffer);
+  if (c.solid)
+    o.push(
+      c.solid.buffer,
+      c.wet.buffer,
+      c.rays.buffer,
+      c.slots.buffer,
+      c.veil.buffer,
+      c.rooms.buffer,
+      c.props.buffer,
+    );
   for (const t of c.trees) o.push(t.buffer);
   for (const g of [c.ground, c.water, c.ao]) for (const k in g) if (g[k].buffer) o.push(g[k].buffer);
   if (c.gmap) o.push(c.gmap.col.buffer, c.gmap.kind.buffer, c.gmap.pal.buffer);

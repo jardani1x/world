@@ -26,6 +26,7 @@ import {
 import { LAYERS } from './citygen.js';
 import * as G from './shaders.js';
 import { createMonuments } from './monuments.js';
+import { createFacades } from './facades.js';
 import { PHOTO } from './photostyle.js';
 import { reliefNoise } from './groundmap.js';
 import { css, lightFor, SKY_H, SKY_W, skyPicture } from '../sun/sky.js';
@@ -338,6 +339,14 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
             uTexel: { value: 1 / 256 },
           },
         );
+      C.close = createFacades({
+        T,
+        U,
+        base,
+        phone,
+        ready: () => map.triggerRepaint(),
+        moved: () => dirtyShadow(),
+      });
       C.quad = new T.PlaneGeometry(1, 1);
       C.rings = rings();
       for (let i = 0; i < (phone ? 1 : 2); i++) {
@@ -417,6 +426,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     U.uHgt0.value = r ? h0 : 0;
     old.dispose();
     C.hillsFor = null;
+    if (C.close) C.close.stir();
     dirtyShadow();
   };
   let hilly = null;
@@ -430,6 +440,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     for (const m of C.shelf) m.depthFunc = f;
     for (const k of ['ground', 'water', 'contact']) mats[k].depthTest = on;
     C.hillsFor = null;
+    C.close.stir();
   }
   const sprite = (n) => picture(`${base}/kit/${phone ? 512 : 1024}/${n}.webp`);
 
@@ -492,7 +503,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     heaven.visible = !!real;
     pic.mapping = T.EquirectangularReflectionMapping;
     U.tSky.value = pic;
-    mats.wall.envMapIntensity = k.env;
+    mats.wall.envMapIntensity = C.envK = k.env;
     C.envFor = null;
     dirtyShadow();
     map.triggerRepaint();
@@ -700,6 +711,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         mats.contact,
         -16,
       );
+    city.wallT = [];
     city.chunks.forEach((c, i) => {
       const cx = (((i % nC) + 0.5) / nC) * S - h,
         cz = ((Math.floor(i / nC) + 0.5) / nC) * S - h,
@@ -721,6 +733,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
           mats.wall,
           0,
         );
+        city.wallT[i] = m.geometry.attributes.aT; // tells how much of a wall has made way for parts (facades.js)
         m.castShadow = true;
         m.customDepthMaterial = mats.wallDepth;
         m.layers.enable(LAYER);
@@ -907,7 +920,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         w = C.drive && h ? C.drive.relief : 0;
       U.uHgt.value.set(h ? (h.mx0 - origin.x) / s : 0, h ? (h.my0 - origin.y) / s : 0, h ? s / h.cm : 1, w);
       depthFor(w > 0);
-      if (D) U.uClip.value.set((D.cx - origin.x) / s, (D.cy - origin.y) / s);
+      if (D) U.uClip.value.set((C.drive.cx - origin.x) / s, (C.drive.cy - origin.y) / s);
     }
     C.view = {
       origin,
@@ -957,6 +970,19 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         }
       }
     }
+    C.close.env(C.envK);
+    if (
+      C.close.update({
+        eye,
+        P: cam.projectionMatrix,
+        tall: map.getContainer().clientHeight,
+        tiles: C.tiles,
+        hilly,
+        lift: C.heightAt,
+        scene,
+      })
+    )
+      map.triggerRepaint();
     traceOrNot(r, D, (mc.x - origin.x) / s, (mc.y - origin.y) / s);
     // one shadow map around the view, moved in whole texels so edges do not crawl
     const R = D ? C.drive.shadow : clamp(reach() * 0.62, 160, phone ? 900 : 1300),
@@ -989,6 +1015,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     const more = C.tracing && tracer.step(r, gl, scene, cam, { sun: U.uSun.value, disc: 0.00465 });
     if (more) map.triggerRepaint();
     takeOver(r, gl, { tone: T.ACESFilmicToneMapping, exposure: k.exposure });
+    if (C.close.prepare(r, cam, scene)) map.triggerRepaint();
     if (hilly) r.clearDepth();
     r.render(scene, cam);
     C.frames++;

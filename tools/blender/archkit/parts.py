@@ -52,8 +52,9 @@ def rnd(*k):
 class Kit:
     """collects faces: (material, corners, normal, uv in metres, opening)"""
 
-    def __init__(self, lod=0):
+    def __init__(self, lod=0, width=None):
         self.lod = lod
+        self.width = width  # of the bay: what runs on into the next bay gets a side there after all, because a wall ends somewhere
         self.faces = []
         self.boxes = []  # what sticks out far enough to throw a shadow on the wall: x0, x1, y0, y1, z0, z1
         self.open = (0, 0, 0, 0)  # the opening faces belong to just now: x0, x1, z0, z1
@@ -66,6 +67,9 @@ class Kit:
         ln = math.sqrt(sum(q * q for q in n))
         if ln < 1e-9:
             return
+        if normal and sum(a * b for a, b in zip(n, normal)) < 0:  # a face shows the side its normal is on
+            p = [p[0], p[3], p[2], p[1]]
+            uv = uv and [uv[0], uv[3], uv[2], uv[1]]
         n = normal or [q / ln for q in n]
         if uv is None:
             ax = max(range(3), key=lambda i: abs(n[i]))
@@ -79,6 +83,10 @@ class Kit:
 
     def box(self, m, x0, x1, y0, y1, z0, z1, skip='b'):
         """skip: faces nobody sees: b back, l left, r right, t top, u underside, f front"""
+        if self.at_end(x0):
+            skip = skip.replace('l', '')
+        if self.at_end(x1, True):
+            skip = skip.replace('r', '')
         if 'f' not in skip:
             self.wall(m, x0, x1, z0, z1, y0)
         if 'b' not in skip:
@@ -91,6 +99,9 @@ class Kit:
             self.quad(m, [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)])
         if 'u' not in skip:
             self.quad(m, [(x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0)])
+
+    def at_end(self, x, right=False):
+        return self.width is not None and abs(x - (self.width if right else 0)) < 1e-6
 
     def shade(self, x0, x1, y0, y1, z0, z1):
         """this part throws a shadow"""
@@ -147,10 +158,11 @@ class Kit:
                 [(x0, -run - w), (x1, -run - w), (x1, -run), (x0, -run)],
             )
             run += w
-        if ends:
-            y1 = profile[0][0]
-            for (ya, za), (yb, zb) in zip(profile, profile[1:]):
+        y1 = profile[0][0]
+        for (ya, za), (yb, zb) in zip(profile, profile[1:]):
+            if ends or self.at_end(x0):
                 self.quad(m, [(x0, y1, zb), (x0, yb, zb), (x0, ya, za), (x0, y1, za)])
+            if ends or self.at_end(x1, True):
                 self.quad(m, [(x1, yb, zb), (x1, y1, zb), (x1, y1, za), (x1, ya, za)])
 
 
@@ -224,6 +236,9 @@ def window(
     B.box(m, x0 + fr, x1 - fr, f - 0.012, y, z0, z0 + fr, 'blru')
     w = (x1 - x0 - 2 * fr) / lights
     s = fr * 0.72  # each light has a casement of its own
+    for q in range(lights + 1):  # the dark joint around it
+        a = x0 + fr + w * q
+        B.wall(RUBBER, a - 0.006, a + 0.006, z0 + fr, z1 - fr, y - 0.004)
     for q in range(lights):
         a = x0 + fr + w * q
         b = a + w

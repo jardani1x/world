@@ -4,8 +4,11 @@
 
 Every surface has albedo, normal, roughness, metallic and ambient occlusion. Albedo is stored as shades around a middle grey: the kit
 colours each part itself, so one plaster serves every painted house. For the map they are packed two to a layer:
-   pbr_a_NN  RGB = shade, A = ambient occlusion      pbr_b_NN  RG = normal, B = roughness, A = metallic
-and wear.webp holds what age does to a wall: R = water streaks, G = cracks, B = blotches of dirt, A = chips and lichen.
+   pbr_a_NN  RGB = shade, A = ambient occlusion
+   pbr_b_NN  four grey pictures, one under the other: normal across, normal up, roughness, metallic
+and wear.webp, four grey pictures too, holds what age does to a wall: water streaks, cracks, blotches of dirt, chips and lichen.
+Grey, because WebP blurs colours: normals kept as red and green came back with errors as large as themselves. And no such map is kept
+in a see-through channel: browsers and picture libraries forget the RGB of a dot whose A is 0.
 
 Made here from noise and geometry. photo_materials.py swaps in Poly Haven scans (CC0) where they can be downloaded."""
 
@@ -395,19 +398,33 @@ def pack(m):
     a = np.dstack(
         [np.sqrt(np.clip(m['shade'] * 0.25, 0, 1)), m['ao']]
     )  # square root of a quarter: shades up to 4 times the middle
-    b = np.dstack([m['normal'][..., 0] * 0.5 + 0.5, m['normal'][..., 1] * 0.5 + 0.5, m['rough'], m['metal']])
-    return u8(a), u8(b)
+    n = m['normal'] * 0.5 + 0.5
+    return u8(a), u8(np.dstack([n[..., 0], n[..., 1], m['rough'], m['metal']]))
+
+
+def sizes(img):
+    """for the map, at two sizes: 5 to 8 mm to a dot is enough beside the geometry that carries the big shapes. Each channel is made
+    smaller on its own: Pillow would weigh the RGB of a picture with its A"""
+    for size in (1024, 512):
+        os.makedirs(f'{OUT}/{size}', exist_ok=True)
+        half = (size // 2, size // 2)
+        yield size, [Image.fromarray(img[..., k]).resize(half, Image.LANCZOS) for k in range(4)]
+
+
+def save_stack(img, name, quality):
+    for size, c in sizes(img):
+        Image.fromarray(np.concatenate([np.asarray(q) for q in c])).save(
+            f'{OUT}/{size}/{name}.webp', quality=quality, method=6
+        )
 
 
 def save_map(n, m):
     a, b = pack(m)
-    for size in (1024, 512):
-        os.makedirs(f'{OUT}/{size}', exist_ok=True)
-        half = size // 2  # 5 to 8 mm to a dot is enough beside the geometry that carries the big shapes
-        for k, img, q in (('a', a, 80), ('b', b, 84)):
-            Image.fromarray(img, 'RGBA').resize((half, half), Image.LANCZOS).save(
-                f'{OUT}/{size}/pbr_{k}_{n:02d}.webp', quality=q, alpha_quality=80, method=6, exact=True
-            )
+    for size, c in sizes(a):
+        Image.merge('RGBA', c).save(
+            f'{OUT}/{size}/pbr_a_{n:02d}.webp', quality=80, alpha_quality=80, method=6, exact=True
+        )
+    save_stack(b, f'pbr_b_{n:02d}', 82)
 
 
 def save_library(name, m):
@@ -437,10 +454,7 @@ def main(names):
         )
     if not names or 'wear' in names:
         w = u8(wear())
-        for size in (1024, 512):
-            Image.fromarray(w, 'RGBA').resize((size // 2, size // 2), Image.LANCZOS).save(
-                f'{OUT}/{size}/wear.webp', quality=80, alpha_quality=80, method=6, exact=True
-            )
+        save_stack(w, 'wear', 75)
         os.makedirs(f'{LIB}/wear', exist_ok=True)
         Image.fromarray(w, 'RGBA').save(f'{LIB}/wear/wear_streaks_cracks_dirt_chips.png')
 

@@ -38,7 +38,9 @@ export function patchWalls(m, U) {
       )
       .replace(
         '#include <begin_vertex>',
-        `vec3 transformed=vec3(position.x,position.y*uGrow,position.z); if(uHgt.w>0.){ vec2 o=modelMatrix[3].xz; float h=hgt(o+aAnchor*${REACH}.); transformed.y=position.y<.01?min(h,hgt(o+position.xz))-.5:transformed.y+h; } vU=vec2(aUv.x,max(aUv.y,0.)); if(aUv.y<0.){ float gone=floor(255.5-aT.w*255.); if(gone>.5){ transformed.y+=-aUv.y*1000.*gone*uGrow+(uHgt.w>0.?.5:0.); vU.y=gone; } } vM=aM; vT=aT.rgb*1.9921875; vY=position.y;`,
+        `float gone=0.; vU=aUv; if(aUv.y<0.){ // the foot of a wall that parts can take the place of (citygen.js: makeWay): it goes up by as many rows as are there
+          bool low=aUv.y>-1.; float row=low?0.:floor(-aUv.y), high=low?-aUv.y*1000.:fract(-aUv.y)*10.; float rows=floor(255.5-aT.w*255.); gone=rows*high; vU.y=row+rows; }
+        vec3 transformed=vec3(position.x,(position.y+gone)*uGrow,position.z); if(uHgt.w>0.){ vec2 o=modelMatrix[3].xz; float h=hgt(o+aAnchor*${REACH}.); transformed.y=position.y+gone<.01?min(h,hgt(o+position.xz))-.5:transformed.y+h; } vM=aM; vT=aT.rgb*1.9921875; vY=position.y+gone;`,
       );
     s.fragmentShader = s.fragmentShader
       .replace(
@@ -110,7 +112,7 @@ export function patchWalls(m, U) {
         `outgoingLight+=diffuseColor.rgb*headlight(uEye-vViewPosition,normal)*1.4+kGlass*headlight(uEye-vViewPosition,normal)*.12; outgoingLight=haze(outgoingLight,length(vViewPosition),uHaze,uHazeK);\n#include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => 'world-walls-4';
+  m.customProgramCacheKey = () => 'world-walls-5';
   return m;
 }
 export const wallDepth = {

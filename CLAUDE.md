@@ -22,36 +22,32 @@ cubes with window textures as final assets for buildings viewed at close range."
 
 ### Done
 
-- `tools/blender/archkit/`, the reusable kit (Blender 5.3 as a Python module: `pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/`):
-  - `surfaces.py`: 16 materials (albedo, normal, roughness, metallic, AO) and `wear` (streaks, cracks, dirt, chips) → `assets/photo/arch/{1024,512}/`, `library/materials/`. Procedural, NOT photo scans.
+- `tools/blender/archkit/`, the reusable kit (Blender 5.3 as a Python module: `pip install bpy==5.3.1 OpenEXR`; the wheel is on PyPI too, if download.blender.org is blocked):
+  - `surfaces.py`: 16 materials (albedo, normal, roughness, metallic, AO) and `wear` (streaks, cracks, dirt, chips) → `assets/photo/arch/{1024,512}/`, `library/materials/`. Procedural, NOT photo scans. `pbr_a_NN` = rgb √(shade ÷ 4), a = AO. `pbr_b_NN` and `wear` are grey pictures of four stacked squares (normal right, normal up, roughness, metallic): in one picture with alpha the colours under alpha 0 were lost.
   - `parts.py`: windows, sashes, sills, cornices, rails, air conditioners, pipes, shutters, awnings, doors, shelves, tables, at two levels of detail.
   - `facades.py`: 13 façade families of 4 × 4 cells, doors with a lobby or porch, 10 roof machines, a plinth.
   - `blend.py`, `preview.py`: Kit → Blender objects; renders to look at (`preview.py OUT [family …|roof|entry]`).
-  - `modules.py` → `*_raw.bin`; `node tools/models/optimise.mjs arch assets/photo/arch` → `*.bin` (1.9 MB for all 15 files; one per family, to be fetched when needed).
-- `tools/blender/kit.py` bakes the far-away pictures from the same cells (layers 0–9, 24–26), so far and near match.
-- `src/photo/citygen.js`: three new styles; `slots` (walls that can be built from parts) and `props` (things on roofs) in every tile.
-- `src/photo/shaders.js` (`patchWalls`): a wall whose foot has `aUv.y < 0` can make way: set `aT.w` of its 4 vertices to `255 - storeys`.
+  - `modules.py` (numpy only) → `*_raw.bin`; `node tools/models/optimise.mjs arch assets/photo/arch` → `*.bin` (2 MB for all 16 files; one per family, fetched when needed; `blank` = walls without windows).
+- `tools/blender/kit.py` bakes the far-away pictures from the same cells (layers 0–9, 24–26), so far and near match. After a change that shows from afar: `kit.py <layer>`.
+- `src/photo/citygen.js`: `slots` (walls; their numbers are described above `SLOT`), `veil` (rows that stand against a neighbour), `rooms` (how deep a shop or hall may be), `props` (things on roofs), one front door per building.
+- `src/photo/facades.js`, `facadeshaders.js`: the close-up view. `__w.photo.city.C.close.F` (`?debug`) holds its limits and what it did; `F.on = false` shows the flat walls.
+- `src/photo/shaders.js` (`patchWalls`): a wall whose foot has `aUv.y < 0` makes way: `aT.w` of its vertices = `255 - rows covered`.
+- Tests: `tests/facades_check.mjs`, group `facades`. In a cloud session without a graphics card the group `drive` fails one check, “hills are real height”, also before this branch: the heights take longer than the 14 s that `src/drive/index.js` waits. With 60 s there it passes.
+- Repaired on the way: walls around courtyards looked into the house instead of the yard; where the map has two buildings in one place (a row of shops and the flats over it) the lower wall is left out (`covered`), or both show through each other.
+- Repaired on the way: on hills the ground's own mesh was never drawn (`uClip` was not a number), so whatever reached below the street showed through it.
 
-### Not done: `src/photo/facades.js`, the close-up view
+### Known gaps of the close-up view
 
-Nothing reads `slots`, `props` or `assets/photo/arch` yet, so the site shows only the new far pictures. The plan:
-
-1. `createFacades({ T, U, base, phone })`, called from `city.js` like `monuments.js`; decode a family's `.bin` with meshoptimizer as `models.js` does (format: `modules.py`, and `arch()` in `optimise.mjs`; `g` = see-through triangles, last in the list).
-2. When the eye has moved 4 m, or tiles or their growth change: take walls within about 190 m (phone 110) that face the eye, nearest first, up to about 5,000 cells (phone 1,400); level 0 within 45 m (phone 26), else level 1. Rows are covered from the ground up. Set `aT.w`; give it back when the wall leaves. These limits are guesses: measure.
-3. One instanced mesh per family, cell and level. Cell = `(u0 + bay) % 4 + 4 * (row % 4)`. Row 0 of a shop uses family `shop`; the door bay in row 0 uses family `entry` (order: `WALLS` in `modules.py`).
-   Slot, 20 numbers: x0, z0 (left end seen from the street), x1, z1, nx, nz, bays, rows, storey height, layer, shop, seed, tint (r + 256 g + 65536 b, each over 128), u0, chunk, first vertex, anchor x, anchor z (ground height while driving), door bay or -1, foot.
-   Prop, 8 numbers: x, y, z, turn, kind (order: `ROOF`), tint, anchor x, anchor z.
-   Frame of a part: right = (nz, 0, -nx), up, out = n; scale x by real bay ÷ `bw`, y by real storey ÷ `sh`.
-4. Material: MeshStandardMaterial patched as in `monuments.js`; texture arrays `pbr_a` (rgb = √(shade ÷ 4), a = AO), `pbr_b` (rg normal, b roughness, a metallic), `wear`. Kinds: 1 pane (interior mapping, blinds and curtains from the vertex colour, see `glass()` in `parts.py`; use the lit-window formula of `patchWalls` so lights match), 2 see-through (second, transparent pass), 3 lamp, 4 inside (lit from within).
-   Shade recesses exactly: trace the sun against the opening (`aO`) and the cell's `boxes`. Take the traced light with `found()`; push the shadow-map lookup out to the wall's face.
-5. While driving over hills lift each wall by `C.heightAt(anchor)` and put a `plinth` under row 0. `solid` walls already stop the car.
-6. Tests: a Node check of the files and slots (cells join up, doors only at the ground, nothing over a roof's edge) and a browser group; then README, attribution, the Places note.
+- Measured only with software graphics: a rebuild takes 3–12 ms, a street 0.3–0.7 million triangles and 100–220 draw calls. The limits in `F` are guesses until someone tries a real graphics card and a phone.
+- The change from rough to fine parts is a jump, not a fade. Parts on walls throw no shadow beyond their own cell. Round walls stay flat.
+- A low building in front of a higher one by 0.35 to 0.5 m still lets the balconies of the higher one stick through its wall. The check allows 1 in 10,000 bays of walls in the same place.
+- Two shops at a corner share the space behind it: from one you can see the other's shelves.
+- Without heights (their server does not answer), a thin pale line lies across the horizon while driving: the map's own terrain is about a metre too high. It was there before.
 
 ### After that
 
 - `building.py`: whole buildings from a footprint with a Geometry Nodes group that places the cells (points along each wall, Instance on Points, Pick Instance), exported as GLB with LOD0–2, `UCX_` collision boxes and packed textures → `library/buildings/`; `library/README.md`.
 - Photo materials: Poly Haven and ambientCG (CC0) were not reachable from the cloud session. Replace the maps of `surfaces.py` layer by layer, keep the packing (divide albedo by its mean), then bake again with `kit.py`.
-- Measure speed on a real graphics card and a phone.
+- Measure speed on a real graphics card and a phone, then set the limits in `F`.
 - Licences checked: Building Tools is MIT; BuildingNodes has no licence file, so copy nothing from it; Blosm's repository holds only a README. For real street layouts, `tools/blender/export_city.mjs` and `city.py` turn the site's own OpenStreetMap tiles into Blender scenes (written for 24 texture layers: check them against the 27 there are now).
 - Seen in the test pictures, already before this branch: an orange patch of bare ground at the top left of `21_photo_streets_day.png`. Probably the stand-in satellite picture; check that ground colours cannot run away like that on the real one (`groundmap.js`).
-- `README.md` does not mention any of this yet.
