@@ -15,6 +15,7 @@ import { createPhoto, buildPhotoStyle } from './photo/index.js';
 import { watchForUpdates } from './fresh.js';
 import { createDrive } from './drive/index.js';
 import { createFlights } from './flights/index.js';
+import { createReal } from './real/index.js';
 
 const store = createStore(CFG.store);
 const saved = store.get();
@@ -90,6 +91,7 @@ const lookParam = (/[?&]look=(photo|map)\b/.exec(location.search) || [])[1];
 const saver = !!(navigator.connection && navigator.connection.saveData); // "data saver" phones start on the light drawn map
 let look = lookParam || saved.look || (saver ? 'map' : 'photo');
 if (look !== 'map') look = 'photo';
+let real = null; // Google's scans of real places, made below; nothing loads until it is opened
 let ready = false; // set once the zoom hint below exists
 let drive = null; // the driving simulator, made below; its parts load on the first drive
 let flights = null; // live flights, made below; nothing loads until they are switched on
@@ -203,6 +205,7 @@ const theme = createTheme({
     loc.setTheme(t);
     photo.setLook(t);
     if (flights) flights.setTheme(t);
+    if (real) real.setTheme(t);
     loadStyle(t);
   },
 });
@@ -360,6 +363,39 @@ flights = createFlights({
 });
 flights.setTheme(theme.resolved);
 
+/* ---------------- real 3D: a map button in both looks; a view of its own ---------------- */
+const btnReal = document.createElement('button');
+btnReal.type = 'button';
+btnReal.className = 'w-real';
+btnReal.title = 'Real 3D: Google’s scans of real buildings, roads and trees (R)';
+btnReal.setAttribute('aria-label', btnReal.title);
+btnReal.textContent = '3D';
+map.addControl(
+  {
+    onAdd() {
+      const d = document.createElement('div');
+      d.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+      d.appendChild(btnReal);
+      return d;
+    },
+    onRemove() {},
+  },
+  'top-right',
+);
+real = createReal({
+  map,
+  store,
+  theme: () => theme.resolved,
+  before: () => {
+    drive.stop();
+    flights.mode('');
+    loc.stopFollowing();
+    closeOthers('real');
+  },
+  after: () => ready && writeHash(),
+});
+btnReal.addEventListener('click', () => real.toggle());
+
 /* ---------------- globe / flat ---------------- */
 const btnProj = $('#btnProj');
 /* a toggle with a constant name ("Globe"): pressed = globe, not pressed = flat map */
@@ -496,6 +532,10 @@ addEventListener('hashchange', () => {
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return; // never while typing
+  if (real.open) {
+    if (e.key === 'Escape' || e.key === 'r' || e.key === 'R') real.close();
+    return;
+  }
   if (e.key === '/') {
     e.preventDefault();
     search.focus();
@@ -506,6 +546,7 @@ document.addEventListener('keydown', (e) => {
   else if ((e.key === 'm' || e.key === 'M') && look === 'photo') btnLife.click();
   else if ((e.key === 'd' || e.key === 'D') && look === 'photo' && !flights.moving()) btnDrive.click();
   else if (e.key === 'f' || e.key === 'F') flights.toggle();
+  else if (e.key === 'r' || e.key === 'R') real.show();
   else if (e.key === 'Escape' && !flights.back() && news.N.open) news.close();
 });
 
@@ -543,6 +584,7 @@ if (/[?&]debug\b/.test(location.search)) {
     drive,
     flights,
     fresh,
+    real,
     setLook,
     setLife,
     look: () => look,

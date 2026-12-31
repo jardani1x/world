@@ -43,6 +43,11 @@ export const NEWS = {
    Left empty, the panel asks for one. */
 export const FLIGHTS = { relay: 'https://whbuaotkmppyealztkhn.supabase.co/functions/v1/flights' };
 
+/* Real 3D: Google's Photorealistic 3D Tiles. A key here is used by every visitor, is visible to everyone, and its use is billed to
+   whoever owns it: restrict it to this website and to the Map Tiles API, and lower its daily quota. Left empty, the panel asks each
+   visitor for a key of their own. */
+export const REAL = { key: '' };
+
 /* Places to fly to. ll = [lon, lat]. Coordinates are camera targets, accurate to roughly 100 m.
    z: 'fit' sizes the globe to the screen. */
 export const PLACES = [

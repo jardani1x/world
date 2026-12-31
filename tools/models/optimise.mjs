@@ -5,8 +5,9 @@
      node tools/models/optimise.mjs starship SOURCE.glb    → assets/starship.glb and assets/starship-far.glb
      node tools/models/optimise.mjs car      SOURCE.glb    → assets/drive/car.glb
      node tools/models/optimise.mjs life     SOURCE.bin    → assets/photo/life/life.bin
+     node tools/models/optimise.mjs landmark NAME_raw.glb  → assets/photo/landmarks/NAME.glb
 
-   The sources are what Blender wrote (tools/blender/drivecar.py, life.py), or for the Starship the file of its author. */
+   The sources are what Blender wrote (tools/blender/drivecar.py, life.py, landmarks.py), or for the Starship the file of its author. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -259,9 +260,27 @@ function life(src) {
   console.log(kb(out), `${models.length} models, triangles: ${totals.join(' / ')}`);
 }
 
+/* ---------------- landmarks ---------------- */
+/* materials keep their names (the page dresses them) and corners their place along the wall (it draws the windows) */
+async function landmark(src) {
+  const doc = await io.read(src),
+    file = path.join(ASSETS, 'photo/landmarks', path.basename(src).replace('_raw', ''));
+  await doc.transform(
+    weld(),
+    meshopt({
+      encoder: MeshoptEncoder,
+      level: 'high',
+      quantizePosition: 16,
+      quantizeNormal: 10,
+      quantizeTexcoord: 16,
+    }),
+  );
+  fs.writeFileSync(file, await io.writeBinary(doc));
+  console.log(kb(file));
+}
 const [what, src] = process.argv.slice(2);
-if (!src || !{ starship, car, life }[what]) {
-  console.error('usage: optimise.mjs starship|car|life SOURCE');
+if (!src || !{ starship, car, life, landmark }[what]) {
+  console.error('usage: optimise.mjs starship|car|life|landmark SOURCE');
   process.exit(1);
 }
-await { starship, car, life }[what](path.resolve(src));
+await { starship, car, life, landmark }[what](path.resolve(src));

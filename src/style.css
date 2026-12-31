@@ -2042,3 +2042,181 @@ body.driving .me {
     transition: none;
   }
 }
+
+/* ---------- real 3D: a view of its own, over everything ---------- */
+body.real > *:not(#real) {
+  visibility: hidden;
+}
+#real {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: #9cc4ea;
+}
+#real[hidden],
+#real [hidden] {
+  display: none;
+}
+#real canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.re-bar {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 10px);
+  left: calc(env(safe-area-inset-left) + 10px);
+  right: calc(env(safe-area-inset-right) + 10px);
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+.re-bar > * {
+  pointer-events: auto;
+  height: 40px;
+  min-width: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  font: 600 14px/1 inherit;
+  font-family: inherit;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.re-go {
+  max-width: 170px;
+}
+.re-n {
+  margin-left: auto;
+}
+.re-key {
+  display: grid;
+  place-items: center;
+}
+.re-busy {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  font-size: 14px;
+}
+.re-busy:empty {
+  display: none;
+}
+.re-foot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 14px calc(env(safe-area-inset-right) + 12px) calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 12px);
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
+  color: #fff;
+  font-size: 11px;
+  pointer-events: none;
+}
+.re-foot b {
+  font:
+    500 15px/1.2 Roboto,
+    Arial,
+    sans-serif;
+  white-space: nowrap;
+}
+.re-credit {
+  flex: 1;
+}
+.re-terms {
+  white-space: nowrap;
+}
+.re-foot a {
+  color: #fff;
+  pointer-events: auto;
+}
+.re-setup {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  box-sizing: border-box;
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100% - 130px);
+  overflow: auto;
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: var(--solid);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.re-setup > b {
+  font-size: 17px;
+}
+.re-setup ol {
+  margin: 10px 0;
+  padding-left: 20px;
+}
+.re-setup li {
+  margin: 6px 0;
+}
+.re-setup a {
+  color: var(--accent);
+}
+.re-setup code {
+  overflow-wrap: anywhere;
+}
+.re-setup input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 42px;
+  margin-top: 4px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 16px;
+}
+.re-said {
+  margin: 8px 0;
+  color: var(--err-text);
+}
+.re-said:empty {
+  display: none;
+}
+.re-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+.re-row button {
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.re-row .re-ok {
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.w-real {
+  color: var(--text);
+  font: 700 13px/1 inherit;
+}

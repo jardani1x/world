@@ -24,6 +24,7 @@ import {
   wrap180,
 } from '../util.js';
 import * as G from './shaders.js';
+import { createMonuments } from './monuments.js';
 import { PHOTO } from './photostyle.js';
 import { reliefNoise } from './groundmap.js';
 
@@ -479,7 +480,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
           id: t.id,
           url: src.url.replace('{z}', t.id.z).replace('{x}', t.id.x).replace('{y}', t.id.y),
           sat: PHOTO.satellite.tiles[0].replace('{z}', t.id.z).replace('{x}', t.id.x).replace('{y}', t.id.y),
-          opt: { maxTrees: phone ? 2600 : 7500 },
+          opt: { maxTrees: phone ? 2600 : 7500, plain: [...plain] },
         });
       }
     for (const k of [...q.keys()]) if (!wanted.includes(k)) cancel(k);
@@ -658,6 +659,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         m.userData = { cx, cz, cy: 8, r: r + 12 };
       }
     });
+    raise(city, g);
     const n = 2 ** city.id.z;
     Object.assign(city, {
       group: g,
@@ -676,6 +678,31 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     grow();
     map.triggerRepaint();
     onState(C);
+  }
+  /* ---------------- landmarks ---------------- */
+  const plain = new Set(); // models that could not be fetched: the map's plain building stands there instead
+  let monuments = null;
+  function raise(city, group) {
+    if (!city.marks || !city.marks.length) return;
+    monuments ||= createMonuments({
+      T,
+      U,
+      base,
+      ready(id) {
+        for (const t of C.tiles.values())
+          if (t.marks.some((m) => m.id === id)) raise({ marks: t.marks.filter((m) => m.id === id) }, t.group);
+        C.hillsFor = null;
+        dirtyShadow();
+        map.triggerRepaint();
+      },
+      failed(id, why) {
+        console.warn(`[world] landmark ${id}:`, why);
+        plain.add(id);
+        for (const [k, t] of [...C.tiles]) if (t.marks.some((m) => m.id === id)) drop(k);
+        update();
+      },
+    });
+    for (const m of monuments.meshesFor(city.marks)) group.add(m);
   }
   /** the ground of one tile: the satellite picture sorted into kinds by groundmap.js */
   function landFor(city, own) {

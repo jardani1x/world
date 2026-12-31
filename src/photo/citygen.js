@@ -716,6 +716,63 @@ export function buildCity(tile, id, opt = {}) {
   let count = 0,
     tallest = 0;
   const E = ext('building');
+
+  /* real landmarks (opt.landmarks is landmarks.js, when wanted): where each one stands, and the generated buildings that make way */
+  const marks = [],
+    room = [];
+  if (opt.landmarks) {
+    const { LANDMARKS, lay, placed, local } = opt.landmarks,
+      n = 2 ** z;
+    for (const m of LANDMARKS) {
+      if ((opt.plain || []).includes(m.id)) continue; // its model could not be fetched: keep the plain building
+      const mx = (((m.at[0] + 180) / 360) * n - x - 0.5) * S,
+        mz =
+          ((0.5 - Math.log(Math.tan(Math.PI / 4 + (m.at[1] * Math.PI) / 360)) / (2 * Math.PI)) * n -
+            y -
+            0.5) *
+          S,
+        reach = Math.hypot(...m.clear);
+      if (Math.abs(mx) > H + reach || Math.abs(mz) > H + reach) continue;
+      let p = { x: mx, z: mz, turn: m.turn };
+      if (Math.abs(mx) <= H && Math.abs(mz) <= H) {
+        const around = [];
+        for (const f of feats('building')) {
+          if (f.type !== 3) continue;
+          const r = f.rings[0];
+          if (!r || Math.abs((r[0] / E) * S - H - mx) > 400 || Math.abs((r[1] / E) * S - H - mz) > 400)
+            continue;
+          for (const q of polygons(f.rings.map((r) => r.slice())))
+            around.push({ rings: toM(q, E), h: +f.props.render_height || 5 });
+        }
+        p = lay(m, mx, mz, around);
+        marks.push({ id: m.id, ...p });
+        for (const [wx, wy, a, b, t = 0] of m.walls) {
+          const c = [
+            [-a, -b],
+            [a, -b],
+            [a, b],
+            [-a, b],
+          ].map(([u, v]) => {
+            const k = Math.cos((t * Math.PI) / 180),
+              s = Math.sin((t * Math.PI) / 180),
+              q = placed(wx + u * k - v * s, wy + u * s + v * k, p.turn);
+            return [p.x + q[0], p.z + q[1]];
+          });
+          c.forEach((u, i) => {
+            const v = c[(i + 1) % 4],
+              l = Math.hypot(v[0] - u[0], v[1] - u[1]);
+            solid.push(...u, ...v, -(v[1] - u[1]) / l, (v[0] - u[0]) / l, 60);
+          });
+        }
+      }
+      room.push({ m, p, local });
+    }
+  }
+  const madeWay = (cx, cz) =>
+    room.some(({ m, p, local }) => {
+      const [a, b] = local(cx - p.x, cz - p.z, p.turn);
+      return Math.abs(a) < m.clear[0] && Math.abs(b) < m.clear[1];
+    });
   for (const f of feats('building')) {
     if (f.type !== 3 || f.props.hide_3d) continue;
     const h = Math.min(900, Math.max(2.6, +f.props.render_height || 5)),
@@ -752,6 +809,7 @@ export function buildCity(tile, id, opt = {}) {
       }
       cx /= P[0].length / 2;
       cz /= P[0].length / 2;
+      if (room.length && madeWay(cx, cz)) continue;
       // both halves must agree, so a cut building is styled by what both tiles know: its id and height, not its area
       const seed =
           (((f.id || (crosses ? 0 : pi * 7919 + Math.round(area * 10))) % 1000003) +
@@ -1423,6 +1481,7 @@ export function buildCity(tile, id, opt = {}) {
     region,
     net,
     solid: solid.done(),
+    marks,
     wet,
     chunks: packed,
     trees: trees.map((t) => t.done()),
