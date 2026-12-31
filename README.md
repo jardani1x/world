@@ -17,6 +17,7 @@ The **Photo** button (or <kbd>P</kbd>) switches between the photo view and the d
 | Whole Earth | globe with relief, sun glint on the sea, clouds, atmosphere; city lights at night | NASA imagery in `assets/photo/earth` |
 | 4–13 | satellite pictures on 3D mountains, white place names | NASA Blue Marble, then Sentinel-2 cloudless 2024 (10 m per pixel); Tilezen elevation |
 | 13.7 and closer | textured streets with sun shadows, forest, lawns and bare earth with real edges | OpenStreetMap tiles, the satellite's colours + surfaces made in Blender and Material Maker |
+| Down in the street | windows, doors, balconies, shops and roof machines as real geometry, with rooms behind the glass | parts modelled in Python and Blender (`assets/photo/arch`), see [Buildings close up](#buildings-close-up) |
 
 **What is real and what is not.** Building outlines, heights (where OpenStreetMap has them), roads, water, parks and woods are real map data. So are the ground's colours, and where forest, grass and bare earth lie (from the satellite). **Walls, windows, roofs, single trees, lit windows and the ground's fine detail are generated.** They are chosen by region, height and land use, so Singapore gets painted slab blocks and Paris gets old European fronts, but they are not pictures of the real buildings. The clouds are one fixed NASA picture, not today's weather. The sun and moon stand where they really are ([below](#the-real-sun-and-ray-tracing)).
 
@@ -28,7 +29,7 @@ Known limits:
 - For the real look of buildings, junctions and trees, see [Real 3D](#real-3d).
 - If the textures cannot load, plain 3D buildings stand in. If satellite pictures fail, a note points to the drawn map.
 
-**Size:** the globe downloads about 0.9 MB on a phone and 3 MB on a computer; the street kit about 1.2 MB and 3.1 MB more, only when you first zoom into a town.
+**Size:** the globe downloads about 0.9 MB on a phone and 3 MB on a computer; the street kit about 1.2 MB and 3.1 MB more, only when you first zoom into a town. The parts for close up add 0.5 MB on a phone and 2.2 MB on a computer once you are down in a street, and about 0.1 MB for each style of building there.
 
 ### The real sun and ray tracing
 
@@ -44,6 +45,21 @@ The photo view is lit for the place, date and time: when it is evening in Paris,
 - **Slow devices** trace fewer dots, then fall back to ordinary shadows, and the panel says so. The **Ray tracing** box switches it off.
 - **Light and Dark** still ask for day and night in the photo view; **Auto** brings the real sun back. The choice is remembered. `?sun=off`, `?rays=off` and `?time=2026-06-21T19:30Z` in the address do the same.
 - Terrain does not throw shadows on a town, and zoomed out the light is that of the middle of the map. On the globe, day and night lie where they really are.
+
+### Buildings close up
+
+![Shops you can look into, a crossing at night, a front door with its hall, and driving through town](docs/buildings.jpg)
+<sub>Utrecht: outlines and heights of the buildings are real map data. Everything on the walls is made up, in the style of the region. The hills in the last picture are a stand-in from the tests; Utrecht is flat.</sub>
+
+From afar a wall is a flat picture. Within about 190 m (110 m on a phone) it makes way for modelled parts: frames set into the wall, sills, cornices, fire escapes, balconies with railings and plants, shutters, air conditioners, awnings, front doors with a porch, shops with shelves and tables inside, and on the roof tanks, ducts, stair heads and solar panels.
+
+- **Twelve styles** of 4 bays by 4 storeys that repeat without a seam, shop fronts, eleven front doors and ten roof machines, each in a fine and a rough version. The far pictures are baked from the same parts, so near and far match.
+- **Behind the glass** there is a room: curtains, blinds, furniture and lamps, worked out in the shader. The same windows are lit at night near and far.
+- **Light:** the sun shines into recesses and rooms and past balconies exactly, worked out for every dot; with [ray tracing](#the-real-sun-and-ray-tracing) on, walls take their soft light from it too. Parts on a wall do not throw shadows on the street or on other houses; the machines on roofs do.
+- **Surfaces** (`tools/blender/archkit/surfaces.py`): 16 physically based materials and a layer of streaks, cracks and dirt. They are computed, not photographed.
+- **What is made up:** which style a house gets, and where its windows, doors, shops and machines are. The map knows only outline and height.
+- **Not there:** you cannot walk in, round walls stay flat pictures, and a very shallow house gets shallower shops.
+- **How it works:** `src/photo/citygen.js` lists the walls (`slots`), what stands against a neighbour (`veil`) and how deep a room may be (`rooms`), and leaves out walls that a higher building of the map covers; `src/photo/facades.js` picks the nearest walls, up to 5,000 cells (1,400 on a phone), and draws all cells of a kind at once.
 
 ### Landmarks
 
@@ -188,7 +204,11 @@ The facades, trees, skies and moving things in `assets/photo`, and the car in `a
 
 ```sh
 pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/ && pip install numpy pillow opencv-python OpenEXR
-python3 tools/blender/kit.py                     # repeating surfaces: 10 facades, 3 flat roofs with their machines, water
+python3 tools/blender/kit.py                     # repeating surfaces: 13 facades from the parts below, 3 flat roofs, water
+python3 tools/blender/archkit/surfaces.py        # 16 materials and the wear on them, for close up (needs numpy and Pillow only)
+python3 tools/blender/archkit/modules.py         # windows, doors, balconies, shops, roof machines → arch/*_raw.bin (numpy only)
+node tools/models/optimise.mjs arch assets/photo/arch                # → arch/*.bin
+python3 tools/blender/archkit/preview.py OUT     # pictures of the parts, to look at before you export
 python3 tools/blender/trees.py                   # 4 trees from 4 heights
 python3 tools/blender/canopy.py                  # forest from above, made of the same trees
 python3 tools/blender/sky.py                     # day and night skies
@@ -311,6 +331,8 @@ src/
     groundmap.js      satellite picture → clean colours, sorted into canopy, grass, earth, paving (pure)
     landmarks.js      which landmarks there are, and how one is laid on the map's outline (pure; in the worker)
     monuments.js      draws them: glass, stone, floodlights
+    facades.js        walls and roofs close by, built from modelled parts (its unpack() also runs in Node)
+    facadeshaders.js  GLSL for them: rooms behind glass, sun through openings, wear
     shaders.js        GLSL for walls, ground, water, trees
     lib/earcut.js     polygon triangulation (Mapbox, ISC)
   drive/              the driving simulator; loaded on the first drive, except these small modules themselves
@@ -358,19 +380,20 @@ src/
   style.css           light + dark tokens, layout, phone layout
 assets/
   starship.glb, starship-far.glb   the Starship + Super Heavy model, in full and for afar (by Clarence365, CC BY 4.0)
-  photo/              earth/ (NASA), kit/ (made in Blender and Material Maker), sky/, life/ and landmarks/ (made in Blender)
+  photo/              earth/ (NASA), kit/ (made in Blender and Material Maker), arch/ (parts of buildings and their materials), sky/, life/ and landmarks/ (made in Blender)
   drive/              car.glb (made in Blender) and sound/ (made in Python)
 relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 478 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 504 checks, screenshots to tests/shots/
   groups/             the checks, one file per topic
   harness.py          what they share: the local server, stand-ins for every outside service, measuring tools
-  check.mjs           runs the checks that need no browser (163 of them, about a minute)
+  check.mjs           runs the checks that need no browser (176 of them, about a minute)
   core_check.mjs      checks of the shared helpers in Node
   models_check.mjs    checks of the packed 3D models: true size, rough copies that keep the shape, file sizes
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
+  facades_check.mjs   checks of the parts: no holes, nothing inside out, walls that look outwards, rooms that fit the house
   landmarks_check.mjs, landmark_shapes.mjs   checks of the landmarks' size and place, on made-up outlines
   sun_check.mjs       checks of sun, moon, clock, light and rays in Node
   real_check.mjs      checks of the talk with Google in Node
@@ -414,7 +437,7 @@ npm run check                       # everything that needs no browser
 
 pip install playwright pillow numpy && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | follow | flights | mobile | faults | real | landmarks | sun
+python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | facades | life | drive | follow | flights | mobile | faults | real | landmarks | sun
 ```
 
 `npm run lint` and `npm run check` also run on GitHub for every pull request. The browser test takes about half an hour without a graphics card, so run it by hand before a release. Each group has its own browser, and one that breaks off counts as a failure without stopping the others.

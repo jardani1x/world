@@ -1,5 +1,5 @@
 /* GLSL for the photoreal streets. World frame: metres, x east, y up, z south. */
-import { BAY, SPAN, REACH } from './citygen.js';
+import { LAYERS, SPAN, REACH } from './citygen.js';
 import { FOUND, MIRROR, SPOT, WALK } from '../sun/tracer.js';
 const arr = (a) => `float[${a.length}](${a.map((v) => v.toFixed(3)).join(',')})`;
 
@@ -38,7 +38,9 @@ export function patchWalls(m, U) {
       )
       .replace(
         '#include <begin_vertex>',
-        `vec3 transformed=vec3(position.x,position.y*uGrow,position.z); if(uHgt.w>0.){ vec2 o=modelMatrix[3].xz; float h=hgt(o+aAnchor*${REACH}.); transformed.y=position.y<.01?min(h,hgt(o+position.xz))-.5:transformed.y+h; } vU=aUv; vM=aM; vT=aT.rgb*1.9921875; vY=position.y;`,
+        `float gone=0.; vU=aUv; if(aUv.y<0.){ // the foot of a wall that parts can take the place of (citygen.js: makeWay): it goes up by as many rows as are there
+          bool low=aUv.y>-1.; float row=low?0.:floor(-aUv.y), high=low?-aUv.y*1000.:fract(-aUv.y)*10.; float rows=floor(255.5-aT.w*255.); gone=rows*high; vU.y=row+rows; }
+        vec3 transformed=vec3(position.x,(position.y+gone)*uGrow,position.z); if(uHgt.w>0.){ vec2 o=modelMatrix[3].xz; float h=hgt(o+aAnchor*${REACH}.); transformed.y=position.y+gone<.01?min(h,hgt(o+position.xz))-.5:transformed.y+h; } vM=aM; vT=aT.rgb*1.9921875; vY=position.y+gone;`,
       );
     s.fragmentShader = s.fragmentShader
       .replace(
@@ -48,7 +50,7 @@ export function patchWalls(m, U) {
       #ifdef GLASS_RAYS
       uniform vec3 uSun,uSunC,uSky; ${WALK} ${SPOT} ${MIRROR}
       #endif
-      const float SP[24]=float[24](${[...BAY.map(() => '0.'), ...SPAN.map((v) => v.toFixed(1))].join(',')});
+      const float SP[${LAYERS}]=float[${LAYERS}](${Array.from({ length: LAYERS }, (_, i) => (SPAN[i - 10] || 0).toFixed(1)).join(',')});
       vec3 kA; vec3 kB; float kGlass; vec2 kCell; float kLit;`,
       )
       .replace(
@@ -110,7 +112,7 @@ export function patchWalls(m, U) {
         `outgoingLight+=diffuseColor.rgb*headlight(uEye-vViewPosition,normal)*1.4+kGlass*headlight(uEye-vViewPosition,normal)*.12; outgoingLight=haze(outgoingLight,length(vViewPosition),uHaze,uHazeK);\n#include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => 'world-walls-4';
+  m.customProgramCacheKey = () => 'world-walls-5';
   return m;
 }
 export const wallDepth = {
@@ -171,7 +173,7 @@ export const land = {
   vertex: base.vertex,
   fragment: /* glsl */ `precision highp sampler2DArray;
 ${SHADOW_F}
-  uniform sampler2DArray tA,tB,tPal; uniform sampler2D tCol,tKind,tNoise; uniform vec3 uSun,uMean[24]; uniform vec2 uTile; uniform float uAmb,uFade,uNight,uTexel,uDim; uniform vec3 uWarm,uCool; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON} ${FOUND}
+  uniform sampler2DArray tA,tB,tPal; uniform sampler2D tCol,tKind,tNoise; uniform vec3 uSun,uMean[${LAYERS}]; uniform vec2 uTile; uniform float uAmb,uFade,uNight,uTexel,uDim; uniform vec3 uWarm,uCool; varying vec2 vL; varying vec3 vW; varying vec3 vR; flat varying vec4 vM; ${COMMON} ${FOUND}
   vec3 rel(vec2 p,float sp,int lay){ return texture(tA,vec3(p/sp,float(lay))).rgb/uMean[lay]; }
   float lum(vec3 c){ return dot(c,vec3(.3,.55,.15)); }
   void main(){

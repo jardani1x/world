@@ -1,0 +1,53 @@
+# World 3D: notes for Claude
+
+A static site (no build step): MapLibre + three.js r160, photo view of any town on Earth. Read `README.md` for how it works.
+Live: https://jardani1x.github.io/world/
+
+## House rules
+
+- Write to the owner in plain words, answer first, short.
+- Nothing about the owner's home area in this repo (text, pictures, test data). The test town is Utrecht.
+- No keys, host names or private setup in the repo or in chat. The Google key is typed into the site's own 3D panel.
+- Do not redeploy the relay (`relay/`) to Supabase without a clear yes.
+- Never show made-up things as live or real. Say what is generated and what was not tested.
+- After changing `src/` or `assets/`: `node tools/stamp.mjs`. Before a commit: `npm run format && npm run lint && npm run check`; Python: `ruff format . && ruff check .`
+- Browser tests: `npm run vendor`, `node tests/make_tiles.mjs`, `python3 tests/run.py [group …]`. Tests not about the sun open the page with `?sun=off`.
+- Work on a branch, push, give the owner the pull request link.
+
+## In progress on branch `buildings`
+
+The owner asked for lifelike, game-ready buildings: real geometry for windows, doors, balconies and roofs; PBR materials; glass; weathering;
+rooftop equipment; interiors; varied styles; collision, atlases, LODs; CC0 photo materials; a reusable library. "Do not accept plain
+cubes with window textures as final assets for buildings viewed at close range." Render and look at every asset before exporting it.
+
+### Done
+
+- `tools/blender/archkit/`, the reusable kit (Blender 5.3 as a Python module: `pip install bpy==5.3.1 OpenEXR`; the wheel is on PyPI too, if download.blender.org is blocked):
+  - `surfaces.py`: 16 materials (albedo, normal, roughness, metallic, AO) and `wear` (streaks, cracks, dirt, chips) → `assets/photo/arch/{1024,512}/`, `library/materials/`. Procedural, NOT photo scans. `pbr_a_NN` = rgb √(shade ÷ 4), a = AO. `pbr_b_NN` and `wear` are grey pictures of four stacked squares (normal right, normal up, roughness, metallic): in one picture with alpha the colours under alpha 0 were lost.
+  - `parts.py`: windows, sashes, sills, cornices, rails, air conditioners, pipes, shutters, awnings, doors, shelves, tables, at two levels of detail.
+  - `facades.py`: 13 façade families of 4 × 4 cells, doors with a lobby or porch, 10 roof machines, a plinth.
+  - `blend.py`, `preview.py`: Kit → Blender objects; renders to look at (`preview.py OUT [family …|roof|entry]`).
+  - `modules.py` (numpy only) → `*_raw.bin`; `node tools/models/optimise.mjs arch assets/photo/arch` → `*.bin` (2 MB for all 16 files; one per family, fetched when needed; `blank` = walls without windows).
+- `tools/blender/kit.py` bakes the far-away pictures from the same cells (layers 0–9, 24–26), so far and near match. After a change that shows from afar: `kit.py <layer>`.
+- `src/photo/citygen.js`: `slots` (walls; their numbers are described above `SLOT`), `veil` (rows that stand against a neighbour), `rooms` (how deep a shop or hall may be), `props` (things on roofs), one front door per building.
+- `src/photo/facades.js`, `facadeshaders.js`: the close-up view. `__w.photo.city.C.close.F` (`?debug`) holds its limits and what it did; `F.on = false` shows the flat walls.
+- `src/photo/shaders.js` (`patchWalls`): a wall whose foot has `aUv.y < 0` makes way: `aT.w` of its vertices = `255 - rows covered`.
+- Tests: `tests/facades_check.mjs`, group `facades`. In a cloud session without a graphics card the group `drive` fails one check, “hills are real height”, also before this branch: the heights take longer than the 14 s that `src/drive/index.js` waits. With 60 s there it passes.
+- Repaired on the way: walls around courtyards looked into the house instead of the yard; where the map has two buildings in one place (a row of shops and the flats over it) the lower wall is left out (`covered`), or both show through each other.
+- Repaired on the way: on hills the ground's own mesh was never drawn (`uClip` was not a number), so whatever reached below the street showed through it.
+
+### Known gaps of the close-up view
+
+- Measured only with software graphics: a rebuild takes 3–12 ms, a street 0.3–0.7 million triangles and 100–220 draw calls. The limits in `F` are guesses until someone tries a real graphics card and a phone.
+- The change from rough to fine parts is a jump, not a fade. Parts on walls throw no shadow beyond their own cell. Round walls stay flat.
+- A low building in front of a higher one by 0.35 to 0.5 m still lets the balconies of the higher one stick through its wall. The check allows 1 in 10,000 bays of walls in the same place.
+- Two shops at a corner share the space behind it: from one you can see the other's shelves.
+- Without heights (their server does not answer), a thin pale line lies across the horizon while driving: the map's own terrain is about a metre too high. It was there before.
+
+### After that
+
+- `building.py`: whole buildings from a footprint with a Geometry Nodes group that places the cells (points along each wall, Instance on Points, Pick Instance), exported as GLB with LOD0–2, `UCX_` collision boxes and packed textures → `library/buildings/`; `library/README.md`.
+- Photo materials: Poly Haven and ambientCG (CC0) were not reachable from the cloud session. Replace the maps of `surfaces.py` layer by layer, keep the packing (divide albedo by its mean), then bake again with `kit.py`.
+- Measure speed on a real graphics card and a phone, then set the limits in `F`.
+- Licences checked: Building Tools is MIT; BuildingNodes has no licence file, so copy nothing from it; Blosm's repository holds only a README. For real street layouts, `tools/blender/export_city.mjs` and `city.py` turn the site's own OpenStreetMap tiles into Blender scenes (written for 24 texture layers: check them against the 27 there are now).
+- Seen in the test pictures, already before this branch: an orange patch of bare ground at the top left of `21_photo_streets_day.png`. Probably the stand-in satellite picture; check that ground colours cannot run away like that on the real one (`groundmap.js`).

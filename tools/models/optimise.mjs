@@ -6,6 +6,7 @@
      node tools/models/optimise.mjs car      SOURCE.glb    → assets/drive/car.glb
      node tools/models/optimise.mjs life     SOURCE.bin    → assets/photo/life/life.bin
      node tools/models/optimise.mjs landmark NAME_raw.glb  → assets/photo/landmarks/NAME.glb
+     node tools/models/optimise.mjs arch FOLDER            → every FAMILY_raw.bin in it → assets/photo/arch/FAMILY.bin
 
    The sources are what Blender wrote (tools/blender/drivecar.py, life.py, landmarks.py), or for the Starship the file of its author. */
 import fs from 'node:fs';
@@ -278,9 +279,50 @@ async function landmark(src) {
   fs.writeFileSync(file, await io.writeBinary(doc));
   console.log(kb(file));
 }
+/* ---------------- the architecture kit ---------------- */
+/* in: what tools/blender/archkit/modules.py writes. Out (version 1): vertices and triangles packed, in an order the chip likes */
+async function arch(dir) {
+  const S = 28;
+  for (const f of fs.readdirSync(dir).filter((q) => q.endsWith('_raw.bin'))) {
+    const b = fs.readFileSync(path.join(dir, f)),
+      n = b.readUInt32LE(4),
+      head = JSON.parse(b.subarray(8, 8 + n)),
+      v0 = 8 + n,
+      i0 = v0 + head.verts * S,
+      parts = [];
+    let at = 0;
+    const add = (u8) => {
+      parts.push(u8);
+      at += u8.length;
+      return [at - u8.length, u8.length];
+    };
+    for (const c of head.cells)
+      for (const l of c.lod) {
+        const raw = b.subarray(v0 + l.v * S, v0 + (l.v + l.n) * S),
+          list = Uint32Array.from({ length: l.m + l.g }, (_, k) => b.readUInt16LE(i0 + (l.i + k) * 2)),
+          [remap, used] = MeshoptEncoder.reorderMesh(list.slice(), false, true), // only the vertices: the see-through panes stay last
+          sorted = new Uint8Array(used * S);
+        for (let k = 0; k < l.n; k++)
+          if (remap[k] < used) sorted.set(raw.subarray(k * S, (k + 1) * S), remap[k] * S);
+        const idx = new Uint16Array(list.map((k) => remap[k]));
+        l.n = used;
+        l.v = add(MeshoptEncoder.encodeVertexBufferLevel(sorted, used, S, 3, 0));
+        l.i = add(MeshoptEncoder.encodeIndexBuffer(new Uint8Array(idx.buffer), idx.length, 2));
+      }
+    delete head.verts;
+    delete head.index;
+    let j = Buffer.from(JSON.stringify({ version: 1, stride: S, ...head }));
+    j = Buffer.concat([j, Buffer.alloc((4 - ((j.length + 8) % 4)) % 4, ' ')]);
+    const len = Buffer.alloc(4);
+    len.writeUInt32LE(j.length);
+    const out = path.join(ASSETS, 'photo/arch', f.replace('_raw', ''));
+    fs.writeFileSync(out, Buffer.concat([Buffer.from('ARCH'), len, j, ...parts]));
+    console.log(kb(out));
+  }
+}
 const [what, src] = process.argv.slice(2);
-if (!src || !{ starship, car, life, landmark }[what]) {
-  console.error('usage: optimise.mjs starship|car|life|landmark SOURCE');
+if (!src || !{ starship, car, life, landmark, arch }[what]) {
+  console.error('usage: optimise.mjs starship|car|life|landmark|arch SOURCE');
   process.exit(1);
 }
-await { starship, car, life, landmark }[what](path.resolve(src));
+await { starship, car, life, landmark, arch }[what](path.resolve(src));

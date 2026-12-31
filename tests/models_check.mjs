@@ -110,7 +110,7 @@ await MeshoptDecoder.ready;
       car: 200,
       'starship-far': 180,
       starship: 620,
-      'kit, computer': 3500,
+      'kit, computer': 4100,
       'kit, phone': 1350,
     };
   for (const k in kb) kb[k] = Math.round(kb[k] / 1024);
