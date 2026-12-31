@@ -18,7 +18,7 @@ The **Photo** button (or <kbd>P</kbd>) switches between the photo view and the d
 | 4–13 | satellite pictures on 3D mountains, white place names | NASA Blue Marble, then Sentinel-2 cloudless 2024 (10 m per pixel); Tilezen elevation |
 | 13.7 and closer | textured streets with sun shadows, forest, lawns and bare earth with real edges | OpenStreetMap tiles, the satellite's colours + surfaces made in Blender and Material Maker |
 
-**What is real and what is not.** Building outlines, heights (where OpenStreetMap has them), roads, water, parks and woods are real map data. So are the ground's colours, and where forest, grass and bare earth lie (from the satellite). **Walls, windows, roofs, single trees, lit windows and the ground's fine detail are generated.** They are chosen by region, height and land use, so Singapore gets painted slab blocks and Paris gets old European fronts, but they are not pictures of the real buildings. The clouds are one fixed NASA picture, not today's weather. Day and night follow the light/dark switch, not the clock.
+**What is real and what is not.** Building outlines, heights (where OpenStreetMap has them), roads, water, parks and woods are real map data. So are the ground's colours, and where forest, grass and bare earth lie (from the satellite). **Walls, windows, roofs, single trees, lit windows and the ground's fine detail are generated.** They are chosen by region, height and land use, so Singapore gets painted slab blocks and Paris gets old European fronts, but they are not pictures of the real buildings. The clouds are one fixed NASA picture, not today's weather. The sun and moon stand where they really are ([below](#the-real-sun-and-ray-tracing)).
 
 Known limits:
 
@@ -29,6 +29,21 @@ Known limits:
 - If the textures cannot load, plain 3D buildings stand in. If satellite pictures fail, a note points to the drawn map.
 
 **Size:** the globe downloads about 0.9 MB on a phone and 3 MB on a computer; the street kit about 1.2 MB and 3.1 MB more, only when you first zoom into a town.
+
+### The real sun and ray tracing
+
+The photo view is lit for the place, date and time: when it is evening in Paris, Paris has long shadows. The ☀ button (or <kbd>T</kbd>) opens a clock for the place on the map. Drag the time, pick a date, or press **Play the day** (24 hours in 48 seconds); **Now** goes back to the present.
+
+![The same streets at midday, in the evening, at sunset and by moonlight](docs/sun.jpg)
+
+- **Sun and moon:** worked out in the page (`src/sun/sky.js`, after Meeus), to about 0.01° for the sun and 0.2° for the moon, with the moon's phase. They match the book's worked examples, and the solar eclipse of 12 August 2026 happens over Spain at the right minute.
+- **Sky:** computed from how air scatters sunlight, so it is blue at noon, orange at sunset and dark at night. It is always a clear sky: there is no weather in it. The stars are made up.
+- **Clock:** the local time of the place, summer time included.
+- **Rays** (`src/sun/rays.js`, `tracer.js`): in the streets, each dot sends a ray to a random spot on the sun's disc and one into its surroundings, against the real outline of every building around. That gives shadows that soften with distance, darker courtyards, light thrown back by sunlit walls, and buildings mirrored in water (on a computer also in windows). Rays add up while the view stands still and rest after about 50 rounds.
+- **What rays do not meet:** trees, landmarks, people and cars. Their shadows come from an ordinary shadow map. While you drive, everything uses the shadow map, but the sun is still the real one.
+- **Slow devices** trace fewer dots, then fall back to ordinary shadows, and the panel says so. The **Ray tracing** box switches it off.
+- **Light and Dark** still ask for day and night in the photo view; **Auto** brings the real sun back. The choice is remembered. `?sun=off`, `?rays=off` and `?time=2026-06-21T19:30Z` in the address do the same.
+- Terrain does not throw shadows on a town, and zoomed out the light is that of the middle of the map. On the globe, day and night lie where they really are.
 
 ### Landmarks
 
@@ -245,6 +260,7 @@ Live location, the dot and the Starship use your position only in your browser. 
 | My location on/off | ◎ | ◎ | <kbd>L</kbd> |
 | Photo view / drawn map | Photo button | Photo button | <kbd>P</kbd> |
 | Street life on/off (photo view) | walking-person button | walking-person button | <kbd>M</kbd> |
+| Sun, date and time (photo view) | sun button | sun button | <kbd>T</kbd>, <kbd>Esc</kbd> closes |
 | Drive (photo view), see [Drive](#drive) | car button | car button | <kbd>D</kbd> |
 | Real 3D, see [Real 3D](#real-3d) | 3D button | 3D button | <kbd>R</kbd>, <kbd>Esc</kbd> closes |
 | Live flights, see [Live flights](#live-flights) | plane button | plane button | <kbd>F</kbd>, <kbd>Esc</kbd> steps back |
@@ -316,6 +332,13 @@ src/
     traffic.js        reports a few seconds apart → smooth movement, trails, great circles (pure; tested in Node)
     names.js          aircraft types and airlines; route lookup
     layer.js          draws them on the globe, the flat map, the streets and the drive
+  sun/                the real sun over the photo view
+    index.js          the ☀ button and the panel
+    clock.js          local time anywhere (pure; tested in Node)
+    sky.js            sun, moon, their light and the colours of the sky (pure; tested in Node)
+    rays.js           the walls of a town in a grid that rays can walk quickly (pure; tested in Node)
+    tracer.js         the same walk on the graphics chip, gathering light round by round
+    lib/tz.js         time zones by place (tz-lookup, CC0)
   real/               Google's 3D view, loaded when first opened
     index.js          the 3D button, the panel for the key, credits, places
     view.js           its own canvas, camera and controls (3DTilesRendererJS)
@@ -340,15 +363,16 @@ assets/
 relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 447 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 478 checks, screenshots to tests/shots/
   groups/             the checks, one file per topic
   harness.py          what they share: the local server, stand-ins for every outside service, measuring tools
-  check.mjs           runs the checks that need no browser (151 of them, about a minute)
+  check.mjs           runs the checks that need no browser (163 of them, about a minute)
   core_check.mjs      checks of the shared helpers in Node
   models_check.mjs    checks of the packed 3D models: true size, rough copies that keep the shape, file sizes
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
   landmarks_check.mjs, landmark_shapes.mjs   checks of the landmarks' size and place, on made-up outlines
+  sun_check.mjs       checks of sun, moon, clock, light and rays in Node
   real_check.mjs      checks of the talk with Google in Node
   make_google.mjs     a stand-in for Google's service: a small made-up Earth with a town
   ground_check.mjs    checks of the sharp ground in Node
@@ -390,7 +414,7 @@ npm run check                       # everything that needs no browser
 
 pip install playwright pillow numpy && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | follow | flights | mobile | faults | real | landmarks
+python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | life | drive | follow | flights | mobile | faults | real | landmarks | sun
 ```
 
 `npm run lint` and `npm run check` also run on GitHub for every pull request. The browser test takes about half an hour without a graphics card, so run it by hand before a release. Each group has its own browser, and one that breaks off counts as a failure without stopping the others.
@@ -430,6 +454,7 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
   - Without a browser: 15 trips with a GPS that drifts, over real streets and with the real car physics: town rides with stops, a poor GPS without speed, a tunnel, walking, turning back, open ground, a train, a leap, a motorway, sitting still; positions that are vague or late; telling walking from riding.
   - In the page: nothing asked before the tap; starting where you are, also when that is elsewhere; the warning; staying behind you at your speed; stopping next to you; silence; taking the wheel; location refused; the link staying free of your position; the phone's layout.
 - **Landmarks:** each model's height and size against the published figures; laid on outlines that are moved and turned; the plain block making way and coming back when a model is missing; walls that face outwards; six of them in the page, by day and the Eiffel Tower by night. The outlines are made up.
+- **Sun:** sun and moon against published moments of 2026 and a book's examples; clocks through summer time; smooth light from noon to night; 1,500 rays against a slow search through every wall; in the page, the graphics chip's shadows against the plain calculation (1,151 of 1,154 points agree, within one dot); the panel, the globe, the phone.
 - **Real 3D:** against a stand-in, not Google: the panel for the key, a refused key, the same place and direction as the map, one session however often it is opened, credits, controls, forgetting the key, the phone's layout.
 - **Flights:**
   - Without a browser: the relay passing on, trimming and marking reports; sharing one answer; spacing its questions; leaving a feed alone when told to; keys going only to their own feed; stale answers; who may use it and how often; an aircraft moving without jumps, through turns, over the date line and the pole; routes and wrong routes; names; the reader slowing down and recovering.
@@ -449,6 +474,7 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 - Direction of travel comes from GPS (course or successive fixes), not the phone's compass, so it updates only while you move.
 - Building heights are only as good as OpenStreetMap's tags. Untagged buildings get a default height.
 - **Real 3D was never tried with Google itself,** only with a stand-in shaped from Google's documentation: that needs a key, and the sandbox cannot reach Google. How fast it is on a phone is untested too.
+- **Ray tracing was tested without a graphics chip,** where one round takes a second or two. How fast and how warm a real phone gets is untested.
 - **The landmarks were never seen on the real map.** Their fit was checked on made-up outlines, so look them over on the live site.
 - **News sources are not live-tested here either.** The sandbox could not reach Google News, GDELT or Nominatim, so the news tests run on fixtures and mocks shaped from their documented formats. Whether Google News answers GitHub's servers is only proven by the first workflow run; if it does not, the site still deploys and the panel falls back to GDELT.
 - **GDELT's free endpoint often refuses phones.** It allows one request every 5 seconds per network, and its 429 answer carries no CORS header, so a browser only sees a failure. Mobile networks share IP addresses, so this happens often. That is why the published headlines come first.
@@ -468,6 +494,6 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 >
 > Photo view: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2024), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so **this map is for non-commercial use**; for anything else, take a licence from EOX or change `PHOTO.satellite` in `src/photo/photostyle.js`. Blue Marble and city lights from [NASA GIBS](https://www.earthdata.nasa.gov/gibs), part of NASA's Earth Science Data and Information System (ESDIS). Elevation: [Tilezen terrain tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data ([sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). Globe pictures: NASA Visible Earth and NASA SVS ([Blue Marble](https://visibleearth.nasa.gov/images/57730/the-blue-marble-land-surface-ocean-color-and-sea-ice/82679l), [topography](https://visibleearth.nasa.gov/images/73934/topography/84331l), [clouds](https://visibleearth.nasa.gov/images/57747/blue-marble-clouds/57749l), [city lights](https://visibleearth.nasa.gov/images/55167/earths-city-lights/55169l), [ocean](https://svs.gsfc.nasa.gov/3487)), collected in [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth). The Utrecht test tiles come from an OpenStreetMap extract in the test data of [Valhalla](https://github.com/valhalla/valhalla). Polygon triangulation: [earcut](https://github.com/mapbox/earcut) (ISC). The `kit/` and `sky/` textures and the `life/` and `landmarks/` models were made for this project in Blender.
 >
-> [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and [three.js](https://github.com/mrdoob/three.js) (MIT) load from jsDelivr. So do, for driving only, [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, through [JoltPhysics.js](https://github.com/jrouwe/JoltPhysics.js) 1.1.2) and [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (Zlib, through [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js) 0.44.0, MIT). The ground while driving follows the method of [Terrain3D](https://github.com/TokisanGames/Terrain3D) (MIT); none of its code is used. The car and its sounds were made for this project. For Real 3D only, [3DTilesRendererJS](https://github.com/NASA-AMMOS/3DTilesRendererJS) (Apache-2.0) 0.3.46.
+> [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and [three.js](https://github.com/mrdoob/three.js) (MIT) load from jsDelivr. So do, for driving only, [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, through [JoltPhysics.js](https://github.com/jrouwe/JoltPhysics.js) 1.1.2) and [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (Zlib, through [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js) 0.44.0, MIT). The ground while driving follows the method of [Terrain3D](https://github.com/TokisanGames/Terrain3D) (MIT); none of its code is used. The car and its sounds were made for this project. Time zones: [tz-lookup](https://github.com/photostructure/tz-lookup) 11.8.0 (CC0). For Real 3D only, [3DTilesRendererJS](https://github.com/NASA-AMMOS/3DTilesRendererJS) (Apache-2.0) 0.3.46.
 >
 > Real 3D: Photorealistic 3D Tiles by Google, credited in that view, under Google's [terms](https://cloud.google.com/maps-platform/terms). Used with your own key.

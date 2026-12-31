@@ -274,10 +274,10 @@ export function createFlights({ map, phone, base = 'assets/photo' }) {
       step = ((250 * rush) / R_EARTH) * dt;
     cam.projectionMatrix.copy(P);
     cam.projectionMatrixInverse.copy(P).invert();
-    if (globe) sunFor(eye, Q.look, U.uSun.value);
+    if (globe) sunFor(eye, Q.sun || Q.look, U.uSun.value);
     else U.uSun.value.set(-0.45, 0.35, 0.82);
     U.uFade.value = fade;
-    U.uNight.value = Q.look === 'night' ? 1 : 0;
+    U.uNight.value = Q.night ?? (Q.look === 'night' ? 1 : 0);
     U.uT.value = (now / 1000) % 1000;
     for (const m of mats) m.side = globe ? T.FrontSide : T.BackSide;
     const tp = trail.attributes.position.array,
@@ -392,6 +392,10 @@ export function createFlights({ map, phone, base = 'assets/photo' }) {
     list: sched.list,
     setLook(l) {
       Q.look = l;
+    },
+    setSun(dir, night) {
+      Q.sun = dir;
+      Q.night = dir ? night : null;
     },
     setOn(v) {
       Q.on = v;

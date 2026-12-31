@@ -144,6 +144,8 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
         uHgt0: cu.uHgt0,
         uHeadP: cu.uHeadP,
         uHeadD: cu.uHeadD,
+        tSpot: cu.tSpot,
+        uSpot: cu.uSpot,
         tSh: { value: null },
         uShM: { value: new T.Matrix4() },
         uShK: { value: new T.Vector2() },
@@ -645,7 +647,7 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
     const c = f.car,
       dt = f.dt || 0.016,
       night = v.night,
-      look = city.LOOK[city.C.look];
+      look = city.C.light;
     root.position.set((f.mx - v.origin.x) / v.s, 0, (f.my - v.origin.y) / v.s);
     body.quaternion.fromArray(f.pose.q);
     B.o ||= new T.Vector3();

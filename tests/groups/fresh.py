@@ -37,7 +37,7 @@ def run(browser):
     ctx, page, errs, net = open_page(
         browser,
         ctx=ctx,
-        url=f'{BASE}/index.html?debug&look=photo&life=off#view=16.30/52.06938/5.12402/-28.0/62',
+        url=f'{BASE}/index.html?debug&sun=off&look=photo&life=off#view=16.30/52.06938/5.12402/-28.0/62',
         net=net,
     )
     ev = page.evaluate

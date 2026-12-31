@@ -27,6 +27,9 @@ import * as G from './shaders.js';
 import { createMonuments } from './monuments.js';
 import { PHOTO } from './photostyle.js';
 import { reliefNoise } from './groundmap.js';
+import { css, lightFor, SKY_H, SKY_W, skyPicture } from '../sun/sky.js';
+import { buildGrid, CELL } from '../sun/rays.js';
+import { createTracer, LAYER } from '../sun/tracer.js';
 
 export const CITY_LAYER = 'photo-city';
 const Z0 = 13.7, // streets begin here
@@ -44,6 +47,9 @@ const LOOK = {
     night: 0,
     exposure: 0.78,
     amb: 0.47,
+    dim: 1,
+    warm: [1, 1, 1],
+    cool: [1, 1, 1],
   },
   night: {
     az: 160,
@@ -56,6 +62,9 @@ const LOOK = {
     night: 1,
     exposure: 1.12,
     amb: 0.62,
+    dim: 0.25,
+    warm: [1, 1, 1],
+    cool: [1, 1, 1],
   },
 };
 
@@ -71,6 +80,8 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     last: 0,
     frames: 0,
     error: '',
+    light: LOOK.day, // what lights the streets now: one of the two above, or the real sky (setSun)
+    rays: true, // trace rays, where the graphics chip can
   };
   const maxTiles = phone ? 4 : 6 /* four meet at a tile corner */,
     workers = [];
@@ -81,6 +92,10 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     U,
     mats,
     origin = null,
+    tracer = null,
+    pmrem = null,
+    heaven = null, // the sky as it is drawn above the horizon, when it follows the real sun
+    skyT = null,
     seq = 0,
     wanted = [];
   const q = (C.pending = new Map()),
@@ -192,6 +207,11 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         uEye: { value: new T.Vector3() },
         uFade: { value: 0 },
         uAmb: { value: 0.4 },
+        uDim: { value: 1 },
+        uWarm: { value: new T.Vector3(1, 1, 1) },
+        uCool: { value: new T.Vector3(1, 1, 1) },
+        uSunAt: { value: new T.Vector3(0, 1, 0) },
+        uMoonAt: { value: new T.Vector4(0, -1, 0, 0) },
         uT: { value: 0 },
         uLod: { value: 0 },
         uMean: { value: mean },
@@ -200,9 +220,12 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         uHgt: { value: new T.Vector4(0, 0, 1, 0) },
         uHgt0: { value: 0 },
         uClip: { value: new T.Vector2() },
-        uHeadP: { value: new T.Vector4() },
+        uHeadP: { value: new T.Vector4(0, 0, 0, 0) },
         uHeadD: { value: new T.Vector3(0, 0, 1) },
       }; // hills and headlights: only while driving
+      tracer = createTracer({ T, U, phone });
+      C.rt = tracer.R;
+      Object.assign(U, tracer.S);
       const lit = (s, o, more) =>
         new T.ShaderMaterial({
           vertexShader: s.vertex,
@@ -273,6 +296,22 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
           side: T.DoubleSide,
         }),
       };
+      if (!phone) mats.wall.defines.GLASS_RAYS = 1; // panes show the building across the street
+      heaven = new T.Mesh(
+        new T.PlaneGeometry(2, 2),
+        new T.ShaderMaterial({
+          vertexShader: G.heaven.vertex,
+          fragmentShader: G.heaven.fragment,
+          uniforms: { ...U, uBack: { value: cam.projectionMatrixInverse } },
+          depthWrite: false,
+          side: T.DoubleSide,
+          ...over,
+        }),
+      );
+      heaven.frustumCulled = false;
+      heaven.renderOrder = -30;
+      heaven.visible = false;
+      scene.add(heaven);
       // one ground material per tile, each with its own pictures; put back on the shelf when the tile goes
       C.shelf = [];
       C.landMat = () =>
@@ -304,7 +343,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         workers.push(null);
       }
       C.state = 'ready';
-      setLook(C.look);
+      shine();
       attach();
       update();
       onState(C);
@@ -393,23 +432,65 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
   }
   const sprite = (n) => picture(`${base}/kit/${phone ? 512 : 1024}/${n}.webp`);
 
+  let theme = 'day', // what light and dark mode ask for
+    real = null; // { sun, moon }: where they stand, when the streets follow them (src/sun)
   function setLook(l) {
-    C.look = l;
+    theme = l;
+    if (!real) {
+      C.look = l;
+      C.light = LOOK[l];
+    }
+    shine();
+  }
+  /** follow the real sun and moon, given as { az, el } (moon: lit too); null: light and dark mode decide again */
+  function setSun(s) {
+    real = s;
+    if (!s) return setLook(theme);
+    C.light = lightFor(s.sun, s.moon, LOOK.day, LOOK.night);
+    C.look = C.light.night > 0.5 ? 'night' : 'day';
+    shine();
+  }
+  const toward = (az, el, v) => {
+    const a = az * RAD,
+      e = el * RAD;
+    return v.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
+  };
+  function shine() {
     if (!U) return;
-    const k = LOOK[l],
-      a = (k.az * Math.PI) / 180,
-      e = (k.el * Math.PI) / 180;
-    U.uSun.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
-    U.uSunC.value.fromArray(k.sun).multiplyScalar((1 / Math.PI) * 1.0);
+    const k = C.light;
+    const was = U.uSun.value.clone();
+    toward(k.az, k.el, U.uSun.value);
+    if (was.angleTo(U.uSun.value) > 0.03) tracer.stir(true); // the old shadows would shine through
+    U.uSunC.value.fromArray(k.sun).multiplyScalar(1 / Math.PI);
     U.uSky.value.fromArray(k.sky).multiplyScalar(0.62);
     U.uHaze.value.setRGB(...k.haze);
     U.uHazeK.value = k.hazeK;
     U.uNight.value = k.night;
     U.uAmb.value = k.amb;
+    U.uDim.value = k.dim;
+    U.uWarm.value.fromArray(k.warm);
+    U.uCool.value.fromArray(k.cool);
     sun.color.setRGB(...k.sun);
     sun.intensity = 1;
-    C.sky[l].mapping = T.EquirectangularReflectionMapping;
-    U.tSky.value = C.sky[l];
+    let pic = C.sky[C.look];
+    if (real) {
+      const data = skyPicture(k, real.sun.az),
+        half = (skyT && skyT.image.data) || new Uint16Array(data.length);
+      for (let i = 0; i < data.length; i++) half[i] = T.DataUtils.toHalfFloat(data[i]);
+      if (!skyT) {
+        skyT = new T.DataTexture(half, SKY_W, SKY_H, T.RGBAFormat, T.HalfFloatType);
+        skyT.minFilter = skyT.magFilter = T.LinearFilter;
+        skyT.wrapS = T.RepeatWrapping;
+      }
+      skyT.needsUpdate = true;
+      pic = skyT;
+      toward(real.sun.az, real.sun.el, U.uSunAt.value);
+      const m = toward(real.moon.az, real.moon.el, new T.Vector3());
+      U.uMoonAt.value.set(m.x, m.y, m.z, real.moon.lit);
+    }
+    heaven.visible = !!real;
+    pic.mapping = T.EquirectangularReflectionMapping;
+    U.tSky.value = pic;
     mats.wall.envMapIntensity = k.env;
     C.envFor = null;
     dirtyShadow();
@@ -641,6 +722,8 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         );
         m.castShadow = true;
         m.customDepthMaterial = mats.wallDepth;
+        m.layers.enable(LAYER);
+        m.castShadow = !C.tracing;
         m.userData = { cx, cz, cy: c.top / 2, r: Math.hypot(r, c.top / 2) };
       }
       const t = city.trees[i];
@@ -739,10 +822,13 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
   let shadow = null;
   onContextLost(map, () => {
     C.envFor = null; // the sky's reflections and the shadows were drawn on the chip that is gone
+    pmrem = null;
+    if (tracer) tracer.lost();
     dirtyShadow();
   });
   const dirtyShadow = () => {
     shadow = null;
+    if (tracer) tracer.stir();
   };
   function attach() {
     if (C.state === 'ready' && C.on) addLayer3d(map, { id: CITY_LAYER, render });
@@ -751,6 +837,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     const now = performance.now(),
       dt = C.last ? Math.min(0.1, (now - C.last) / 1000) : 0.016;
     C.last = now;
+    pace(now);
     if (C.grow !== C.growTo) {
       const st = reducedMotion() ? 1 : dt / 1.1;
       C.grow = C.growTo > C.grow ? Math.min(1, C.grow + st) : Math.max(0, C.grow - st * 1.6);
@@ -758,7 +845,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       map.triggerRepaint();
       onState(C);
     }
-    const k = LOOK[C.look],
+    const k = C.light,
       c = map.getCenter(),
       mc = { x: mercX(c.lng), y: mercY(c.lat) },
       s = mercPerM(c.lat);
@@ -837,14 +924,14 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     }; // life.js draws with the same camera, light and shadows
     if (!C.view.streets) return;
     const r = sharedRenderer(T, map, gl);
-    if (C.envFor !== C.look) {
-      const pm = new T.PMREMGenerator(r),
-        old = scene.environment;
+    if (C.envFor !== C.light) {
+      const old = C.envRt;
+      pmrem ||= new T.PMREMGenerator(r);
       r.resetState();
-      scene.environment = pm.fromEquirectangular(C.sky[C.look]).texture;
-      pm.dispose();
+      C.envRt = pmrem.fromEquirectangular(U.tSky.value);
+      scene.environment = C.envRt.texture;
       if (old) old.dispose();
-      C.envFor = C.look;
+      C.envFor = C.light;
     }
     const e = C.grow;
     U.uGrow.value = 1 - (1 - e) ** 3;
@@ -869,6 +956,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         }
       }
     }
+    traceOrNot(r, D, (mc.x - origin.x) / s, (mc.y - origin.y) / s);
     // one shadow map around the view, moved in whole texels so edges do not crawl
     const R = D ? C.drive.shadow : clamp(reach() * 0.62, 160, phone ? 900 : 1300),
       px = (2 * R) / sun.shadow.mapSize.x,
@@ -897,12 +985,63 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     r.shadowMap.enabled = true;
     r.shadowMap.type = T.PCFSoftShadowMap;
     r.shadowMap.autoUpdate = true;
+    const more = C.tracing && tracer.step(r, gl, scene, cam, { sun: U.uSun.value, disc: 0.00465 });
+    if (more) map.triggerRepaint();
     takeOver(r, gl, { tone: T.ACESFilmicToneMapping, exposure: k.exposure });
     if (hilly) r.clearDepth();
     r.render(scene, cam);
     C.frames++;
     C.info = { calls: r.info.render.calls, triangles: r.info.render.triangles };
     r.resetState();
+  }
+
+  /* ---------------- ray tracing (src/sun/tracer.js) ---------------- */
+  let gridFor = null,
+    lastFrame = 0,
+    slow = 0;
+  /** rays are traced on the level map; while driving, over real hills and at full speed, the shadow map does all the work */
+  function traceOrNot(r, D, cx, cz) {
+    const want = C.rays && !tracer.R.slow && !!real && !D && !hilly && tracer.R.ok;
+    if (want !== !!C.tracing) {
+      C.tracing = tracer.R.on = want;
+      for (const t of C.tiles.values())
+        for (const m of t.group.children) if (m.material === mats.wall) m.castShadow = !want;
+      tracer.stir(true);
+      dirtyShadow();
+      if (!want) tracer.step(r, null, null, null, {});
+    }
+    if (!want) return;
+    const half = clamp(reach() * 1.05, 700, phone ? 1300 : 1900),
+      n = Math.ceil((2 * half) / CELL / 16) * 16,
+      key = [...C.tiles.keys()].sort().join() + origin.x + n;
+    if (gridFor && gridFor.key === key && Math.hypot(gridFor.x - cx, gridFor.z - cz) < half * 0.22) return;
+    gridFor = { key, x: cx, z: cz };
+    const mean = U.uMean.value,
+      t0 = performance.now();
+    tracer.setGrid(
+      buildGrid(
+        [...C.tiles.values()].map((t) => ({ x: t.group.position.x, z: t.group.position.z, rays: t.rays })),
+        cx,
+        cz,
+        n,
+        (lay, tint) =>
+          ['x', 'y', 'z'].map(
+            (a, i) => mean[lay][a] ** 2.2 * (Math.floor(tint / 256 ** i) % 256) * (1 / 128),
+          ),
+      ),
+    );
+    tracer.R.grid.ms = performance.now() - t0;
+  }
+  /** too slow for this device? Fewer dots at first, then ordinary shadows. Only frames in a row count */
+  function pace(now) {
+    const gap = now - lastFrame;
+    lastFrame = now;
+    if (!C.tracing || tracer.R.fixed || gap > 400) return;
+    slow = clamp(slow + (gap > 55 ? 1 : -0.5), 0, 40);
+    if (slow < 24) return;
+    slow = 0;
+    if (tracer.R.scale > 0.2) tracer.R.scale *= 0.72;
+    else tracer.R.slow = true;
   }
 
   /** ground height at a place in the scene, as drawn (0 on the level map) */
@@ -942,10 +1081,19 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     attach,
     update,
     setLook,
+    setSun,
+    /** ray tracing on or off */
+    setRays(v) {
+      C.rays = v;
+      if (C.rt) C.rt.slow = false; // someone who switches it on again gets another try
+      map.triggerRepaint();
+    },
     C,
     LOOK,
+    css,
     U: () => U,
     env: () => scene && scene.environment,
+    tracer: () => tracer,
     setOn(v) {
       C.on = v;
       if (!v) {

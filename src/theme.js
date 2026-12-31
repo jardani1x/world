@@ -5,7 +5,7 @@ import { THEMES } from './config.js';
 
 const PREFS = ['auto', 'light', 'dark'];
 
-export function createTheme({ store, control, onChange }) {
+export function createTheme({ store, control, onChange, onPick = () => {} }) {
   const mq = window.matchMedia
     ? matchMedia('(prefers-color-scheme: dark)')
     : { matches: false, addEventListener() {} };
@@ -36,6 +36,7 @@ export function createTheme({ store, control, onChange }) {
     if (!PREFS.includes(p)) return;
     pref = p;
     store.set({ theme: p });
+    onPick(p); // someone chose, as opposed to the system changing
     apply(true);
   }
 

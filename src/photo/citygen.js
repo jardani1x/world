@@ -709,6 +709,7 @@ export function buildCity(tile, id, opt = {}) {
     a: new Buf(Int16Array),
     top: 0,
   }));
+  const rays = new Buf(Float32Array); // walls that light can hit (src/sun/rays.js): x0, z0, x1, z1, foot, top, tint, surface
   const solid = new Buf(Float32Array); // walls a car can hit: x0, z0, x1, z1, outward normal x and z, height
   const ap = new Buf(Float32Array),
     aa = new Buf(Uint8Array),
@@ -958,6 +959,16 @@ export function buildCity(tile, id, opt = {}) {
               c = vtx(x1, wallTop, z1, nx, 0, nz, ub, vEnd, layer, shop),
               d = vtx(x0, wallTop, z0, nx, 0, nz, ua, vEnd, layer, shop);
             quad(a, b, c, d);
+            rays.push(
+              x0,
+              z0,
+              x1,
+              z1,
+              base < 0.5 ? -1 : base,
+              wallTop + parapet,
+              T[0] + T[1] * 256 + T[2] * 65536,
+              layer,
+            );
             if (base < 2.4) {
               // where a road runs through the building, the wall is open
               const m = Math.max(1, Math.ceil(len[i] / 1.5));
@@ -1038,6 +1049,7 @@ export function buildCity(tile, id, opt = {}) {
           rA = mid(mA, mB, inset),
           rB = mid(mA, mB, 1 - inset),
           ov = 0.35;
+        rays.push(...rA, ...rB, wallTop - 0.2, h, T[0] + T[1] * 256 + T[2] * 65536, layer); // the ridge throws the roof's shadow
         const out = (p, m) => {
             const X = p[0] - m[0],
               Z = p[1] - m[1],
@@ -1481,6 +1493,7 @@ export function buildCity(tile, id, opt = {}) {
     region,
     net,
     solid: solid.done(),
+    rays: rays.done(),
     marks,
     wet,
     chunks: packed,
@@ -1504,7 +1517,7 @@ export function buffersOf(c) {
   const o = [];
   for (const k of c.chunks)
     o.push(k.p.buffer, k.n.buffer, k.u.buffer, k.m.buffer, k.t.buffer, k.i.buffer, k.a.buffer);
-  if (c.solid) o.push(c.solid.buffer, c.wet.buffer);
+  if (c.solid) o.push(c.solid.buffer, c.wet.buffer, c.rays.buffer);
   for (const t of c.trees) o.push(t.buffer);
   for (const g of [c.ground, c.water, c.ao]) for (const k in g) if (g[k].buffer) o.push(g[k].buffer);
   if (c.gmap) o.push(c.gmap.col.buffer, c.gmap.kind.buffer, c.gmap.pal.buffer);

@@ -25,8 +25,9 @@ const EARTH_F = /* glsl */ `uniform sampler2D tDay,tNight,tCloud,tRelief; unifor
 const AIR_F = /* glsl */ `uniform vec3 uEye,uSun; uniform float uFade,uR; varying vec3 vP;
   void main(){ vec3 ro=uEye, rd=normalize(vP*uR-uEye); float b=dot(ro,rd); vec3 p=ro-rd*b; float h=length(p); float t=clamp((h-1.)/(uR-1.),0.,1.); vec3 n=p/h; float mu=dot(n,uSun); float dens=exp(-t*5.2)*(1.-t)*smoothstep(.975,.995,h); vec3 air=mix(vec3(1.,.36,.12),vec3(.25,.52,1.),smoothstep(-.10,.24,mu)); float day=smoothstep(-.24,.16,mu); vec3 col=air*dens*day*1.35; col=1.-exp(-col*1.6); col=pow(col,vec3(1./2.2))*uFade; gl_FragColor=vec4(col,max(col.r,max(col.g,col.b))); }`;
 
-/** the sun stands over the viewer's shoulder by day; in dark mode it has nearly set, leaving a lit rim and the city lights */
+/** look = a direction: the real sun. Otherwise the sun stands over the viewer's shoulder by day; in dark mode it has nearly set, leaving a lit rim and the city lights */
 export function sunFor(eye, look, out) {
+  if (Array.isArray(look)) return out.set(...look);
   const l = Math.hypot(...eye),
     v = eye.map((q) => q / l),
     h = Math.hypot(v[0], v[2]),
@@ -143,7 +144,7 @@ export function createGlobe({ map, phone, base = 'assets/photo', onState = () =>
     cam.projectionMatrix.copy(P).multiply(cam.matrixWorld);
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     U.uEye.value.fromArray(eye);
-    sunFor(eye, E.look, U.uSun.value);
+    sunFor(eye, E.sun || E.look, U.uSun.value);
     U.uFade.value = f;
     U.uCloud.value = E.clouds ? smooth(4.6, 2.6, z) || (z < 2.6 ? 1 : 0) : 0;
     const r = sharedRenderer(T, map, gl);
@@ -157,6 +158,11 @@ export function createGlobe({ map, phone, base = 'assets/photo', onState = () =>
     load,
     attach,
     E,
+    /** the real sun, as a direction in the globe's frame; null: light and dark mode decide */
+    setSun(dir) {
+      E.sun = dir;
+      map.triggerRepaint();
+    },
     setLook(l) {
       E.look = l;
       map.triggerRepaint();

@@ -6,6 +6,8 @@ import { createGlobe } from './globe.js';
 import { createCity } from './city.js';
 import { createLife } from './life.js';
 import { createFlights } from './flights.js';
+import { tuneStyle } from './photostyle.js';
+import { overhead } from '../sun/sky.js';
 export { buildPhotoStyle } from './photostyle.js';
 
 export function createPhoto({ map, onChange = () => {} }) {
@@ -104,7 +106,22 @@ export function createPhoto({ map, onChange = () => {} }) {
     fetchParts();
   }
 
+  /** the real sun and moon over the middle of the map: { ms, sun, moon }, or null for light and dark mode's own light */
+  let sky0 = null;
+  function setSun(s) {
+    sky0 = s;
+    city.setSun(s);
+    const dir = s && overhead(s.ms);
+    globe.setSun(dir);
+    flights.setSun(dir, city.C.light.night);
+    tune();
+  }
+  const tune = () => {
+    if (P.on) tuneStyle(map, sky0 && city.C.light, sky);
+  };
+
   return {
+    setSun,
     globe,
     city,
     life,
@@ -137,6 +154,7 @@ export function createPhoto({ map, onChange = () => {} }) {
     },
     onStyleLoad() {
       if (!P.on) return;
+      tune();
       globe.attach();
       city.attach();
       city.update();
