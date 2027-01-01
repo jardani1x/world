@@ -30,6 +30,7 @@ namespace World
         public Material solidParts;
         public Material panes;
         public Material ground;
+        public Material cover; // parks and fields: the shader of `paint`, drawn before the water
         public Material paint;
         public Material water;
         public Material modelledTrees;
@@ -57,6 +58,6 @@ namespace World
 
         public bool Complete =>
             parts && trees && wallColour && wallBump && partColour && partBump && partLight && wear && leaves && farTreeColour
-            && farTreeBump && walls && solidParts && panes && ground && paint && water && modelledTrees && farTrees && sky;
+            && farTreeBump && walls && solidParts && panes && ground && cover && paint && water && modelledTrees && farTrees && sky;
     }
 }

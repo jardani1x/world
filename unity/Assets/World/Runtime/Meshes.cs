@@ -47,12 +47,16 @@ namespace World
             new VertexAttributeDescriptor(VertexAttribute.TexCoord0, F, 4),
         };
 
-        public static Mesh Make<T>(string name, T[] vertices, VertexAttributeDescriptor[] layout, int[] index, Bounds bounds) where T : struct
+        /// <summary>One mesh; with `cut` its triangles from there on are a second sub-mesh, for a material of its own.</summary>
+        public static Mesh Make<T>(string name, T[] vertices, VertexAttributeDescriptor[] layout, int[] index, Bounds bounds, int cut = -1) where T : struct
         {
             Mesh m = Start(name, vertices, layout);
             m.SetIndexBufferParams(index.Length, IndexFormat.UInt32);
             m.SetIndexBufferData(index, 0, 0, index.Length, Trust);
-            m.SetSubMesh(0, new SubMeshDescriptor(0, index.Length), Trust);
+            int first = cut < 0 ? index.Length : cut;
+            var all = new SubMeshDescriptor(0, first) { vertexCount = vertices.Length, bounds = bounds };
+            if (cut < 0) m.SetSubMesh(0, all, Trust);
+            else m.SetSubMeshes(new[] { all, new SubMeshDescriptor(first, index.Length - first) { vertexCount = vertices.Length, bounds = bounds } }, Trust);
             m.bounds = bounds;
             m.UploadMeshData(true); // the copy for scripts is let go
             return m;

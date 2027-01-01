@@ -247,4 +247,33 @@ def run(browser):
         and not errs[n:],
         (on, dark, off, errs[n:][:3]),
     )
+
+    # a bus that is still on its way when you stop must not take the place of what you drive next
+    held = []
+    page.route('**/drive/bus.glb*', lambda q: held.append(q))
+    begin(page)
+    frames(page, 2)
+    ev("void __w.drive.setVehicle('bus')")
+    page.wait_for_timeout(600)
+    ev('__w.drive.stop()')
+    begin(page)
+    frames(page, 2)
+    free = ev("__w.drive.setVehicle('car')")
+    for q in held:
+        q.continue_()
+    page.wait_for_timeout(5000)
+    frames(page, 2)
+    a = ev(NOW)
+    page.unroute('**/drive/bus.glb*')
+    b = ev("__w.drive.setVehicle('bus')")
+    frames(page, 2)
+    check(
+        'buses: one that arrives after you stopped does not push itself into the next drive, and can be chosen there',
+        len(held) == 1
+        and free
+        and (a['vehicle'], a['name'], ev(SAVED)['vehicle']) == ('car', 'Car', 'bus')
+        and b
+        and ev(NOW)['name'] == 'City bus',
+        (len(held), free, a, b, ev(NOW)),
+    )
     pctx.close()

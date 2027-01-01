@@ -309,12 +309,12 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     const t = token,
       was = view.D.vehicle,
       ok = await view.choose(k);
-    changing = false;
     if (t !== token || D.state !== 'on') {
-      // you stopped driving meanwhile
+      // you stopped driving meanwhile: it is the one to begin with next time, unless that time has come already
       if (ok) cfg.vehicle = k;
       return false;
     }
+    changing = false;
     if (!ok) {
       hud.say(missing(k, was), 5000);
       return false;
@@ -436,6 +436,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       gps.resume();
     }
     token++;
+    changing = false;
     awake(false);
     const was = D.state,
       car = ph && ph.P.car;

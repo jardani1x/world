@@ -98,6 +98,8 @@ namespace World.EditorTools
             kit.ground = Material("Ground");
             kit.paint = Material("Paint");
             kit.water = Material("Water");
+            kit.cover = Material("Paint", "Cover");
+            kit.cover.renderQueue = kit.water.renderQueue - 5; // after the bare ground, before the water
             kit.modelledTrees = Material("Trees");
             kit.farTrees = Material("FarTrees");
             kit.sky = Material("Sky");
@@ -112,7 +114,7 @@ namespace World.EditorTools
             return o ? o : throw new FileNotFoundException($"{path} is missing or could not be imported. \"node tools/unity/kit.mjs\" makes it.");
         }
 
-        static Material Material(string name)
+        static Material Material(string name, string file = null)
         {
             var shader = Need<Shader>($"{Root}/Shaders/World{name}.shader");
             if (ShaderUtil.ShaderHasError(shader))
@@ -121,7 +123,7 @@ namespace World.EditorTools
                 throw new InvalidOperationException($"The shader World{name} does not compile here: {m0.message} ({m0.file}, line {m0.line}). "
                     + "It was checked against the render pipelines of Unity 6.3 and 6.7; this is " + Application.unityVersion + ".");
             }
-            string path = $"{Made}/{name}.mat";
+            string path = $"{Made}/{file ?? name}.mat";
             var m = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (m) m.shader = shader;
             else AssetDatabase.CreateAsset(m = new Material(shader), path);

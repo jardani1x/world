@@ -77,6 +77,9 @@ namespace World.Tests
                 Assert.That(roads, Is.InRange(0, index.Length));
                 foreach (int i in index) Assert.That(i, Is.InRange(0, v.Length - 1));
                 for (int i = 0; i < v.Length; i += 7) Assert.That(v[i].Y, Is.EqualTo(s.Tile.HeightAt(v[i].X, v[i].Z)).Within(0.05));
+                // CityTileView draws what comes before `roads`, then the water, then the rest: a field after it would hide a lake
+                Assert.That(roads % 3, Is.Zero);
+                for (int i = 0; i < index.Length; i++) Assert.That(v[index[i]].Half > 0, Is.EqualTo(i >= roads), "land cover first, then roads, which have a width");
             }
         }
 

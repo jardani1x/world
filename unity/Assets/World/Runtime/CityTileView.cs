@@ -101,7 +101,9 @@ namespace World
                     if (p.Water.index.Length > 0)
                         Show("Water", Keep(Meshes.Plain("water", p.Water.places, p.Water.index, false)), kit.water, ShadowCastingMode.Off);
                     if (p.Paint.index.Length > 0)
-                        Show("Roads and parks", Keep(Meshes.Make("paint", p.Paint.vertices, Meshes.Paint, p.Paint.index, square)), kit.paint, ShadowCastingMode.Off);
+                        // parks and fields lie under the water, roads and bridges over it
+                        Show("Roads and parks", Keep(Meshes.Make("paint", p.Paint.vertices, Meshes.Paint, p.Paint.index, square, p.Paint.roads)), kit.cover, ShadowCastingMode.Off)
+                            .GetComponent<MeshRenderer>().sharedMaterials = new[] { kit.cover, kit.paint };
                     break;
                 case 2:
                     if (p.TreeIndex.Length > 0)

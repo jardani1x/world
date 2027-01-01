@@ -551,10 +551,15 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
     return R;
   }
   /** draws another vehicle. False when its file does not come: then it goes on drawing what it drew */
+  let asked = 0;
+  const builds = {}; // on their way: whoever asks for the same one again waits for the first
   async function choose(name) {
+    const n = ++asked;
     try {
-      rigs[name] ||= await build(name);
+      rigs[name] ||= await (builds[name] ||= build(name).finally(() => delete builds[name]));
+      if (n !== asked) return false; // another one was chosen while this one was fetched
     } catch (e) {
+      if (n !== asked) return false;
       D.error = String((e && e.message) || e);
       console.warn(`[world] the ${vehicleOf(name).noun} cannot be drawn:`, D.error);
       return false;
