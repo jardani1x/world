@@ -57,6 +57,9 @@ const car = {
   travel: [0.12, 0.34],
   spring: [1.75, 1.85], // Hz, front and rear
   damping: 0.55,
+  // The bars that keep it from leaning, front and rear. Not N/m: this version of Jolt (they repaired it later) takes their push
+  // for a speed, which makes them about 80 times as strong on the car and 400 to 600 times on a bus. Too strong, and they throw it
+  // into the air as soon as left and right differ: with 14000 the buses fell over on every slope.
   bars: [1500, 1200],
   inertia: [1.1, 1.1],
   tyre: TYRE,
@@ -162,7 +165,7 @@ function bus({ L, H, front, rear, axles, mass, low, name, file, seat, steer, nee
     travel: [0.17, 0.47],
     spring: [1.25, 1.3],
     damping: 0.5,
-    bars: [14000, 18000],
+    bars: [60, 80],
     inertia: [11, 26],
     tyre: HARD,
     lock: 0.8,

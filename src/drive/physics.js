@@ -105,6 +105,36 @@ export function createPhysics(
     const a = Math.atan2(hx, hz) / 2;
     return [0, Math.sin(a), 0, Math.cos(a)];
   };
+  /** How what you drive stands at (x, z), facing (hx, hz): with all four wheels on the ground, leaning as the slope does, and its
+      middle `up` metres above the road. { p, q, f }: where, its rotation, and which way it points */
+  function stand(x, z, hx, hz, up) {
+    const long = Math.hypot(hx, hz) || 1; // what points uphill is shorter on the map
+    hx /= long;
+    hz /= long;
+    const at = (ahead, left) => heightAt(x + hx * ahead + hz * left, z + hz * ahead - hx * left),
+      fl = at(K.front, K.track),
+      fr = at(K.front, -K.track),
+      rl = at(-K.rear, K.track),
+      rr = at(-K.rear, -K.track),
+      climb = (fl + fr - rl - rr) / 2 / (K.front + K.rear),
+      bank = (fl + rl - fr - rr) / 4 / K.track,
+      nx = -climb * hx - bank * hz,
+      nz = -climb * hz + bank * hx,
+      n = Math.hypot(nx, 1, nz), // (nx, 1, nz) / n points straight up out of the ground
+      [, ty, , tw] = facing(hx, hz),
+      l = Math.hypot(nz, nx, n + 1),
+      // turned to face that way first, then leant over
+      q = [(nz * tw + nx * ty) / l, ((n + 1) * ty) / l, (nz * ty - nx * tw) / l, ((n + 1) * tw) / l];
+    return {
+      p: [x + (nx / n) * up, (fl + fr + rl + rr) / 4 + up / n, z + (nz / n) * up],
+      q,
+      f: [
+        2 * (q[0] * q[2] + q[3] * q[1]),
+        2 * (q[1] * q[2] - q[3] * q[0]),
+        1 - 2 * (q[0] * q[0] + q[1] * q[1]),
+      ],
+    };
+  }
   function body(shape, pos, q, motion, layer, tweak = () => {}) {
     const c = new J.BodyCreationSettings(shape, setR(...pos), setQ(...q), motion, layer);
     tweak(c);
@@ -257,13 +287,8 @@ export function createPhysics(
     const inner = made(hull),
       shape = new J.OffsetCenterOfMassShape(inner, setV(...K.sink));
     shape.AddRef();
-    const b = body(
-      shape,
-      [x, heightAt(x, z) + K.spawn, z],
-      facing(hx, hz),
-      J.EMotionType_Dynamic,
-      MOVING,
-      (c) => {
+    const s = stand(x, z, hx, hz, K.spawn),
+      b = body(shape, s.p, s.q, J.EMotionType_Dynamic, MOVING, (c) => {
         c.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia;
         c.mMassPropertiesOverride.mMass = K.mass;
         c.mEnhancedInternalEdgeRemoval = true;
@@ -273,8 +298,7 @@ export function createPhysics(
         c.mAngularDamping = 0.12;
         c.mMotionQuality = J.EMotionQuality_LinearCast;
         c.mAllowSleeping = false;
-      },
-    );
+      });
     inner.Release();
     shape.Release();
     const vs = new J.VehicleConstraintSettings();
@@ -406,14 +430,10 @@ export function createPhysics(
   }
   /** put the car down somewhere, upright and standing still, or already rolling at v m/s */
   function place(x, z, hx, hz, v = 0) {
-    const id = P.car.body.GetID();
-    BI.SetPositionRotationAndVelocity(
-      id,
-      setR(x, heightAt(x, z) + K.place, z),
-      setQ(...facing(hx, hz)),
-      setV(hx * v, 0, hz * v),
-      size(0, 0, 0),
-    );
+    const id = P.car.body.GetID(),
+      { p, q, f } = stand(x, z, hx, hz, K.place),
+      go = f.map((a) => a * v);
+    BI.SetPositionRotationAndVelocity(id, setR(...p), setQ(...q), setV(...go), size(0, 0, 0));
     BI.ActivateBody(id);
     const turn = v / K.wheelR,
       shaft = ((turn * 60) / (2 * Math.PI)) * K.final;
@@ -430,8 +450,8 @@ export function createPhysics(
       steer: 0,
       speed: v,
       fwd: v,
-      v: [hx * v, 0, hz * v],
-      f: [hx, 0, hz],
+      v: go,
+      f,
       flipped: 0,
       air: 0,
     });

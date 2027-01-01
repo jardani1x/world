@@ -129,9 +129,12 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
   }
 
   /* ---------------- ground height, in drive metres ---------------- */
-  function heightAt(x, z) {
+  /** as it is drawn: the hills rise out of level ground when a drive begins */
+  const heightAt = (x, z) => (relief ? levelAt(x, z) * relief : 0);
+  /** as it will be once they have risen: what the physics builds on, walls and all */
+  function levelAt(x, z) {
     const h = city.C.hills;
-    if (!h || !relief) return 0;
+    if (!h) return 0;
     const n = h.n,
       qx = clamp((F.ax + x * F.s - h.mx0) / h.cm, 0, n - 1.001),
       qz = clamp((F.ay + z * F.s - h.my0) / h.cm, 0, n - 1.001),
@@ -141,10 +144,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       g = qz - j,
       a = h.data,
       o = j * n + i;
-    return (
-      ((a[o] * (1 - f) + a[o + 1] * f) * (1 - g) + (a[o + n] * (1 - f) + a[o + n + 1] * f) * g - h.h0) *
-      relief
-    );
+    return (a[o] * (1 - f) + a[o + 1] * f) * (1 - g) + (a[o + n] * (1 - f) + a[o + n + 1] * f) * g - h.h0;
   }
   const rawAt = (h, mx, my) => {
     const i = clamp(Math.round((mx - h.mx0) / h.cm), 0, h.n - 1),
@@ -292,7 +292,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     cells.clear();
     ph = D.ph = createPhysics(libs.J, {
       surfaceAt: (x, z) => streets.surface(x, z),
-      heightAt,
+      heightAt: levelAt,
       onHit: hit,
       rough: libs.Noise && createRough(libs.Noise),
       vehicle: K,

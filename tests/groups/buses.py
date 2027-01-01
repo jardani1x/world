@@ -4,6 +4,7 @@ import json
 import os
 
 from groups.driving import DV, ROAD, begin, frames
+from groups.facades import STREETS
 from harness import ROOT, check, new_net, open_page, shot
 
 NOW = "(() => { const d = __w.drive, c = d.car, D = d.D; return { state: D.state, vehicle: D.view.D.vehicle, name: D.ph.K.name, y: c.now.y, x: c.now.x, z: c.now.z, kmh: c.fwd * 3.6, touch: c.touch.join(''), road: c.surf.every((s) => s === 'road'), shown: [...document.querySelectorAll('[data-vehicle][aria-pressed=true]')].map((b) => b.dataset.vehicle).join(), err: D.error }; })()"
@@ -27,7 +28,69 @@ def view(page, name):
     return False
 
 
+def hills(browser):
+    """the real streets, on made-up hills: a bus chosen on a slope once jumped up and fell on its side"""
+    net = new_net()
+    net['real'] = net['hilly'] = True
+    ctx, page, errs, net = open_page(browser, 760, 480, url=f'{DV}#view={ROAD}', net=net)
+    # driving waits only a moment for the heights, and those wait for the streets
+    page.wait_for_function(STREETS, timeout=150000, polling=300)
+    ev = page.evaluate
+    begin(page)
+    frames(page, 45, False)  # the ground rises little by little
+    walls = ev(
+        """(() => { const P = __w.drive.D.ph.P; let n = 0, off = 0, high = 0;
+        for (const b of P.still.values()) if (b) { const p = b.GetPosition(), x = p.GetX(), y = p.GetY(), z = p.GetZ();
+          n++; off = Math.max(off, Math.abs(y - __w.drive.heightAt(x, z))); high = Math.max(high, Math.abs(y)); }
+        return { hills: __w.drive.D.hills, n, off, high }; })()"""
+    )
+    check(
+        'drive: on hills the walls you can run into stand as high as the houses, from the start',
+        walls['hills'] and walls['n'] > 5 and walls['off'] < 0.01 and walls['high'] > 0.5,
+        walls,
+    )
+    # the steepest roads within reach, and how steep they are
+    spots = ev(
+        """(() => { const D = __w.drive.D, h = __w.drive.heightAt, out = [];
+        for (let i = 0; i < 260; i++) { const a = i * 2.4, d = 14 * Math.sqrt(i), r = D.streets.spot(Math.cos(a) * d, Math.sin(a) * d, 40); if (!r) continue;
+          const g = Math.hypot(h(r.x + 3, r.z) - h(r.x - 3, r.z), h(r.x, r.z + 3) - h(r.x, r.z - 3)) / 6;
+          if (out.every((q) => Math.hypot(q.x - r.x, q.z - r.z) > 30)) out.push({ x: r.x, z: r.z, hx: r.hx, hz: r.hz, g }); }
+        return out.sort((p, q) => q.g - p.g).slice(0, 4); })()"""
+    )
+    got = []
+    for i, s in enumerate(spots):
+        name = ('bus', 'bus2')[i % 2]
+        ev('(s) => __w.drive.D.ph.place(s.x, s.z, s.hx, s.hz)', s)
+        frames(page, 3, False)
+        ev(
+            """(() => { const D = __w.drive.D; D.worst = { up: 1, ms: 0 }; clearInterval(D.spy);
+            D.spy = setInterval(() => { const q = __w.drive.car; if (q && q.upright !== undefined) { D.worst.up = Math.min(D.worst.up, q.upright); D.worst.ms = Math.max(D.worst.ms, q.speed); } }, 5); })()"""
+        )
+        ok = ev(f"__w.drive.setVehicle('{name}')")
+        resets = ev('__w.drive.D.resets')
+        frames(page, 90, False)
+        a = ev(NOW)
+        w = ev('(() => { clearInterval(__w.drive.D.spy); return __w.drive.D.worst; })()')
+        got.append((name, round(s['g'], 3), ok, a['touch'], w, ev('__w.drive.D.resets') - resets))
+        if i == 0:
+            frames(page, 2)
+            shot(page, '70_bus_hill')
+    check(
+        'buses: chosen on a slope, a bus stands on its wheels and stays there',
+        len(got) == 4
+        and got[0][1] > 0.04
+        and all(
+            ok and t == '1111' and w['up'] > 1 / (1 + g * g) ** 0.5 - 0.01 and w['ms'] < 1 and not r
+            for _, g, ok, t, w, r in got
+        )
+        and not errs,
+        (got, errs[:3]),
+    )
+    ctx.close()
+
+
 def run(browser):
+    hills(browser)
     GPS = open(os.path.join(ROOT, 'tests', 'play_gps.js')).read()
     got = []
     net = new_net()

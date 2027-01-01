@@ -313,6 +313,97 @@ for (const k of ['bus2', 'bus']) {
   q.destroy();
 }
 
+/* ---------------- nothing falls over ---------------- */
+{
+  // how far it leans away from straight up out of the ground, degrees
+  const lean = (c, h) => {
+      const { x, z, q } = c.now,
+        nx = h(x - 1, z) - h(x + 1, z),
+        nz = h(x, z - 1) - h(x, z + 1),
+        u = [
+          2 * (q[0] * q[1] - q[3] * q[2]),
+          1 - 2 * (q[0] * q[0] + q[2] * q[2]),
+          2 * (q[1] * q[2] + q[3] * q[0]),
+        ];
+      return (
+        Math.acos(Math.min(1, (nx * u[0] + 2 * u[1] + nz * u[2]) / Math.hypot(nx, 2, nz))) * (180 / Math.PI)
+      );
+    },
+    ALL = Object.entries(VEHICLES);
+  const down = {};
+  for (const [k, K] of ALL) {
+    const w = (down[k] = { lean: 0, 'm/s': 0, hits: 0, off: 0 });
+    for (const steep of [0, 0.05, 0.1, 0.2])
+      for (let i = 0; i < 12; i++) {
+        const a = (i * Math.PI) / 6 + 0.1,
+          h = (x) => x * steep,
+          p = createPhysics(J, { vehicle: K, heightAt: h, onHit: () => w.hits++ });
+        p.ground(0, 0);
+        const c = p.spawn(0, 0, Math.sin(a), Math.cos(a)),
+          settle = () =>
+            runner(p)(1.5, () => {
+              w.lean = Math.max(w.lean, lean(c, h));
+              w['m/s'] = Math.max(w['m/s'], c.speed);
+            });
+        settle();
+        p.place(3, 4, -Math.sin(a), -Math.cos(a)); // and again, as when it is put back onto the road
+        settle();
+        w.off = Math.max(
+          w.off,
+          Math.abs(c.f[0] * Math.sin(a) + c.f[2] * Math.cos(a) + Math.hypot(c.f[0], c.f[2])),
+        );
+        p.destroy();
+      }
+  }
+  say(
+    'set down on a slope, whichever way it faces, each of them just stands there: nothing jumps or falls over',
+    Object.values(down).every((w) => w.lean < 4 && w['m/s'] < 0.9 && !w.hits && w.off < 0.01),
+    Object.fromEntries(
+      Object.entries(down).map(([k, w]) => [
+        k,
+        Object.values(w)
+          .map((v) => +v.toFixed(3))
+          .join(' '),
+      ]),
+    ),
+  );
+  const wild = {};
+  let seed = 7;
+  const dice = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (const [k, K] of ALL) {
+    wild[k] = 0;
+    for (const h of [
+      (x, z) => 9 * Math.sin(x / 75) + 7 * Math.cos(z / 60 + x / 200), // hills, up to 18 in 100
+      (x, z) => 5 * Math.sin(x / 24) + 4 * Math.cos(z / 20), // short and steep ones, up to 29 in 100
+      (x) => x * 0.15,
+    ])
+      for (let i = 0; i < 4; i++) {
+        const p = createPhysics(J, { vehicle: K, heightAt: h }),
+          a = i * 1.57 + 0.4;
+        p.ground(0, 0);
+        const c = p.spawn(i * 3, i * 5, Math.sin(a), Math.cos(a));
+        let n = 0;
+        runner(p)(25, () => {
+          if (n++ % 45 === 0) {
+            const r = dice();
+            Object.assign(c.input, {
+              throttle: r < 0.65 ? 1 : 0,
+              brake: r > 0.85 ? 1 : 0,
+              steer: dice() < 0.45 ? 0 : dice() < 0.5 ? 1 : -1,
+            });
+          }
+          wild[k] = Math.max(wild[k], lean(c, h));
+        });
+        p.destroy();
+      }
+  }
+  say(
+    'driven over hills without any sense, full pedals and full lock, each of them stays on its wheels',
+    Object.values(wild).every((v) => v < 12),
+    Object.fromEntries(Object.entries(wild).map(([k, v]) => [k, f1(v)])),
+  );
+}
+
 /* ---------------- hills ---------------- */
 {
   const mx = 0.52,
