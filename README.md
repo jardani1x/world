@@ -91,20 +91,22 @@ The `land` shader then draws the four kinds with the kit's textures in the satel
 In the photo view the streets are alive. The walking-person button under ◎ (or <kbd>M</kbd>) turns it off and on; the choice is remembered, and it starts off if your device asks for reduced motion. `?life=on` or `?life=off` forces it.
 
 - **Traffic** (from zoom 14.6) drives on the real road network: in lane, on the correct side for the country, the right way down one-way streets, keeping its distance and stopping at junction lights. The mix of cars, vans, lorries, buses and motorbikes, and the taxi and bus colours, vary by region. At night there are fewer vehicles, with headlights on.
-- **People** (from zoom 15.8) walk the pavements and footpaths at true size, alone, in pairs, with children or dogs. Zoom in to 19–20 to see them properly.
+- **People** (from zoom 15.8) walk the pavements and footpaths at true size, alone, in pairs, with children or dogs. Zoom in to 19–20 to see them properly. They have knees and elbows: they walk, stand about, and two who stop turn to each other and talk; a few jog, mostly on footpaths. A foot that is on the ground stays where it is ([how](#people-moved-by-ozz-animation)).
 - **Animals** fit the place: junglefowl and cats in Singapore, cows and sheep on mapped farmland, deer in woods.
 - **Birds** circle in flocks. Small ones are drawn a little larger when you are high up, so you can see them.
 - **Airliners** cross the sky over any place from zoom 9.6. On the globe, 95 of them (55 on a phone) fly great-circle routes between 58 real airports, sped up and drawn far larger than life.
 
 **All of it is simulated.** It is not live traffic, not real people, and not real flights. For those, see [Live flights](#live-flights).
 
-It keeps the map redrawing, so it uses more battery: about 30 frames a second on a phone, up to 60 on a computer. A device that cannot keep up gets fewer movers. The models add 0.5 MB.
+It keeps the map redrawing, so it uses more battery: about 30 frames a second on a phone, up to 60 on a computer. A device that cannot keep up gets fewer movers. The models add 0.3 MB.
 
 ### Drive
 
 ![Driving through a town by day and by night, on a phone](docs/drive.jpg)
 
 ![The car, made in Blender, in the light of the street](docs/drive_car.jpg)
+
+![The double-decker and the city bus, one following someone through town, and the view from the driver's seat](docs/drive_bus.jpg)
 
 The car button under the walking person (or <kbd>D</kbd>) puts you in a car on the nearest road, in any mapped town. Zoom in to a town first. The first drive fetches about 2.5 MB of libraries, car and sounds.
 
@@ -117,17 +119,22 @@ The car button under the walking person (or <kbd>D</kbd>) puts you in a car on t
 | Self-driving | wheel button | <kbd>T</kbd> | Back |
 | Follow me | the button under the small map | <kbd>F</kbd> | |
 | Go somewhere | tap the small map, then a street | | |
-| View: behind, high, bonnet | camera button | <kbd>C</kbd> | Y |
-| Lights · sound · paint | buttons | <kbd>L</kbd> · <kbd>M</kbd> · <kbd>V</kbd> | left bumper |
+| View: behind, high, bonnet, driver's seat | camera button | <kbd>C</kbd> | Y |
+| Car, double-decker or city bus | car button | <kbd>B</kbd> | |
+| Lights · sound · the car's paint | buttons (the paint is under the car button) | <kbd>L</kbd> · <kbd>M</kbd> · <kbd>V</kbd> | left bumper |
 | Back onto the road | arrow button | <kbd>R</kbd> | B |
 | Stop | × | <kbd>Esc</kbd> | Start |
 
-- **The car** is simulated 60 times a second by [Jolt Physics](https://github.com/jrouwe/JoltPhysics) in its own WebAssembly build: springs, anti-roll bars, a six-speed automatic, tyres that slip. 0 to 100 km/h takes about 6 s and 100 to 0 takes 46 m. Grass has less grip than the road, and water drags. Walls and tree trunks are solid; cars you hit are knocked away.
+- **The car** is simulated 60 times a second by [Jolt Physics](https://github.com/jrouwe/JoltPhysics) in its own WebAssembly build: springs, anti-roll bars, a six-speed automatic, tyres that slip. 0 to 100 km/h takes about 6 s and 100 to 0 takes 46 m. Grass has less grip than the road, and water drags. Off the road the ground has humps and hollows of up to 5 cm, made up by [FastNoise Lite](https://github.com/Auburn/FastNoiseLite) and pressed into the springs (`src/drive/rough.js`): at 50 km/h that shakes the car, slowly it rocks. You feel them, but the ground itself is drawn smooth. Walls and tree trunks are solid; cars you hit are knocked away.
+- **Two buses** take the place of the car whenever you like, also while you follow someone or are on the way to a place: a green double-decker (12 m, 4.4 m high, three axles, 16.5 t) and a silver city bus (12 m, 11.8 t). They drive like buses: 0 to 50 km/h in 8 to 9 s, 100 km/h at most, and about 8 m of turning radius, so they swing out at corners. Everything that differs between them and the car is in one table, `src/drive/vehicles.js`. Each is fetched when you first choose it (510 and 612 KB).
+- **The driver's seat** is the fourth view: you look out through the windscreen, past the steering wheel, which turns with you, and at dials that show the real speed and revs of the drive. The small map on a bus's dashboard is only a picture.
 - **Self-driving and routes** use [Recast Navigation](https://github.com/recastnavigation/recastnavigation) through [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js). A route over the road network respects one-way streets and speeds. Recast builds a mesh of the drivable ground around the car, tile by tile, with buildings, trunks and water left out; it brings the car back from a yard or a car park. The car keeps its distance, stops at red lights and hands over when you touch the wheel. With no destination it goes for a tour.
 - **Hills** are real: streets, buildings, trees and traffic rise and fall with the elevation tiles. [Terrain3D](https://github.com/TokisanGames/Terrain3D) is an add-on for the Godot engine and cannot run in a web page, so its method is rebuilt here: height maps, rings of ground around the car that get coarser with distance (a geometry clipmap), and collision made only where the car is.
 - **The look:** the car was modelled in Blender (`tools/blender/drivecar.py`), an original design. Its materials are physically based and every surface is worked out in the shader, without pictures: metal-flake paint under clear coat, tyre tread and side walls, brushed rims, grained seats, mud after a drive over grass. The sun is the key light, dimmed by the same shadow map as the streets; the sky fills and a rim light picks out the edges. At night the lights are the headlamps and passing street lamps.
+- **The buses** were modelled in Blender after photos of two model buses (`tools/blender/buses`): every pane, door, seat, pole and grab handle is real geometry, upstairs and downstairs. One sheet of 2,048 × 2,048 dots holds the livery with its relief, roughness and metal. The light indoors was worked out beforehand, ray by ray, and is turned down at night, when the lamps come on. The signs say “WORLD 3D” and the number plates are blank. Their doors are on the left, for driving on the left; where people keep to the right, they open on the wrong side.
+- **Sparks, smoke and spray** are [Effekseer](https://github.com/effekseer/Effekseer) effects: sparks, glass and dust when you crash, sparks for as long as you scrape along a wall, smoke from tyres that slide, earth thrown up off the road, spray in water. They start where the physics says the car was touched, and take on the light of the place. [How they are made](#effects-made-with-effekseer).
 - **The sounds** are synthesised in Python (`tools/sound/make_sounds.py`: numpy and Spotify's [pedalboard](https://github.com/spotify/pedalboard)), with no recordings: seven engine loops from 900 to 6,300 rpm, blended live by revs and load, plus tyres, gravel, wind, horn, bumps and crashes.
-- **The street reacts.** Traffic stops behind you and honks if you block it. People and animals step aside: nobody on foot can be hit. Motorbikes stay away while you drive.
+- **The street reacts.** Traffic stops behind you and honks if you block it. People run out of the way and animals step aside: nobody on foot can be hit. Motorbikes stay away while you drive.
 
 #### Follow me
 
@@ -139,9 +146,10 @@ Tap **Follow me** while you are in the car and it goes where you go in real life
 - **It drives; it is not dragged along.** Each position from your device is matched to the streets, weighing how far each road is, which way it runs, how fast you go, and whether you could have come from the last road. The self-driver then takes the car there. It ignores the simulated traffic lights, and simulated cars make way.
 - **It stays a little behind you on purpose:** about two seconds, plus a car's length. GPS arrives once a second, so this is how it sees you turn before it gets to the corner. When you stop, it pulls up next to you.
 - **It jumps** when driving there would take too long: after a wrong guess between two roads, when you come out of the underground, or when GPS leaps.
-- **Off the roads:** on foot over open ground it comes along, round buildings and trees. In a train or on water it waits at the nearest road and catches up in jumps.
+- **Off the roads:** on foot over open ground it comes along, round buildings and trees; a bus stays on the road and waits at the nearest one. In a train or on water it waits at the nearest road and catches up in jumps.
 - **The line at the bottom** says what it knows: your speed, how exact the position is, or how long GPS has been silent. You are the green dot on the small map. After about 10 seconds without GPS on the way, as in a tunnel, the car slows and stops until you are back.
-- **Touch a key, the self-driving button or a street on the small map** and you have the car back.
+- **Any vehicle, any view:** <kbd>B</kbd> or the car button changes to a bus on the way, <kbd>C</kbd> puts you in the driver's seat.
+- **Touch a key, the self-driving button or a street on the small map** and you have the wheel back.
 
 What it is not: the traffic lights, traffic and people are simulated, speed limits are guessed from the kind of road, and bridges and tunnels lie on the ground. The elevation data has one dot per 10 to 20 m and bumps from roofs, so it is smoothed; small dips and embankments are missing. Do not use it for real directions.
 
@@ -159,6 +167,13 @@ The **3D** button (or <kbd>R</kbd>) opens Google's Photorealistic 3D Tiles at th
 - **For every visitor:** put a restricted key in `REAL.key` in `src/config.js`. Anyone can read it there and every visitor uses up your quota, so set the restrictions and the quota first.
 - **Why it is a view of its own:** Google's terms do not allow its map content with or near another map, so this site's map, pin, news, flights and car are hidden while it is open. The terms also forbid tracing or saving it.
 - **Not a live picture:** the scans can be some years old.
+
+## A town in Unity
+
+![Utrecht from above, by day and by night, with shops, houses and a park](docs/unity.jpg)
+<sub>Drawn with the Unity project's shaders, models and C# code, but not by Unity itself.</sub>
+
+The folder [`unity/`](unity/README.md) is a project for the game engine **Unity 6** in which you walk or fly through a whole town: 19,790 buildings of Utrecht with modelled walls, roofs, roads and trees. Any other town can be added from the same open map. It shares the city generator and the building parts with this site; the site itself does not need it. **It has not been opened in Unity yet**, only checked outside it: [what was tested](unity/README.md#what-was-tested).
 
 ## Live flights
 
@@ -195,12 +210,42 @@ Without a graphics card it needs `apt install xvfb mesa-vulkan-drivers`. Materia
 | | before | now |
 |---|---|---|
 | Starship | 1,142 KB, 124k triangles, always | 149 KB, 15k triangles; the full one (554 KB, 74k) only once it is drawn longer than 300 px |
-| The car you drive | 315 KB, 42k triangles | 138 KB, 18k; its shadow uses a copy of 3k |
-| Traffic, people, animals, aircraft | 512 KB, one version each | 166 KB, three versions each, chosen by their size on the screen |
+| The car you drive | 315 KB, 42k triangles | 154 KB, 20k; its shadow uses a copy of 3k |
+| The two buses you can drive | 2,907 and 3,930 KB, 33k and 43k triangles | 510 and 612 KB, 32k and 42k; fetched when chosen |
+| Traffic, people, animals, aircraft | 763 KB, one version each | 252 KB, three versions each, chosen by their size on the screen |
+
+## Effects made with Effekseer
+
+`tools/effects/Effects.cs` describes the eight effects in code and writes them with the core of Effekseer's own editor, so each `assets/drive/fx/*.efkefc` also opens in the [Effekseer](https://github.com/effekseer/Effekseer) editor. `textures.py` draws the six small pictures they use. All of it is 120 KB; the player (Effekseer's WebGL build, 1.80.8) is 1.5 MB, about 0.4 MB as it travels, and is fetched with the first drive, which does not wait for it. Without it, simple puffs take its place.
+
+```sh
+git clone https://github.com/effekseer/Effekseer && python3 tools/effects/textures.py
+dotnet run --project tools/effects -p:Effekseer=/path/to/Effekseer      # → assets/drive/fx/*.efkefc
+```
+
+`src/drive/fx.js` plays them on the map's own canvas, right after the car. Glowing things (sparks) and lit things (smoke, dust, water) are separate files, because only the lit ones darken at night.
+
+## People, moved by ozz-animation
+
+![One step of the walk, the jog, and two who talk](docs/people.jpg)
+<sub>The figures as the graphics card poses them, on a plain floor.</sub>
+
+The movements are four clips by Quaternius (CC0) that come with [ozz-animation](https://github.com/guillaumeblanc/ozz-animation). A web page does not need the library itself: the clips are sampled once, on your computer, and the graphics card does the rest.
+
+```sh
+cmake -S tools/people -B BUILD -DOZZ=/path/to/ozz-animation && cmake --build BUILD -j
+Q=/path/to/ozz-animation/media/bin/quaternius
+BUILD/sample $Q/skeleton.ozz 512 moves.json walk=$Q/Rig_Walk_Loop.ozz idle=$Q/Rig_Idle_Loop.ozz talk=$Q/Rig_Idle_Talking_Loop.ozz jog=$Q/Rig_Jog_Fwd_Loop.ozz
+python3 tools/people/retarget.py moves.json                          # → assets/photo/life/moves.bin (31 KB)
+```
+
+- **`retarget.py`** puts them onto our own figures: every bone takes over how its counterpart turns, our own lengths decide where the joints go, and the foot that bears the weight decides how high the hips are. The library's people wait like boxers and jog almost at a sprint; ours stand upright, and their jog has shorter steps.
+- **The figures** (man, woman, lady, student, runner) are built by `tools/blender/life.py` on the same bones (`tools/people/bones.py`). Each point of their skin hangs on one or two of them.
+- **On the street** the shader blends the movements: standing, talking, walking and jogging run into each other, and the simulation moves the legs on by exactly the way that was walked.
 
 ## Made in Blender
 
-The facades, trees, skies and moving things in `assets/photo`, and the car in `assets/drive`, was modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
+The facades, trees, skies and moving things in `assets/photo`, and the car and the buses in `assets/drive`, were modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
 
 ```sh
 pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/ && pip install numpy pillow opencv-python OpenEXR
@@ -212,10 +257,12 @@ python3 tools/blender/archkit/preview.py OUT     # pictures of the parts, to loo
 python3 tools/blender/trees.py                   # 4 trees from 4 heights
 python3 tools/blender/canopy.py                  # forest from above, made of the same trees
 python3 tools/blender/sky.py                     # day and night skies
-python3 tools/blender/life.py --sheet life.png   # 19 moving things: vehicles, people, animals, a bird, an airliner
+python3 tools/blender/life.py --sheet life.png   # 21 moving things: vehicles, people, animals, a bird, an airliner
 node tools/models/optimise.mjs life assets/photo/life/life_raw.bin   # → life.bin (npm install first)
 python3 tools/blender/drivecar.py --preview      # the car you drive → car_raw.glb, slimmed by the next line
 node tools/models/optimise.mjs car assets/drive/car_raw.glb          # → car.glb
+python3 tools/blender/buses --out OUT --preview OUT                  # the two buses, and pictures of them from all sides
+node tools/models/optimise.mjs bus OUT           # → bus2.glb, bus.glb
 python3 tools/blender/landmarks.py --sheet view  # seven landmarks → landmarks/NAME_raw.glb and a picture of each
 node tools/models/optimise.mjs landmark assets/photo/landmarks/eiffel_raw.glb   # → eiffel.glb, and so on
 python3 tools/blender/earth_textures.py SRC      # Earth textures from NASA pictures
@@ -337,15 +384,18 @@ src/
     lib/earcut.js     polygon triangulation (Mapbox, ISC)
   drive/              the driving simulator; loaded on the first drive, except these small modules themselves
     index.js          runs it: start and stop, the frame loop, hills, where to
-    chase.js          the camera: behind the car, high and wide, on the bonnet
+    vehicles.js       what there is to drive, the car and two buses: sizes, weight, engine, tyres, where the driver sits (data only)
+    chase.js          the camera: behind, high and wide, on the bonnet, in the driver's seat
     others.js         the other traffic, as the car meets it: crashes, room ahead, red lights, making way
     vec.js            small vector maths (pure)
     physics.js        the car, walls and crashes in Jolt Physics (pure; tested in Node)
+    rough.js          humps and hollows off the road, with FastNoise Lite (pure; tested in Node)
+    fx.js             sparks, smoke, dust and spray: plays the Effekseer effects
     streets.js        what lies under and around the car, and routes over the road network (pure; tested in Node)
     nav.js            the Recast navigation mesh and the self-driver (pure; tested in Node)
     followme.js       Follow me: your GPS matched to the streets, and where the car should be (pure; tested in Node)
     relief.js         elevation tiles → smooth ground heights (pure; runs in the worker)
-    carview.js        the car: procedural materials, lights, shadow, tyre marks, smoke, the line to follow
+    carview.js        the car or bus: materials, glass, lights, dials, shadow, tyre marks, smoke, the line to follow
     hud.js, sound.js  the driving screen and controls; the sound mixer
   flights/            live flights
     index.js          the button, the panel, choosing, Follow and Ride along
@@ -381,7 +431,8 @@ src/
 assets/
   starship.glb, starship-far.glb   the Starship + Super Heavy model, in full and for afar (by Clarence365, CC BY 4.0)
   photo/              earth/ (NASA), kit/ (made in Blender and Material Maker), arch/ (parts of buildings and their materials), sky/, life/ and landmarks/ (made in Blender)
-  drive/              car.glb (made in Blender) and sound/ (made in Python)
+  drive/              car.glb, bus.glb and bus2.glb (made in Blender), fx/ (made with Effekseer) and sound/ (made in Python)
+  lib/effekseer/      the player of the effects, as its authors built it
 relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
@@ -401,7 +452,8 @@ tests/
   ground_check.mjs    checks of the sharp ground in Node
   make_satellite.mjs  draws the stand-in satellite pictures next to the real tiles (not real pictures)
   life_check.mjs      checks of the road network and the simulation in Node
-  drive_check.mjs     checks of the car, routes, self-driver, hills and sounds in Node
+  drive_check.mjs     checks of the car, the buses, routes, self-driver, hills and sounds in Node
+  unity_check.mjs     the tools behind the Unity project and its example town, in Node
   follow_check.mjs    trips with a drifting GPS on real streets, followed by the simulated car, in Node
   play_gps.js         a stand-in GPS and someone to carry it, for the page
   flights_check.mjs   checks of the relay (with stand-in feeds), movement, routes and names in Node
@@ -411,15 +463,19 @@ tests/
   make_tiles.mjs      synthetic OpenMapTiles-shaped vector tiles for the test (not real map data)
 tools/
   blender/            scripts that made most of assets/photo, the car and the stills
+  effects/            the driving effects, written with the core of Effekseer's editor (C#), and their pictures (Python)
+  people/             how people move: clips sampled with ozz-animation (C++), put onto our figures (Python)
   materials/          Material Maker graphs of roofs and grounds, and the script that exports them
   models/             makes the 3D models light, with meshoptimizer
   sound/              the script that made the car's sounds
+  unity/              makes towns, building parts and trees for the Unity project; its C# tests without Unity
   stamp.mjs           writes the version of src/ and assets/ into index.html
   build_news.mjs      hourly news snapshots: Google News RSS → news/<cc>.json + news/index.json (no dependencies)
-  fetch_vendor.sh     local copies of MapLibre, three.js, Jolt and Recast, and tile tools for the tests
+  fetch_vendor.sh     local copies of MapLibre, three.js, Jolt, Recast and FastNoise Lite, and tile tools for the tests
+unity/                a whole town as a project for the Unity game engine (its own README); not part of the site
 .github/workflows/
   pages.yml           deploy to GitHub Pages with fresh news: on push to main and hourly
-  checks.yml          on every pull request: lint, format, version stamp and the checks that need no browser
+  checks.yml          on every pull request: lint, format, version stamp and the checks that need no browser or Unity
 package.json          the tools for checking; the site itself needs no install
 eslint.config.mjs, .prettierrc.json, ruff.toml   how the code is linted and formatted
 ```
@@ -437,7 +493,7 @@ npm run check                       # everything that needs no browser
 
 pip install playwright pillow numpy && python -m playwright install chromium   # or set CHROME=/path/to/chrome
 node tests/make_tiles.mjs
-python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | facades | life | drive | follow | flights | mobile | faults | real | landmarks | sun
+python3 tests/run.py                # or: map | fresh | theme | location | news | snap | speedo | photo | facades | life | drive | follow | buses | flights | mobile | faults | real | landmarks | sun
 ```
 
 `npm run lint` and `npm run check` also run on GitHub for every pull request. The browser test takes about half an hour without a graphics card, so run it by hand before a release. Each group has its own browser, and one that breaks off counts as a failure without stopping the others.
@@ -468,11 +524,12 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
   - The globe with sea, land and clouds; switching and remembering the look; streets rising in Utrecht; night lights; news taps; 3D terrain and sky away from town; tiles freed on leaving.
   - The Starship on a mountain; textures missing; satellite pictures failing; the light version on a phone.
 - **Life:**
-  - The simulation on real roads of Utrecht: a minute with no jumps, cars in lane and on the right (and on the left where people drive there), one-way streets, flow and overlaps, pavements, tile borders, animals by region, 50 cities' side of the road, flight routes.
+  - The simulation on real roads of Utrecht: a minute with no jumps, cars in lane and on the right (and on the left where people drive there), one-way streets, flow and overlaps, pavements, tile borders, animals by region, 50 cities' side of the road, flight routes; steps as long as the way, pairs who talk only while they stand.
+  - The movement file: whole turns, no foot below the street or sliding on it.
   - In the page: movers drawn and moving, the button and <kbd>M</kbd>, night, the drawn map without them, flights on the globe and the flat map, airliners closer in, reduced motion, missing models, the phone version.
 - **Drive:**
-  - Without a browser: the car at rest, 0–100, top speed, braking, grass, steering, reversing, walls, rays, crashes, slopes; heights from elevation tiles with damaged dots; roads, walls and routes on real tiles of Utrecht; the navigation mesh going round buildings; 2.2 km of self-driving through town without a touch; finding the way out of yards; traffic stopping and people stepping aside; pitch, loudness and seams of every sound.
-  - In the page: nothing fetched early; a start on hilly ground with wheels and picture agreeing; keys, thumbs and the gauge; sound and mute; a route, self-driving and taking over; three views; night; the map restored after; a second drive; the physics missing; the phone's controls clear of each other; the small map.
+  - Without a browser: the car at rest, 0–100, top speed, braking, grass, steering, reversing, walls, rays, crashes, slopes; heights from elevation tiles with damaged dots; roads, walls and routes on real tiles of Utrecht; the navigation mesh going round buildings; 2.2 km of self-driving through town without a touch; finding the way out of yards; traffic stopping and people stepping aside on their own legs; humps off the road and none on it; the effects complete, with all their pictures; pitch, loudness and seams of every sound.
+  - In the page: nothing fetched early; a start on hilly ground with wheels and picture agreeing; keys, thumbs and the gauge; sound and mute; a route, self-driving and taking over; four views; night; the map restored after; a second drive; the physics missing; a crash with sparks on the map's canvas, gone again after a few seconds, and the drive without the effects library; the phone's controls clear of each other; the small map.
 - **Follow me:**
   - Without a browser: 15 trips with a GPS that drifts, over real streets and with the real car physics: town rides with stops, a poor GPS without speed, a tunnel, walking, turning back, open ground, a train, a leap, a motorway, sitting still; positions that are vague or late; telling walking from riding.
   - In the page: nothing asked before the tap; starting where you are, also when that is elsewhere; the warning; staying behind you at your speed; stopping next to you; silence; taking the wheel; location refused; the link staying free of your position; the phone's layout.
@@ -482,6 +539,9 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 - **Flights:**
   - Without a browser: the relay passing on, trimming and marking reports; sharing one answer; spacing its questions; leaving a feed alone when told to; keys going only to their own feed; stale answers; who may use it and how often; an aircraft moving without jumps, through turns, over the date line and the pole; routes and wrong routes; names; the reader slowing down and recovering.
   - In the page: off until the button is tapped, then on through the site's own relay, credited on the map; the setup when there is none; good and bad addresses; an aircraft drawn where the feed says; the card; no news opened by the tap; hostile names kept as text; search; Follow; Ride along and back; the cockpit display against what the feed says, on a computer and a phone; a change of look and theme; the relay going away; the phone's sheet and ride; in front of the roofs over 3D streets; the real relay in its own process, also with its first feed refusing.
+- **Buses:**
+  - Without a browser: standing at their height, 0–50, braking, full lock at any speed without tipping over, holding and climbing a hill of 12 in 100; being put down where there is room; 2.3 and 1.7 km of self-driving; a town ride and a walk with Follow me.
+  - In the page: the choice, with the car's colours; each file fetched only when chosen; the driver's seat, with the wheel and the needles moving; Follow me from there; changing on the way; a bus that cannot be fetched; the phone's layout, upright and on its side.
 - **Mobile (390 × 844, dark):** the top bar fits; the globe fits; the Starship on tap; the places panel; the scale bar not covered; news as a bottom sheet with its chips intact; the speedometer clear of the chip, the buttons and the sheet.
 - **Faults:** the connection dropping while the 3D parts load, and coming back; the browser resetting the graphics; the street builder not arriving; a drive that cannot fetch its parts, then can; a search that never answers, or answers late; a refused location in Near me; one panel at a time on a phone.
 
@@ -489,7 +549,8 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 
 - **Live tiles were not loaded during development.** The build sandbox could not reach `tiles.openfreemap.org`, so every check above ran on the synthetic fixture. The fixture styles mirror the real ones' structure (checked against the live *Dark* style JSON: vector source `openmaptiles`, a 2D `building` layer and no 3D layer of its own). Real-world colours, labels and the shaded-relief layer of the *Dark* style should still be looked over on the live site. The same goes for the photo view: EOX, NASA GIBS and the elevation tiles were out of reach, so it was tested with stand-in pictures cut from the NASA textures and with real OpenStreetMap tiles of Utrecht. It was drawn by a software renderer, so speed on real phones is untested too.
 - **MapLibre is pinned to 5.24.2**, on purpose, and its two files are loaded with fingerprints (`integrity`), so the browser refuses a changed file. MapLibre 6 (6.23.1 at the time of writing) is ESM-only with a separate worker and drops `map.transform`, which the 3D layers use. Moving to it is a project of its own, and so is moving three.js on from r160.
-- **Driving was tested without a graphics chip.** Physics, routes and pictures were checked frame by frame in a headless browser. How smooth it is on a real phone, how it runs on live elevation and satellite tiles, and how the sounds feel by ear were not. A device that falls below about 30 frames a second gets fewer pixels while you drive.
+- **Driving was tested without a graphics chip.** Physics, effects, routes and pictures were checked frame by frame in a headless browser. How smooth it is on a real phone, how it runs on live elevation and satellite tiles, how the sounds feel by ear and how the humps off the road feel in the hand were not. A device that falls below about 30 frames a second gets fewer pixels while you drive.
+- **The buses** were driven through the same streets by the self-driver and by Follow me, in the tests only. On five trips of 12.5 km each of them brushed a wall twice, at walking pace, in one tight bend. On narrow old streets they will touch more often, and then Follow me puts them down further on.
 - **Follow me was tested with made-up positions only,** never by someone walking or riding with a phone. In the tests it stayed on the right road for 95 to 100% of a town trip with ordinary GPS, and about 79% with poor GPS that reports no speed. Tall buildings, bridges over other roads and car parks will be harder. A browser stops sending positions when the phone is locked or shows another app; the car catches up when you come back.
 - **Live flights met the real feed only briefly.** The relay answered with real aircraft from adsb.fi on 30 December 2026, from a Supabase function in Singapore and in the US. The app itself was only tested with stand-in answers. adsb.lol and FlyItalyADSB were never tried. The relay's own address (`/`) shows what each feed last said.
 - The Starship placement on the globe uses `map.transform.getMatrixForModel()`, `isLocationOccluded()` and `map.style.projection.transitionState`. These are the calls MapLibre's own globe + three.js example uses, but they are not formally public. `craft.js` falls back to flat-map placement if a future version drops them.
@@ -517,6 +578,6 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 >
 > Photo view: [Sentinel-2 cloudless](https://s2maps.eu) by [EOX IT Services GmbH](https://eox.at) (contains modified Copernicus Sentinel data 2024), licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), so **this map is for non-commercial use**; for anything else, take a licence from EOX or change `PHOTO.satellite` in `src/photo/photostyle.js`. Blue Marble and city lights from [NASA GIBS](https://www.earthdata.nasa.gov/gibs), part of NASA's Earth Science Data and Information System (ESDIS). Elevation: [Tilezen terrain tiles](https://registry.opendata.aws/terrain-tiles/) on AWS Open Data ([sources](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)). Globe pictures: NASA Visible Earth and NASA SVS ([Blue Marble](https://visibleearth.nasa.gov/images/57730/the-blue-marble-land-surface-ocean-color-and-sea-ice/82679l), [topography](https://visibleearth.nasa.gov/images/73934/topography/84331l), [clouds](https://visibleearth.nasa.gov/images/57747/blue-marble-clouds/57749l), [city lights](https://visibleearth.nasa.gov/images/55167/earths-city-lights/55169l), [ocean](https://svs.gsfc.nasa.gov/3487)), collected in [franky-adl/threejs-earth](https://github.com/franky-adl/threejs-earth). The Utrecht test tiles come from an OpenStreetMap extract in the test data of [Valhalla](https://github.com/valhalla/valhalla). Polygon triangulation: [earcut](https://github.com/mapbox/earcut) (ISC). The `kit/` and `sky/` textures and the `life/` and `landmarks/` models were made for this project in Blender.
 >
-> [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and [three.js](https://github.com/mrdoob/three.js) (MIT) load from jsDelivr. So do, for driving only, [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, through [JoltPhysics.js](https://github.com/jrouwe/JoltPhysics.js) 1.1.2) and [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (Zlib, through [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js) 0.44.0, MIT). The ground while driving follows the method of [Terrain3D](https://github.com/TokisanGames/Terrain3D) (MIT); none of its code is used. The car and its sounds were made for this project. Time zones: [tz-lookup](https://github.com/photostructure/tz-lookup) 11.8.0 (CC0). For Real 3D only, [3DTilesRendererJS](https://github.com/NASA-AMMOS/3DTilesRendererJS) (Apache-2.0) 0.3.46.
+> [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) (BSD-3-Clause) and [three.js](https://github.com/mrdoob/three.js) (MIT) load from jsDelivr. So do, for driving only, [Jolt Physics](https://github.com/jrouwe/JoltPhysics) (MIT, through [JoltPhysics.js](https://github.com/jrouwe/JoltPhysics.js) 1.1.2), [FastNoise Lite](https://github.com/Auburn/FastNoiseLite) 1.1.1 (MIT) and [Recast Navigation](https://github.com/recastnavigation/recastnavigation) (Zlib, through [recast-navigation-js](https://github.com/isaac-mason/recast-navigation-js) 0.44.0, MIT). The ground while driving follows the method of [Terrain3D](https://github.com/TokisanGames/Terrain3D) (MIT); none of its code is used. The car, the buses and their sounds were made for this project. The buses are a fan's likeness of two model buses; the names and marks on them belong to their owners, and this project is not affiliated with or endorsed by them. [Effekseer](https://github.com/effekseer/Effekseer) (MIT) is kept in `assets/lib/effekseer` with its licence; the effects were made for this project. How people move: clips from the [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) by Quaternius (CC0), sampled with [ozz-animation](https://github.com/guillaumeblanc/ozz-animation) (MIT), which is not part of the site. Time zones: [tz-lookup](https://github.com/photostructure/tz-lookup) 11.8.0 (CC0). For Real 3D only, [3DTilesRendererJS](https://github.com/NASA-AMMOS/3DTilesRendererJS) (Apache-2.0) 0.3.46.
 >
 > Real 3D: Photorealistic 3D Tiles by Google, credited in that view, under Google's [terms](https://cloud.google.com/maps-platform/terms). Used with your own key.

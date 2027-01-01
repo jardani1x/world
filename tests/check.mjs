@@ -18,6 +18,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)),
     'follow',
     'flights',
     'real',
+    'unity',
   ],
   names = process.argv.slice(2);
 const run = (name) =>

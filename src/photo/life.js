@@ -3,13 +3,13 @@
 import { addLayer3d, focalPx, loadThree, removeLayer, sharedRenderer, takeOver } from '../gl.js';
 import { clamp, loadOnce, metresPerPx } from '../util.js';
 import { createSim } from './lifesim.js';
-import { loadModels, lodFor } from './models.js';
+import { loadModels, loadMoves, lodFor } from './models.js';
 import * as G from './lifeshaders.js';
 
 export const LIFE_LAYER = 'photo-life';
 const STRIDE = 18,
   VEHICLES = ['sedan', 'hatch', 'suv', 'van', 'truck', 'bus', 'bus2', 'motorbike'],
-  PEOPLE = ['man', 'woman', 'student'];
+  PEOPLE = ['man', 'woman', 'lady', 'student', 'runner'];
 const Z = { cars: 14.6, people: 15.8, birds: 14.4, planes: 9.6 };
 const TALL = {
   man: 1.75,
@@ -57,7 +57,8 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
       T = await loadThree();
       await city.load();
       if (city.C.state !== 'ready') throw new Error('the streets are not available');
-      models = await loadModels(T, base);
+      const [m, moves] = await Promise.all([loadModels(T, base), loadMoves(T, base)]);
+      models = m;
       scene = new T.Scene();
       const cu = city.U();
       U = {
@@ -80,6 +81,9 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
         tSh: { value: null },
         uShM: { value: new T.Matrix4() },
         uShK: { value: new T.Vector2(0, 0) },
+        tMoves: moves.tMoves,
+        uMoves: moves.uMoves,
+        uIdle: moves.uIdle,
       };
       const mk = (s, o) =>
           new T.ShaderMaterial({
@@ -125,6 +129,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
                 ? 8
                 : 80;
         sets[name] = m.index.map((index, lod) => level(name, m, cap, index, m.index[lod + 1] || index));
+        sets[name].fine = m.lods[0].tris > 1500;
       }
       function level(name, m, cap, index, rougher) {
         const data = new Float32Array(cap * STRIDE),
@@ -217,7 +222,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
     if (!sets[name] || fade < 0.12) return;
     const all = sets[name],
       far = Math.hypot(x - V.eye[0], y - V.eye[1], z - V.eye[2]),
-      s = all[lodFor((2 * size * all[0].scale * fpx * dots) / Math.max(far, 1))];
+      s = all[lodFor((2 * Math.abs(size) * all[0].scale * fpx * dots) / Math.max(far, 1), all.fine)];
     if (s.n >= s.cap) return;
     const d = s.data,
       i = s.n++ * STRIDE;
@@ -240,6 +245,8 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
     d[i + 16] = b[1];
     d[i + 17] = b[2];
   }
+  /** the doors of a bus are on the side of the pavement: where traffic keeps to the right it is drawn mirrored */
+  const kerb = (c) => (/^bus/.test(c.type) && c.T && !c.T.net.left ? -1 : 1);
   /** while driving: a vehicle between the camera and your car is left out, so it never hides the road */
   function veil(x, z, L) {
     const y = sim.S.player;
@@ -271,7 +278,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
         0,
         z,
         Math.atan2(o1.z - o2.z, o1.x - o2.x),
-        1,
+        kerb(c),
         0,
         c.brake ? 1 : 0,
         0,
@@ -290,7 +297,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
         c.y || 0.01,
         c.z,
         c.h,
-        1,
+        kerb(c),
         0,
         0,
         0,
@@ -312,8 +319,9 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
       const l = Math.hypot(hx, hz) || 1;
       hx /= l;
       hz /= l;
-      const h = Math.atan2(hz, hx);
-      put(a.type, x, 0, z, h, a.scale, a.phase, a.amp, a.seed, 0, 0, a.fade, 0, a.t1, a.t2);
+      const h = Math.atan2(hz, hx) + (a.veer || 0),
+        to = a.chat * 1.15; // the other one walks on the left
+      put(a.type, x, 0, z, h - to, a.scale, a.phase, a.amp, a.seed, 0, 0, a.fade, 0, a.t1, a.t2);
       const m = a.mate;
       if (m)
         put(
@@ -321,10 +329,10 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
           x + hx * m.dx + hz * m.dl,
           0,
           z + hz * m.dx - hx * m.dl,
-          h,
+          h + to,
           m.scale,
-          a.phase * (m.type === 'dog' ? 1.9 : 1) + 1.7,
-          a.amp,
+          m.phase,
+          m.amp,
           m.seed,
           0,
           0,

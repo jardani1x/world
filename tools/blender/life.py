@@ -4,7 +4,8 @@ Writes assets/photo/life/life.bin (all models in one file) and, with --sheet FIL
 Frame: x forward, y up, z right, metres. Every vertex carries a colour with a code in alpha (what the map may tint or
 light up) and a "limb" (what swings: legs and arms about a pivot, wings that flap, tails that wag).
 Codes: 0 fixed · 1 main tint · 2 second tint · 3 skin · 4 hair · 5 glass · 6 headlight · 7 tail light · 8 red lamp · 9 green lamp · 10 strobe · 11 lit cabin
-Limbs: 0 none · 1 swings fore and aft about (pivot x, pivot y) · 2 wing · 3 wags sideways about pivot x · 4 bobs with the step"""
+Limbs: 0 none · 1 swings fore and aft about (pivot x, pivot y) · 2 wing · 3 wags sideways about pivot x · 4 bobs with the step ·
+5 skin over two bones of tools/people/bones.py: (5, bone, other bone, how much of the other)"""
 
 import json
 import struct
@@ -13,13 +14,16 @@ import sys
 from common import *
 from mathutils import Vector, noise
 
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../people'))
+from bones import ANKLE, BALL, ELBOW, HIP, INDEX, KNEE, SHOULDER, WRIST
+
 M = {}
 CUR = []
 
 
 # ---------------------------------------------------------------- parts
 def emit(v, f, col, code=0, limb=(0, 0, 0, 0), smooth=True, bevel=0.0, colour=None):
-    """v in the map's frame; faces any winding (normals are fixed by Blender)"""
+    """v in the map's frame; faces any winding (normals are fixed by Blender); limb and colour may depend on the place"""
     me = bpy.data.meshes.new('p')
     me.from_pydata([(a, -c, b) for a, b, c in v], [], f)
     me.validate()
@@ -58,7 +62,7 @@ def emit(v, f, col, code=0, limb=(0, 0, 0, 0), smooth=True, bevel=0.0, colour=No
             c = m2.vertices[k].co
             P = (c.x, c.z, -c.y)
             q = colour(P) if colour else (col, code)
-            CUR.append((P, (n.x, n.z, -n.y), q[0], q[1], limb))
+            CUR.append((P, (n.x, n.z, -n.y), q[0], q[1], limb(P) if callable(limb) else limb))
     ev.to_mesh_clear()
     bpy.data.objects.remove(o)
     bpy.data.meshes.remove(me)
@@ -356,59 +360,121 @@ def _():
     box(3.13, 3.2, 0.45, 0.75, -1.0, 1.0, TRIM)
 
 
-def bus(L, H, bands, W=2.5):
+def bus(L, H, axles, decks, doors, grille, rake=0.14, W=2.55):
+    """a town bus, shaped like the ones you can drive (buses/): upright sides, a leaning round nose, dark bands with the panes in them.
+    axles: metres behind the nose · decks: [(low, high, [pane edges])] · doors: [(from, to)] on the side away from the traffic, which is
+    the left here; the map mirrors it where traffic keeps to the right"""
     h, hw = L / 2, W / 2
-    loft(
-        [
-            section(-h, 0.40, H - 0.10, hw - 0.10, 0.16),
-            section(-h + 0.14, 0.32, H, hw, 0.18),
-            section(h - 0.22, 0.32, H, hw, 0.18),
-            section(h, 0.42, H - 0.14, hw - 0.10, 0.16),
-        ],
-        (1, 1, 1),
-        1,
+    lean = lambda y: rake * max(0, y - 1) / (H - 1)
+
+    def ring(y, pull):
+        pts = []
+        for sx, sz, r in ((1, 1, 0.26), (-1, 1, 0.14), (-1, -1, 0.14), (1, -1, 0.26)):
+            for k in range(3):
+                a = math.pi / 4 * (k if sx * sz > 0 else 2 - k)
+                x = h - pull - r + r * math.cos(a)
+                z = hw - pull * 0.7 - r + r * math.sin(a)
+                pts.append((x - lean(y) if sx > 0 else -x, y, sz * z))
+        return pts
+
+    levels = ((0.30, 0.05), (0.46, 0), (1.0, 0), (H - 0.30, 0.02), (H - 0.10, 0.08), (H, 0.28))
+    loft([ring(*q) for q in levels], (1, 1, 1), 1)
+    side = lambda s, x0, x1, y0, y1, out, col, code=0: emit(
+        [(h - x, y, s * (hw + out)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))],
+        [(0, 1, 2, 3)],
+        col,
+        code,
+        smooth=False,
     )
-    box(-h + 0.3, h - 0.3, 0.33, 0.62, -hw - 0.005, hw + 0.005, (0.86, 0.87, 0.88), 2)
-    for y0, y1 in bands:
-        for s in (-1, 1):
-            box(
-                -h + 0.35,
-                h - 0.45,
-                y0,
-                y1,
-                min(s * (hw - 0.02), s * (hw + 0.012)),
-                max(s * (hw - 0.02), s * (hw + 0.012)),
-                GLASS,
-                11,
-            )
-            [
-                box(
-                    x - 0.035,
-                    x + 0.035,
-                    y0,
-                    y1,
-                    min(s * hw, s * (hw + 0.02)),
-                    max(s * hw, s * (hw + 0.02)),
-                    TRIM,
-                )
-                for x in np.arange(-h + 1.7, h - 1.2, 1.55)
-            ]
-        box(h - 0.05, h + 0.012, y0 - 0.25 if y0 < 1.5 else y0, y1, -hw + 0.22, hw - 0.22, GLASS, 5)
-        box(-h - 0.012, -h + 0.05, y0 + 0.1, y1, -hw + 0.35, hw - 0.35, GLASS, 5)
-    box(h - 0.03, h + 0.02, bands[-1][1] + 0.06, bands[-1][1] + 0.30, -0.75, 0.75, (0.95, 0.55, 0.10), 6)
-    [wheel(x, s * (hw + 0.005), 0.48, 0.3) for x in (-h * 0.52, h * 0.56) for s in (-1, 1)]
-    lamps(h - 0.04, -h + 0.04, 0.82, hw - 0.14, 0.09, 0.20)
-    box(-h * 0.2, h * 0.1, H, H + 0.16, -0.8, 0.8, (0.80, 0.81, 0.82), 0, bevel=0.05)
+
+    def face(z0, z1, y0, y1, out, col, code=0, back=False):
+        x = lambda y: -h - out if back else h - lean(y) + out
+        emit(
+            [(x(y), y, z) for z, y in ((z0, y0), (z1, y0), (z1, y1), (z0, y1))],
+            [(0, 1, 2, 3)],
+            col,
+            code,
+            smooth=False,
+        )
+
+    for s in (-1, 1):
+        side(s, 0.35, L - 0.2, 0.33, 0.56, 0.004, (0.86, 0.87, 0.88), 2)  # the stripe along the foot
+        for y0, y1, edges in decks:
+            side(s, edges[0] - 0.10, edges[-1] + 0.10, y0 - 0.08, y1 + 0.10, 0.006, TRIM)
+            for x0, x1 in zip(edges, edges[1:]):
+                side(s, x0 + 0.04, x1 - 0.04, y0, y1, 0.012, GLASS, 11)
+        for x in axles:
+            rod((h - x, 0.50, s * (hw - 0.2)), (h - x, 0.50, s * (hw + 0.010)), 0.60, 0.60, TRIM, n=14)
+            wheel(h - x, s * (hw + 0.022), 0.48, 0.3)
+        box(
+            h - lean(2) - 0.02,
+            h - lean(2) + 0.10,
+            H * 0.25 + 1.0,
+            H * 0.25 + 1.38,
+            *sorted((s * (hw - 0.02), s * (hw + 0.20))),
+            TRIM,
+        )
+    for x0, x1 in doors:
+        side(-1, x0, x1, 0.36, 2.30, 0.016, TRIM)
+        m = (x0 + x1) / 2
+        for a, b in ((x0 + 0.07, m - 0.04), (m + 0.04, x1 - 0.07)):
+            side(-1, a, b, 0.48, 2.18, 0.022, GLASS, 11)
+    # the face: windscreen, the sign over it, above that the window of the upper deck
+    w = hw - 0.20
+    top = decks[-1][1] + 0.12 if len(decks) > 1 else H - 0.14
+    face(-w, w, 0.92, top, 0.010, TRIM)
+    face(-w + 0.06, w - 0.06, 1.0, 2.18, 0.018, GLASS, 5)
+    sign = 2.52 if len(decks) > 1 else 2.56
+    face(-0.72, 0.72, sign - 0.11, sign + 0.13, 0.020, (0.95, 0.55, 0.10), 6)
+    if len(decks) > 1:
+        face(-w + 0.06, w - 0.06, 2.86, top - 0.06, 0.018, GLASS, 5)
+    for s in (-1, 1):
+        face(*sorted((s * 0.62, s * 1.02)), 0.58, 0.74, 0.016, LAMP, 6)
+        face(*sorted((s * 1.02, s * 1.17)), 0.80, 1.16 if len(decks) > 1 else 1.55, 0.014, TAIL, 7, back=True)
+    y0, y1, _ = decks[-1]
+    face(-w + 0.15, w - 0.15, y0 - 0.05, y1 + 0.02, 0.010, TRIM, back=True)
+    face(-w + 0.24, w - 0.24, y0 + 0.04, y1 - 0.06, 0.016, GLASS, 5, back=True)
+    for y in np.arange(*grille, 0.13):
+        face(-w + 0.1, w - 0.1, y, y + 0.08, 0.012, TRIM, back=True)
+    return h
 
 
 @model('bus')
 def _():
-    bus(11.6, 3.05, [(1.35, 2.45)])
+    edges = [2.05, 3.45, 4.85, 6.25, 7.75, 9.25, 10.45, 11.35]
+    h = bus(
+        11.95, 3.05, (2.65, 8.5), [(1.35, 2.35, edges)], [(0.55, 1.85), (5.65, 6.95)], (0.98, 1.30), rake=0.12
+    )
+    loft(
+        [
+            [(h - x, y, -z), (h - x, y, z)]
+            for x, y, z in ((1.6, 3.03, 1.0), (1.9, 3.23, 0.86), (4.6, 3.23, 0.86), (4.9, 3.03, 1.0))
+        ],
+        (0.30, 0.31, 0.33),
+        caps=False,
+        smooth=False,
+    )
+    for s in (-1, 1):
+        emit(
+            [(h - 1.6, 3.03, s), (h - 1.9, 3.23, s * 0.86), (h - 4.6, 3.23, s * 0.86), (h - 4.9, 3.03, s)],
+            [(0, 1, 2, 3)],
+            (0.05, 0.05, 0.055),
+            smooth=False,
+        )
 
 
 @model('bus2')
 def _():
-    bus(11.4, 4.35, [(1.30, 2.10), (2.95, 3.75)])
+    low, high = [2.0, 3.4, 4.8, 6.3, 7.6, 8.9, 10.2, 11.4], [0.75, 2.1, 3.6, 5.1, 6.6, 8.1, 9.6, 11.4]
+    bus(
+        12.0,
+        4.39,
+        (2.45, 7.9, 9.4),
+        [(1.32, 2.12, low), (3.02, 3.86, high)],
+        [(0.55, 1.85), (5.05, 6.35)],
+        (1.75, 2.35),
+        rake=0.20,
+    )
 
 
 @model('motorbike')
@@ -451,101 +517,275 @@ def _():
 
 
 # ---------------------------------------------------------------- people, 1.72 m
-def person(dress=False, hair_long=False, pack=False, cap=False):
-    skin, SH, TR = (1, 1, 1), 1, 2
-    for s in (-1, 1):
-        L = (1, 1.0 * s, 0, 0.90)
-        w = 0.088 * s
-        if dress:
-            rod((0, 0.62, w), (0, 0.09, w), 0.056, 0.038, skin, 3, 7, limb=L)
+def skin(first, *then):
+    """the bones a place hangs on, from the top down: skin('thigh.L', (0.58, 0.44, 'shin.L')) goes over from thigh to shin
+    between the heights 0.58 and 0.44"""
+
+    def at(p):
+        bone = first
+        for top, low, other in then:
+            t = min(1, max(0, (top - p[1]) / (top - low)))
+            if t <= 0:
+                break
+            if t < 1:
+                return (5, INDEX[bone], INDEX[other], t * t * (3 - 2 * t))
+            bone = other
+        return (5, INDEX[bone], INDEX[bone], 0)
+
+    return at
+
+
+def along(path, rings, n):
+    """ellipses at heights, each about where the path (joints, top first) runs there: (height, half depth, half width, dx, dz)"""
+    out = []
+    for y, rx, rz, *d in rings:
+        k = next((i for i in range(1, len(path) - 1) if y >= path[i][1]), len(path) - 1)
+        a, b = path[k - 1], path[k]
+        t = (a[1] - y) / (a[1] - b[1])
+        out.append(
+            ell_y(
+                y,
+                a[0] + (b[0] - a[0]) * t + (d[0] if d else 0),
+                rx,
+                rz,
+                n,
+                a[2] + (b[2] - a[2]) * t + (d[1] if len(d) > 1 else 0),
+            )
+        )
+    return out
+
+
+def person(top='jacket', legs='trousers', hair='short', pack=False, cap=False, slim=1.0):
+    """top: jacket (long sleeves, collar) | shirt (short sleeves) | dress; legs: trousers | bare | shorts; hair: short | long | tied"""
+    one, SH, TR, SK, HA = (1, 1, 1), 1, 2, 3, 4  # colours come from the map: shirt, trousers, skin, hair
+    dark = (0.10, 0.10, 0.11)
+    body = skin('chest', (1.22, 0.98, 'pelvis'))
+    for q, s in (('L', -1), ('R', 1)):
+        put = lambda j, s=s: (j[0], j[1], j[2] * s)
+        hip, knee, ankle, shoulder, elbow, wrist = map(put, (HIP, KNEE, ANKLE, SHOULDER, ELBOW, WRIST))
+        # ---- leg
+        path = [hip, knee, ankle]
+        leg = skin('pelvis', (1.00, 0.80, f'thigh.{q}'), (0.59, 0.43, f'shin.{q}'))
+        bare = [
+            (0.80, 0.076, 0.070), (0.68, 0.068, 0.063), (0.57, 0.056, 0.053), (0.52, 0.056, 0.052, 0.004), (0.47, 0.051, 0.048),
+            (0.38, 0.054, 0.049, -0.010), (0.30, 0.050, 0.045, -0.010), (0.18, 0.036, 0.034, -0.002), (0.085, 0.034, 0.030, 0.0),
+        ]  # fmt: skip
+        if legs == 'trousers':
+            loft(along(path, [
+                (0.965, 0.092, 0.062, 0.0, -0.012 * s), (0.88, 0.098, 0.082), (0.76, 0.088, 0.078), (0.64, 0.074, 0.068),
+                (0.56, 0.067, 0.062), (0.51, 0.068, 0.061, 0.004), (0.45, 0.062, 0.058), (0.34, 0.061, 0.057, -0.006),
+                (0.20, 0.056, 0.052, -0.002), (0.075, 0.060, 0.052, 0.006),
+            ], 9), one, TR, limb=leg)  # fmt: skip
         else:
-            rod((0, 0.93, w * 0.95), (0, 0.50, w), 0.092, 0.064, skin, TR, 8, limb=L)
-            rod((0, 0.52, w), (0, 0.08, w), 0.066, 0.050, skin, TR, 8, limb=L)
-        ball(
-            (0.045, 0.045, w),
-            (0.125, 0.048, 0.048),
-            (0.10, 0.10, 0.11) if not dress else (0.55, 0.42, 0.36),
-            0,
-            8,
-            4,
-            limb=L,
+            loft(along(path, bare if legs == 'bare' else bare[1:], 8), one, SK, limb=leg)
+            if legs == 'shorts':
+                loft(along(path, [
+                    (0.965, 0.092, 0.062, 0.0, -0.012 * s), (0.88, 0.098, 0.084), (0.74, 0.092, 0.084), (0.60, 0.086, 0.080),
+                ], 9), one, TR, limb=leg)  # fmt: skip
+        # ---- shoe: flat below, its tip on the toes
+        sole = lambda p, q=q: (
+            5,
+            INDEX[f'foot.{q}'],
+            INDEX[f'toe.{q}'],
+            min(1, max(0, (p[0] - BALL[0] + 0.025) / 0.05)),
         )
-        A = (1, -0.75 * s, 0, 1.40)
-        a = 0.205 * s
-        rod((0, 1.42, a * 0.93), (0.01, 1.16, a * 1.12), 0.058, 0.046, skin, SH, 7, limb=A)
-        rod((0.01, 1.17, a * 1.12), (0.06, 0.88, a * 1.16), 0.038, 0.030, skin, 3, 6, limb=A)
-        ball((0.07, 0.83, a * 1.16), (0.038, 0.055, 0.026), skin, 3, 6, 4, limb=A)
-    B = (4, 0, 0, 0)
-    if dress:
-        loft(
-            [
-                ell_y(0.60, 0, 0.20, 0.23, 12),
-                ell_y(0.80, 0, 0.165, 0.195, 12),
-                ell_y(1.04, 0, 0.105, 0.135, 12),
-                ell_y(1.28, 0.01, 0.125, 0.165, 12),
-                ell_y(1.42, 0, 0.085, 0.175, 12),
-                ell_y(1.47, 0, 0.050, 0.065, 12),
-            ],
-            skin,
-            SH,
-            limb=B,
+        z = (ankle[2] + BALL[2] * s) / 2
+        high = legs == 'bare' and top == 'dress'
+        shoe = [
+            (-0.078, 0.046, 0.026, 0.022), (-0.066, 0.046, 0.046, 0.034), (-0.020, 0.052, 0.052 if not high else 0.030, 0.038),
+            (0.040, 0.040, 0.040 if not high else 0.024, 0.044), (0.085, 0.030, 0.030, 0.047), (0.130, 0.022, 0.022, 0.042), (0.165, 0.014, 0.013, 0.024),
+        ]  # fmt: skip
+        loft([[(x, max(y, 0.0), w) for x, y, w in ell_x(x, y, ry, rz, 8, z)] for x, y, ry, rz in shoe],
+             dark if legs == 'trousers' else (0.42, 0.10, 0.09) if high else (0.72, 0.73, 0.75), 0, limb=sole)  # fmt: skip
+        # ---- arm
+        path = [shoulder, elbow, wrist]
+        arm = skin('chest', (1.455, 1.325, f'arm.{q}'), (1.19, 1.09, f'forearm.{q}'))
+        k = slim
+        sleeve = [
+            (1.436, 0.024, 0.024, 0.0, -0.046 * s), (1.424, 0.044, 0.038, 0.0, -0.028 * s), (1.395, 0.055, 0.047, 0.0, -0.010 * s), (1.33, 0.055, 0.048),
+            (1.21, 0.049, 0.045),
+        ]  # fmt: skip
+        lower = [(1.145, 0.045, 0.042), (1.10, 0.044, 0.041), (1.00, 0.041, 0.038), (0.905, 0.034, 0.031)]
+        if top == 'jacket':
+            loft(along(path, [(y, a * k, b * k, *d) for y, a, b, *d in sleeve + lower], 8), one, SH, limb=arm)
+            fore = [(0.925, 0.027, 0.023), (0.880, 0.026, 0.021)]
+        else:
+            loft(
+                along(
+                    path,
+                    [(y, a * k, b * k, *d) for y, a, b, *d in (sleeve if top == 'shirt' else sleeve[:4])],
+                    8,
+                ),
+                one,
+                SH,
+                limb=arm,
+            )
+            fore = [(1.37, 0.041, 0.038), (1.20, 0.039, 0.036), (1.14, 0.036, 0.035), (1.08, 0.038, 0.035), (0.98, 0.032, 0.029), (0.880, 0.025, 0.021)]  # fmt: skip
+        hand = [(0.855, 0.030, 0.018), (0.815, 0.036, 0.017, 0.002), (0.770, 0.033, 0.015, 0.0), (0.725, 0.024, 0.012, -0.006), (0.705, 0.012, 0.008, -0.010)]  # fmt: skip
+        loft(along(path, [(y, a * k, b * k, *d) for y, a, b, *d in fore] + hand, 7), one, SK, limb=arm)
+        rod(
+            (wrist[0] + 0.022, 0.850, wrist[2] - 0.004 * s),
+            (wrist[0] + 0.050, 0.785, wrist[2] - 0.010 * s),
+            0.0115,
+            0.0085,
+            one,
+            SK,
+            5,
+            limb=arm,
         )
+    # ---- trunk
+    if top == 'dress':
+        # the skirt goes some way with the leg that is under it
+        def skirt(p):
+            if p[1] > 0.99:
+                return body(p)
+            t = (0.99 - p[1]) / 0.26
+            side = min(1, abs(p[2]) / 0.06)
+            return (
+                5,
+                INDEX['pelvis'],
+                INDEX['thigh.L' if p[2] < 0 else 'thigh.R'],
+                min(0.93, t) * (0.45 + 0.55 * side),
+            )
+
+        rings = lambda *r: [ell_y(y, x, a, b, 16) for y, x, a, b in r]
+        waist = ((1.050, 0.003, 0.100, 0.136), (1.095, 0.004, 0.095, 0.127))
+        loft(rings(
+            (0.560, 0.008, 0.165, 0.222), (0.66, 0.006, 0.156, 0.212), (0.78, 0.0, 0.144, 0.196), (0.90, -0.004, 0.128, 0.176), (1.00, 0.0, 0.107, 0.147), waist[0],
+        ), one, SH, caps=False, limb=skirt)  # fmt: skip
+        loft(rings(*waist), (0.16, 0.11, 0.08), 0, caps=False, limb=skirt)
+        loft(rings(
+            waist[1], (1.17, 0.008, 0.102, 0.134), (1.27, 0.016, 0.118, 0.150), (1.36, 0.004, 0.102, 0.160), (1.405, -0.004, 0.086, 0.160),
+            (1.440, -0.005, 0.068, 0.120), (1.464, -0.004, 0.054, 0.066),
+        ), one, SH, caps=False, limb=skirt)  # fmt: skip
     else:
-        loft(
-            [
-                ell_y(0.86, 0, 0.118, 0.160, 12),
-                ell_y(1.00, 0, 0.115, 0.150, 12),
-                ell_y(1.28, 0.012, 0.130, 0.180, 12),
-                ell_y(1.41, 0, 0.095, 0.192, 12),
-                ell_y(1.475, 0, 0.055, 0.075, 12),
-            ],
-            skin,
-            SH,
-            limb=B,
-        )
-    rod((0, 1.45, 0), (0.012, 1.54, 0), 0.046, 0.044, skin, 3, 8, limb=B)
-    ball((0.018, 1.615, 0), (0.092, 0.118, 0.078), skin, 3, 12, 8, limb=B)
-    hair = (1, 1, 1)
+        loft([ell_y(y, x, a, b, 14) for y, x, a, b in (
+            (0.845, 0.0, 0.070, 0.085), (0.875, -0.004, 0.108, 0.150), (0.94, -0.006, 0.114, 0.160), (1.03, 0.0, 0.104, 0.146),
+        )], one, TR, limb=body)  # fmt: skip
+        fit = lambda y: 1 + (k - 1) * min(1, max(0, (y - 0.94) / 0.16))  # slim above the hips
+
+        def hang(p):
+            if p[1] > 0.985:
+                return body(p)
+            side = min(1, abs(p[2]) / 0.07)
+            return (
+                5,
+                INDEX['pelvis'],
+                INDEX['thigh.L' if p[2] < 0 else 'thigh.R'],
+                min(0.75, (0.985 - p[1]) / 0.16) * (0.25 + 0.75 * side) * (1 if p[0] > 0 else 0.45),
+            )
+
+        loft([ell_y(y, x, a * fit(y), b * fit(y), 14) for y, x, a, b in (
+            *(((0.865, -0.002, 0.132, 0.184), (0.91, -0.002, 0.131, 0.182)) if top == 'jacket' else ((0.930, -0.002, 0.127, 0.175),)), (0.985, -0.002, 0.127, 0.174), (1.06, 0.002, 0.120, 0.161), (1.16, 0.006, 0.122, 0.164),
+            (1.27, 0.010, 0.131, 0.176), (1.35, 0.004, 0.124, 0.184), (1.405, -0.005, 0.102, 0.180), (1.442, -0.008, 0.078, 0.134), (1.466, -0.007, 0.060, 0.076), (1.480, -0.006, 0.054, 0.060),
+        )], one, SH, limb=hang)  # fmt: skip
+        if top == 'jacket':  # collar, zip and the pockets' edges
+            loft([ell_y(y, x, a, b, 10) for y, x, a, b in ((1.455, -0.006, 0.068, 0.076), (1.500, -0.014, 0.067, 0.070), (1.500, -0.014, 0.058, 0.060), (1.462, -0.006, 0.056, 0.062))], one, SH, caps=False, limb=body)  # fmt: skip
+            strip = [(y, x + a * fit(y) + 0.003) for y, x, a in ((0.880, -0.002, 0.131), (0.985, -0.002, 0.127), (1.06, 0.002, 0.120), (1.16, 0.006, 0.122), (1.27, 0.010, 0.131), (1.35, 0.004, 0.122), (1.415, -0.006, 0.098))]  # fmt: skip
+            emit(
+                [(x, y, z) for y, x in strip for z in (-0.007, 0.007)],
+                [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(strip) - 1)],
+                dark,
+                0,
+                limb=body,
+            )
+    # ---- head
+    up = skin('head', (1.53, 1.47, 'chest'))
     loft(
         [
-            ell_y(
-                1.735 - 0.125 * (1 - math.cos(t)),
-                -0.012 - 0.012 * t,
-                0.102 * math.sin(max(t, 0.12)),
-                0.090 * math.sin(max(t, 0.12)),
-                12,
-            )
-            for t in (0, 0.45, 0.9, 1.35)
+            ell_y(y, x, r, r, 8)
+            for y, x, r in ((1.45, -0.006, 0.054), (1.50, -0.002, 0.050), (1.56, 0.008, 0.050))
         ],
-        hair,
-        4,
-        limb=B,
+        one,
+        SK,
+        limb=up,
     )
-    if hair_long:
+    head = [
+        (1.508, 0.050, 0.018, 0.022), (1.520, 0.046, 0.038, 0.036), (1.548, 0.030, 0.064, 0.053), (1.580, 0.018, 0.081, 0.065), (1.615, 0.010, 0.093, 0.072),
+        (1.655, 0.004, 0.100, 0.076), (1.690, 0.000, 0.096, 0.074), (1.722, -0.004, 0.078, 0.061), (1.740, -0.006, 0.045, 0.036), (1.746, -0.006, 0.010, 0.008),
+    ]  # fmt: skip
+    loft([ell_y(y, x, a, b, 12) for y, x, a, b in head], one, SK, limb=up)
+    emit(
+        [(0.094, 1.640, 0), (0.098, 1.592, -0.013), (0.098, 1.592, 0.013), (0.121, 1.598, 0)],
+        [(0, 1, 3), (0, 3, 2), (1, 2, 3), (0, 2, 1)],
+        one,
+        SK,
+        limb=up,
+    )  # nose
+    for s in (-1, 1):
+        ball((0.002, 1.620, 0.074 * s), (0.018, 0.028, 0.009), one, SK, 6, 4, limb=up)  # ear
+        ball(
+            (0.0875, 1.634, 0.030 * s), (0.008, 0.0065, 0.0125), (0.035, 0.025, 0.02), 0, 6, 4, limb=up
+        )  # eye
+        box(0.088, 0.099, 1.651, 1.656, 0.016 * s, 0.045 * s, one, HA, limb=up)  # brow
+    box(0.083, 0.0965, 1.5625, 1.5685, -0.020, 0.020, (0.30, 0.12, 0.10), 0, limb=up)  # mouth
+
+    # ---- hair: a shell over the skull that leaves the face free
+    def shell(low, out, n=14):
+        """low(angle): how far down it reaches there; angle 0 is the forehead"""
+        ring = []
+        for i in range(n):
+            a = 6.2832 * i / n
+            ring.append((a, low(abs(a if a < math.pi else a - 2 * math.pi))))
+        skull = [(y, x, a, b) for y, x, a, b in head]
+
+        def at(a, y):
+            k = next((i for i in range(1, len(skull)) if skull[i][0] >= y), len(skull) - 1)
+            p, q = skull[k - 1], skull[k]
+            t = (y - p[0]) / (q[0] - p[0])
+            x, rx, rz = (p[j] + (q[j] - p[j]) * t for j in (1, 2, 3))
+            return (
+                x + (rx + out) * math.cos(a),
+                y + out * 0.9 * max(0, (y - 1.66) / 0.08),
+                (rz + out) * math.sin(a),
+            )
+
+        rows = [[at(a, low + (1.742 - low) * t) for a, low in ring] for t in (0, 0.35, 0.65, 0.88, 1)]
         loft(
             [
-                ell_y(1.64, -0.055, 0.055, 0.082, 8),
-                ell_y(1.50, -0.070, 0.045, 0.080, 8),
-                ell_y(1.38, -0.085, 0.028, 0.060, 8),
+                [
+                    (x - (out + 0.006) * math.cos(a), y, z - (out + 0.006) * math.sin(a))
+                    for (x, y, z), (a, _) in zip(rows[0], ring)
+                ],
+                *rows,
             ],
-            hair,
-            4,
-            limb=B,
+            one,
+            HA,
+            limb=up,
         )
+
     if cap:
-        loft(
-            [
-                ell_y(1.665, 0, 0.104, 0.092, 10),
-                ell_y(1.725, -0.005, 0.085, 0.075, 10),
-                ell_y(1.750, -0.005, 0.03, 0.03, 10),
-            ],
-            skin,
-            TR,
-            limb=B,
-        )
-        box(0.08, 0.19, 1.660, 1.675, -0.07, 0.07, skin, TR, limb=B)
+        loft([ell_y(y, x, a, b, 12) for y, x, a, b in ((1.668, 0.0, 0.108, 0.085), (1.705, -0.002, 0.105, 0.083), (1.738, -0.006, 0.082, 0.064), (1.757, -0.008, 0.035, 0.028))], one, TR, limb=up)  # fmt: skip
+        loft([[(0.085 + 0.095 * math.cos(t) * r, 1.672 - 0.008 * r + dy, 0.072 * math.sin(t) * (0.9 + 0.1 * r)) for t in [(-1 + 2 * i / 6) * 1.5708 for i in range(7)]] for r, dy in ((0.15, 0), (1, 0), (1, 0.006), (0.15, 0.006))], one, TR, limb=up)  # fmt: skip
+        shell(lambda a: 1.668 if a < 1.3 else 1.60 if a < 2 else 1.565, 0.006)
+    elif hair == 'short':
+        shell(lambda a: 1.698 if a < 0.7 else 1.660 if a < 1.2 else 1.622 if a < 1.7 else 1.560, 0.011)
+    else:
+        shell(lambda a: 1.694 if a < 0.7 else 1.625 if a < 1.2 else 1.560 if a < 1.7 else 1.530, 0.013)
+    if hair == 'long':
+        fall = skin('head', (1.50, 1.40, 'chest'))
+        loft([ell_y(y, x, a, b, 9) for y, x, a, b in ((1.655, -0.062, 0.048, 0.074), (1.57, -0.072, 0.046, 0.084), (1.47, -0.088, 0.040, 0.088), (1.36, -0.112, 0.030, 0.080), (1.30, -0.116, 0.014, 0.058))], one, HA, limb=fall)  # fmt: skip
+    elif hair == 'tied':
+        tail = skin('head', (1.50, 1.38, 'chest'))
+        loft([ell_y(y, x, a, b, 7) for y, x, a, b in ((1.690, -0.108, 0.020, 0.022), (1.665, -0.128, 0.027, 0.028), (1.58, -0.138, 0.028, 0.030), (1.48, -0.135, 0.022, 0.026), (1.41, -0.130, 0.008, 0.010))], one, HA, limb=tail)  # fmt: skip
     if pack:
-        box(-0.27, -0.10, 1.02, 1.42, -0.14, 0.14, (0.16, 0.20, 0.30), 0, 0.04, limb=B)
+        C = skin('chest')
+        box(-0.285, -0.125, 1.03, 1.43, -0.145, 0.145, (0.16, 0.20, 0.30), 0, 0.045, limb=C)
+        box(-0.315, -0.280, 1.07, 1.24, -0.105, 0.105, (0.13, 0.16, 0.25), 0, 0.015, limb=C)
+        for s in (-1, 1):
+            strap = [
+                (-0.13, 1.40),
+                (-0.06, 1.462),
+                (0.02, 1.470),
+                (0.090, 1.425),
+                (0.128, 1.34),
+                (0.140, 1.25),
+                (0.128, 1.13),
+                (0.05, 1.07),
+                (-0.12, 1.06),
+            ]
+            z = [0.085, 0.090, 0.092, 0.096, 0.098, 0.102, 0.120, 0.170, 0.140]
+            emit([(x, y, (w + d) * s) for (x, y), w in zip(strap, z) for d in (-0.020, 0.020)], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(8)], (0.10, 0.12, 0.18), 0, limb=C)  # fmt: skip
 
 
 @model('man')
@@ -555,12 +795,22 @@ def _():
 
 @model('woman')
 def _():
-    person(dress=True, hair_long=True)
+    person(top='dress', legs='bare', hair='long', slim=0.86)
+
+
+@model('lady')
+def _():
+    person(hair='tied', slim=0.90)
 
 
 @model('student')
 def _():
-    person(pack=True, cap=True)
+    person(top='shirt', pack=True, cap=True, slim=0.96)
+
+
+@model('runner')
+def _():
+    person(top='shirt', legs='shorts', hair='short', slim=0.94)
 
 
 # ---------------------------------------------------------------- four legs
@@ -1048,6 +1298,12 @@ def pack():
         rec['l'][:, 1] = np.round(L[:, 1] * 1000)
         rec['l'][:, 2] = np.round(L[:, 2] / S * 32767)
         rec['l'][:, 3] = np.round(L[:, 3] / S * 32767)
+        skin = (
+            L[:, 0] == 5
+        )  # two bones in one number, how much of the second, and the scale: the bones count in metres
+        rec['l'][skin, 1] = L[skin, 1] + 16 * L[skin, 2]
+        rec['l'][skin, 2] = np.round(L[skin, 3] * 32767)
+        rec['l'][skin, 3] = round(S * 1000)
         u, inv = np.unique(rec, return_inverse=True)
         inv = inv.reshape(-1)
         assert len(u) < 65536
@@ -1104,7 +1360,9 @@ def sheet(path):
         'motorbike': (0.03, 0.03, 0.035),
         'man': (0.10, 0.22, 0.42),
         'woman': (0.62, 0.22, 0.24),
+        'lady': (0.14, 0.30, 0.28),
         'student': (0.80, 0.78, 0.70),
+        'runner': (0.85, 0.35, 0.05),
         'dog': (0.45, 0.26, 0.11),
         'cat': (0.50, 0.24, 0.08),
         'cow': (0.80, 0.77, 0.72),
@@ -1119,7 +1377,9 @@ def sheet(path):
         'bus2': (0.86, 0.86, 0.86),
         'bird': (0.05, 0.05, 0.05),
         'man': (0.07, 0.08, 0.12),
+        'lady': (0.07, 0.08, 0.12),
         'student': (0.10, 0.12, 0.18),
+        'runner': (0.03, 0.03, 0.04),
         'truck': (0.78, 0.78, 0.78),
         'motorbike': (0.10, 0.45, 0.25),
         'airliner': (0.75, 0.75, 0.78),

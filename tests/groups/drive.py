@@ -5,6 +5,10 @@ import re
 from groups.driving import DV, ROAD, begin, frames
 from harness import check, idle, mean_lum, new_net, node_checks, open_page, shot
 
+# 16 m from a wall, straight at it
+# towards a wall 16 m away, from a place with room around it, also for the camera behind
+AT_WALL = "(() => { const d = __w.drive, st = d.D.streets, c = d.car.now, b = 16, near = st.cells(c.x, c.z, 90).map(st.solids).flatMap((s) => { const o = []; for (let i = 0; i < s.walls.length; i += 7) o.push(s.walls.slice(i, i + 7)); return o; }).filter((w) => Math.hypot(w[2] - w[0], w[3] - w[1]) > 7).map((w) => ({ x: (w[0] + w[2]) / 2, z: (w[1] + w[3]) / 2, nx: w[4], nz: w[5] })).filter((w) => d.D.ph.clear(w.x + w.nx * b, d.heightAt(w.x, w.z) + 1, w.z + w.nz * b, -w.nx * (b - 0.5), 0, -w.nz * (b - 0.5)) > 0.99 && st.room(w.x + w.nx * b, w.z + w.nz * b, -w.nx, -w.nz, 3.5, 2) && d.D.ph.clear(w.x + w.nx * b, d.heightAt(w.x, w.z) + 2, w.z + w.nz * b, w.nx * 8, 3, w.nz * 8) > 0.99); const w = near[0]; d.D.ph.place(w.x + w.nx * b, w.z + w.nz * b, -w.nx, -w.nz, 19); return near.length; })()"
+
 
 def run(browser):
     node_checks('drive')
@@ -173,13 +177,13 @@ def run(browser):
     page.keyboard.up('a')
     check('drive: touching the wheel gives it back to you', not ev('__w.drive.D.auto'))
     cams = []
-    for _ in range(3):
+    for _ in range(4):
         page.keyboard.press('c')
         frames(page, 2)
         cams.append(ev("__w.photo.city.C.drive.cam.y - __w.drive.car.now.y"))
     check(
-        'drive: C goes through three views: high, bonnet, behind',
-        cams[0] > 3 and cams[1] < 1.2 and 0.8 < cams[2] < 3.2,
+        'drive: C goes through four views: high, bonnet, driver’s seat, behind',
+        cams[0] > 3 and cams[1] < 1.2 and 0.4 < cams[2] < 0.7 and 0.8 < cams[3] < 3.2,
         [round(v, 2) for v in cams],
     )
     walls = []
@@ -200,8 +204,51 @@ def run(browser):
         all(w[0] > 0.999 and w[1] > 1.2 for w in walls),
         [[round(x, 2) for x in w] for w in walls],
     )
+    # against a wall at 19 m/s, as seen from high up: sparks, glass and dust
+    page.keyboard.press('c')
+    ev('__w.photo.life.sim.S.cars.forEach((c) => { c.off_ = true; })')
+    fx0 = ev("({ ...__w.drive.D.fx.F, asked: !!window.gl })")
+    ev(AT_WALL)
+    for _ in range(50):
+        h0 = ev('__w.drive.D.hits')
+        frames(page, 1, False, True)
+        if ev('__w.drive.D.hits') > h0:
+            break
+    ev(
+        "(() => { const fx = __w.drive.D.fx, d = fx.draw; window.__px = []; fx.draw = (gl, ...a) => { const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, n = W * H * 4, p = new Uint8Array(n), q = new Uint8Array(n); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, p); const r = d(gl, ...a); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, q); let warm = 0, any = 0, lo = 255; for (let i = 0; i < n; i += 4) { if (q[i] - p[i] > 35 && q[i] > q[i + 2] + 30) warm++; if (Math.abs(q[i] - p[i]) > 6) any++; lo = Math.min(lo, q[i + 3]); } if (r) __px.push([warm, any, lo, gl.getError()]); return r; }; })()"
+    )
+    frames(page, 3)
+    shot(page, '55_drive_crash')
+    fx1 = ev('({ ...__w.drive.D.fx.F, px: __px, left: __w.drive.D.fx.left() })')
+    check(
+        'drive: off the road the ground is uneven (FastNoise Lite), and the car’s springs feel it',
+        ev(
+            '(() => { const P = __w.drive.D.ph.P, h = Array.from({ length: 50 }, (_, i) => P.rough(i, 3)); return Math.max(...h) > 0.01 && Math.min(...h) < -0.01; })()'
+        ),
+    )
+    check(
+        'drive: a crash throws sparks, glass and dust (Effekseer), on the map’s own canvas and without leaving a hole or an error in it',
+        fx0['state'] == 'ready'
+        and not fx0['asked']
+        and fx1['played'] >= fx0['played'] + 2
+        and fx1['alive'] >= 2
+        and fx1['px']
+        and max(q[0] for q in fx1['px']) > 8
+        and max(q[1] for q in fx1['px']) > 400
+        and all(q[2] == 255 and q[3] == 0 for q in fx1['px']),
+        (fx0, fx1),
+    )
+    for _ in range(3):  # round to the view from behind
+        page.keyboard.press('c')
     page.keyboard.press('r')
-    frames(page, 5, False)
+    ev('__w.drive.D.manualDt = 0.25')
+    frames(page, 14)
+    ev('__w.drive.D.manualDt = 1 / 30')
+    check(
+        'drive: what flew about is gone again after a few seconds',
+        ev('__w.drive.D.fx.F.alive') == 0,
+        ev('__w.drive.D.fx.F'),
+    )
     ev("document.querySelector('[data-theme-pref=dark]').click()")
     page.wait_for_function(
         "__w.styleReady() && __w.photo.city.C.look === 'night' && !!__w.map.getLayer('drive-car')",
@@ -253,6 +300,7 @@ def run(browser):
     net['real'] = True
     bctx, page, errs, net = open_page(browser, ctx=bctx, url=f'{DV}#view={ROAD}', net=net)
     page.route('**/jolt-physics@**', lambda q: q.abort())
+    page.route('**/effekseer.wasm*', lambda q: q.abort())
     st = begin(page)
     m1 = page.inner_text('#status')
     page.unroute('**/jolt-physics@**')
@@ -264,6 +312,24 @@ def run(browser):
             "!document.body.classList.contains('driving') && document.getElementById('drive').hidden"
         ),
         m1,
+    )
+    st = begin(page)
+    frames(page, 30, False)
+    ev = page.evaluate
+    page.wait_for_function("__w.drive.D.fx.F.state !== 'loading'", timeout=60000)
+    ev(AT_WALL)
+    frames(page, 50, False)
+    plain = ev(
+        '({ ...__w.drive.D.fx.F, hits: __w.drive.D.hits, err: __w.drive.D.error, on: __w.drive.D.state })'
+    )
+    check(
+        'drive: without the effects library the drive goes on, with simpler puffs',
+        st == 'on'
+        and plain['state'] == 'failed'
+        and plain['hits']
+        and plain['on'] == 'on'
+        and not plain['err'],
+        plain,
     )
     bctx.close()
 

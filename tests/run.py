@@ -19,7 +19,7 @@ from playwright.sync_api import sync_playwright
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import CHROME, check, results
 
-GROUPS = 'map fresh theme location news snap speedo photo facades life drive follow flights mobile faults real landmarks sun'.split()
+GROUPS = 'map fresh theme location news snap speedo photo facades life drive follow buses flights mobile faults real landmarks sun'.split()
 
 
 def main(names):

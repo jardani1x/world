@@ -13,8 +13,8 @@ export const BODY = {
   suv: 4.7,
   van: 5.1,
   truck: 6.5,
-  bus: 11.6,
-  bus2: 11.4,
+  bus: 11.95,
+  bus2: 12,
   motorbike: 2.1,
 };
 const FLEET = {
@@ -50,7 +50,8 @@ const TAXI = {
     HK: [[0.45, 0.02, 0.02]],
     any: [[0.7, 0.7, 0.68]],
   },
-  BUS = { SG: [0.24, 0.48, 0.1], HK: [0.55, 0.06, 0.05], EU_N: [0.5, 0.03, 0.03], any: [0.72, 0.74, 0.76] };
+  BUS = { SG: [0.27, 0.55, 0.04], HK: [0.55, 0.06, 0.05], EU_N: [0.5, 0.03, 0.03], any: [0.72, 0.74, 0.76] },
+  STRIPE = [0.6, 0.03, 0.03]; // along the foot of a silver city bus
 const SHIRT = [
     [0.8, 0.79, 0.76],
     [0.04, 0.045, 0.06],
@@ -116,6 +117,9 @@ const weighted = (w, r) => {
   }
   return Object.keys(w)[0];
 };
+
+/** metres that one round of steps carries a person of full size: as `retarget.py` measured it on the movements */
+export const ROUND = { walk: 1.457, jog: 2.303 };
 
 export function createSim({ seed = 7 } = {}) {
   const rnd = mulberry(seed),
@@ -409,7 +413,8 @@ export function createSim({ seed = 7 } = {}) {
     while (i < PAINT.length - 1 && (t -= PAINT[i][3]) > 0) i++;
     let p = PAINT[i];
     if (taxi) p = pickOf(TAXI[g.T.region] || TAXI.any, rnd());
-    if (/^bus/.test(type)) p = BUS[g.T.region] || BUS.any;
+    const silver = type === 'bus' && g.T.region === 'SG' && rnd() < 0.5;
+    if (/^bus/.test(type)) p = (!silver && BUS[g.T.region]) || BUS.any;
     if (type === 'van' || type === 'truck') p = rnd() < 0.7 ? PAINT[0] : p;
     return Object.assign(g, {
       id: uid++,
@@ -431,7 +436,9 @@ export function createSim({ seed = 7 } = {}) {
               ],
               rnd(),
             )
-          : [0.74, 0.75, 0.76],
+          : silver
+            ? STRIPE
+            : [0.74, 0.75, 0.76],
       prev: null,
       next: null,
       end: '',
@@ -604,6 +611,14 @@ export function createSim({ seed = 7 } = {}) {
   }
 
   /* ---------------- people ---------------- */
+  /** moves the legs on so that a foot on the ground stays where it is: gait 0 stands, 1 walks, 2 jogs */
+  const stepOn = (phase, d, gait, scale) =>
+    gait < 0.02
+      ? phase
+      : phase +
+        (d * 6.28319) /
+          ((gait < 1 ? gait : 2 - gait) * ROUND.walk + Math.max(0, gait - 1) * ROUND.jog) /
+          scale;
   const side = (g, s) => E(g, 5) & (s * (g.dir ? -1 : 1) > 0 ? F.LEFT : F.RIGHT),
     walkable = (g) => !!(E(g, 5) & (F.LEFT | F.RIGHT));
   function footing(g, a) {
@@ -640,15 +655,19 @@ export function createSim({ seed = 7 } = {}) {
     footing(a, a);
     a.side = a.s;
     const kid = rnd() < 0.1,
-      type = weighted({ man: 42, woman: 40, student: 18 }, rnd()),
+      jogs = !kid && E(a, 5) & F.PATH ? rnd() < 0.12 : !kid && rnd() < 0.03,
+      type = jogs ? 'runner' : weighted({ man: 40, woman: 18, lady: 24, student: 18 }, rnd()),
       dress = () => ({ t1: pickOf(SHIRT, rnd()), t2: pickOf(TROUSER, rnd()) });
     Object.assign(a, {
       id: uid++,
       type,
-      scale: kid ? 0.62 + rnd() * 0.15 : (type === 'woman' ? 0.93 : 1) * (0.94 + rnd() * 0.12),
+      scale: kid
+        ? 0.62 + rnd() * 0.15
+        : (type === 'woman' || type === 'lady' ? 0.93 : 1) * (0.94 + rnd() * 0.12),
       d: rnd() * len(a),
       v: 0,
-      pace: (1.05 + rnd() * 0.5) * (kid ? 0.9 : 1),
+      pace: jogs ? 2.5 + rnd() * 0.7 : (1.05 + rnd() * 0.5) * (kid ? 0.9 : 1),
+      top: jogs ? 2 : 1, // the gait at that pace
       ...dress(),
       seed: rnd(),
       turn: 2.6,
@@ -658,12 +677,15 @@ export function createSim({ seed = 7 } = {}) {
       fade: 0,
       phase: rnd() * 6,
       amp: 0,
+      chat: 0, // how far two who stopped have turned to each other
       rest: 0,
     });
-    const m = rnd();
+    const m = jogs ? 1 : rnd();
     if (kid || m < 0.16)
       a.mate = {
-        type: rnd() < 0.5 ? 'woman' : 'man',
+        type: pickOf(['woman', 'lady', 'man', 'man'], rnd()),
+        phase: a.phase + 1.7,
+        amp: 0,
         scale: 0.93 + rnd() * 0.1,
         ...dress(),
         seed: rnd(),
@@ -673,6 +695,8 @@ export function createSim({ seed = 7 } = {}) {
     else if (m < 0.25)
       a.mate = {
         type: 'dog',
+        phase: a.phase + 1.7,
+        amp: 0,
         scale: 0.7 + rnd() * 0.6,
         t1: pickOf(COAT.dog, rnd()),
         t2: [0, 0, 0],
@@ -685,18 +709,36 @@ export function createSim({ seed = 7 } = {}) {
   function walk(dt) {
     for (const a of S.people) {
       if (!a.next && !a.end) pickWalk(a);
+      const m = a.mate,
+        two = m && m.type !== 'dog';
       if (a.rest > 0) a.rest -= dt;
-      else if (rnd() < dt * 0.006) a.rest = 3 + rnd() * 9;
+      else if (a.top < 2 && rnd() < dt * (two ? 0.012 : 0.006)) a.rest = two ? 8 + rnd() * 16 : 3 + rnd() * 9;
       const v = a.rest > 0 ? 0 : a.pace;
       a.v += (v - a.v) * Math.min(1, dt * 4);
+      if (a.v < 0.01) a.v = 0;
       a.d += a.v * dt;
-      a.phase += (a.v * dt * 4.1) / a.scale;
-      a.amp = a.v / a.pace;
+      const gait = (a.v / a.pace) * a.top;
+      a.phase = stepOn(a.phase, a.v * dt, gait, a.scale);
+      a.amp = gait;
+      if (two) {
+        // two who have stopped turn to each other, and talk by turns
+        a.chat = clamp(a.chat + (a.rest > 1 && a.v < 0.1 ? dt : -dt) * 1.6, 0, 1);
+        const his = clamp(0.5 + 2 * Math.sin(S.t * 0.8 + a.seed * 40), 0, 1) * a.chat;
+        m.phase = stepOn(m.phase, a.v * dt, gait, m.scale);
+        a.amp = a.chat > 0 ? -his : gait;
+        m.amp = a.chat > 0 ? his - a.chat : gait;
+      } else if (m) {
+        m.phase += (a.v * dt * 7.8) / m.scale;
+        m.amp = Math.min(1, gait);
+      }
       a.fade = Math.min(1, a.fade + dt * 1.4);
       const L = len(a);
-      if (S.player || a.ox) {
+      if (S.player || a.ox || a.oz || a.veer) {
         pose(a, a.d, O1);
+        const bx = a.ox || 0,
+          bz = a.oz || 0;
         aside(a, O1.x, O1.z, dt, 3.6);
+        dodge(a, (a.ox || 0) - bx, (a.oz || 0) - bz, dt);
       }
       if (a.end === 'edge' && L - a.d < 2) {
         a.fade -= dt * 3;
@@ -727,6 +769,35 @@ export function createSim({ seed = 7 } = {}) {
         }
       }
     }
+  }
+
+  /** whoever gets out of the way runs there, and does not glide: turned to where it goes, with steps as long as that takes */
+  function dodge(a, dx, dz, dt) {
+    const far = Math.hypot(dx, dz),
+      v = Math.min(4, far / dt);
+    let to = 0;
+    if (v > 0.4) {
+      const x = O1.hx * a.v + (dx / far) * v,
+        z = O1.hz * a.v + (dz / far) * v,
+        speed = Math.hypot(x, z),
+        gait = Math.min(1, speed / 1.4) + clamp((speed - 1.5) / 1.2, 0, 1);
+      to = Math.atan2(O1.hx * z - O1.hz * x, O1.hx * x + O1.hz * z);
+      if (gait > a.amp) {
+        const more = Math.max(0, speed - a.v) * dt,
+          m = a.mate;
+        a.amp = gait;
+        a.phase = stepOn(a.phase, more, gait, a.scale);
+        if (m && m.type === 'dog') {
+          m.amp = 1;
+          m.phase += (more * 7.8) / m.scale;
+        } else if (m) {
+          m.amp = gait;
+          m.phase = stepOn(m.phase, more, gait, m.scale);
+        }
+      }
+    }
+    a.veer = (a.veer || 0) + (to - (a.veer || 0)) * Math.min(1, dt * 9);
+    if (!to && Math.abs(a.veer) < 0.02) a.veer = 0;
   }
 
   /** keeps a person or an animal clear of your car: they step out of its way early, and are never inside its outline */

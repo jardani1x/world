@@ -36,16 +36,37 @@ cubes with window textures as final assets for buildings viewed at close range."
 - Repaired on the way: walls around courtyards looked into the house instead of the yard; where the map has two buildings in one place (a row of shops and the flats over it) the lower wall is left out (`covered`), or both show through each other.
 - Repaired on the way: on hills the ground's own mesh was never drawn (`uClip` was not a number), so whatever reached below the street showed through it.
 
+- `unity/`: a whole town (Utrecht) as a Unity 6.7 / URP project; `unity/README.md` says how it works and what was tested. **Never opened in Unity**: no editor in the cloud session. `tools/unity/export.mjs` makes towns (`houses.mjs` guesses heights and roofs: the map knows 44 of 19,790 in Utrecht), `kit.mjs` converts `assets/photo/arch` and must run again after `modules.py`; `src/photo/citygen.js` has properties beginning with `_` for it, which the site never sets. Order on the ground: bare ground, land cover (`kit.cover`), water, roads (`kit.paint`); `GCUT` in a `.city` file is where the roads begin. Tests: `tests/unity_check.mjs`, `dotnet test tools/unity/tests`.
+- To look at the Unity project without Unity: compile its shaders with DXC against the render pipeline's source on GitHub, SPIRV-Cross to GLSL, and draw the buffers that the C# code makes. Paint the sky magenta to find holes: that showed gaps between window leaves (also on the site, repaired in `parts.py`) and roofs without an underside.
+
+### Ten repositories the owner named (reviewed 2027-01-01)
+
+- In use before: Jolt Physics, Recast Navigation, meshoptimizer, Material Maker; Terrain3D's method in `src/drive/relief.js`.
+- New: **Effekseer** (`tools/effects/` → `assets/drive/fx/`, `src/drive/fx.js`), **ozz-animation** (`tools/people/` → `assets/photo/life/moves.bin`, skinning in `src/photo/lifeshaders.js`), **FastNoise Lite** (`src/drive/rough.js`, felt but not drawn).
+- Left out: Voxel Tools (a module for Godot only) and bgfx (would replace three.js and MapLibre).
+- Effects draw in the car layer's turn; afterwards unbind the vertex array and call three's `resetState`. The map's camera hides its rotation in the projection matrix: `unturn()` splits it, or sprites lie flat.
+- People: `ROUND` in `lifesim.js` must match `stride` in `moves.bin` (tested). After a change to `bones.py` run `life.py`, `optimise.mjs life` and `retarget.py`; `retarget.py` needs the samples of `tools/people/sample.cpp`.
+
+### Buses, and the driver's seat (2027-01-01)
+
+- The owner sent ten photos of two model buses and asked for both in Blender, as a vehicle for Follow me, with a driver's seat view. **The photos are not in the repo and must not be:** they show a home. Signs say “WORLD 3D”, number plates are blank. The liveries carry real names and marks: see the credits in `README.md`.
+- `tools/blender/buses/` (`models.py` shapes, `body.py` the kit, `livery.py` the painted sheet) → `node tools/models/optimise.mjs bus OUT` → `assets/drive/bus.glb`, `bus2.glb`. Light indoors comes from its own rays (`light` in `__main__.py`): Blender's bake to vertex colours left whole walls black, reason never found.
+- `src/drive/vehicles.js` holds everything that differs between the car and the buses. Drawings of buses begin at the nose, the car's in the middle (`from`). Jolt: anti-roll bars above about 30,000 throw the vehicle into the air.
+- `src/drive/carview.js`: `choose(name)` fetches and swaps, and the one asked for last wins (a bus still on its way when you stop must not end up in the next drive); `dash` turns the steering wheel (`steer_*` in the GLB) and the needles; the car's dials are a shader (`GAUGE`), a bus has a painted face. `SEAT` in `chase.js` is the fourth view.
+- Buses in the traffic come from `bus()` in `life.py`; `kerb` in `src/photo/life.js` mirrors them where people drive on the right, so their doors face the pavement. The ones you drive are not mirrored: the writing on them would be too.
+- Tests: “the buses” in `drive_check.mjs`, “bus” in `follow_check.mjs`, group `buses`.
+
 ### Known gaps of the close-up view
 
 - Measured only with software graphics: a rebuild takes 3–12 ms, a street 0.3–0.7 million triangles and 100–220 draw calls. The limits in `F` are guesses until someone tries a real graphics card and a phone.
 - The change from rough to fine parts is a jump, not a fade. Parts on walls throw no shadow beyond their own cell. Round walls stay flat.
 - A low building in front of a higher one by 0.35 to 0.5 m still lets the balconies of the higher one stick through its wall. The check allows 1 in 10,000 bays of walls in the same place.
 - Two shops at a corner share the space behind it: from one you can see the other's shelves.
-- Without heights (their server does not answer), a thin pale line lies across the horizon while driving: the map's own terrain is about a metre too high. It was there before.
+- Repaired: without heights (their server does not answer within 14 s) a pale strip lay across the houses while driving. It was the map's own ground; `bare()` in `src/drive/index.js` takes it off and `stop()` puts it back.
 
 ### After that
 
+- First: open `unity/` in a real editor, repair what shows up, then measure speed. Unity's own shader compiler (FXC on Windows) has not seen the shaders.
 - `building.py`: whole buildings from a footprint with a Geometry Nodes group that places the cells (points along each wall, Instance on Points, Pick Instance), exported as GLB with LOD0–2, `UCX_` collision boxes and packed textures → `library/buildings/`; `library/README.md`.
 - Photo materials: Poly Haven and ambientCG (CC0) were not reachable from the cloud session. Replace the maps of `surfaces.py` layer by layer, keep the packing (divide albedo by its mean), then bake again with `kit.py`.
 - Measure speed on a real graphics card and a phone, then set the limits in `F`.

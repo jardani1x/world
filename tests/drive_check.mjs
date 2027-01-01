@@ -10,12 +10,17 @@ import * as C from '../src/photo/citygen.js';
 import { decodeTile } from '../src/photo/vt.js';
 import * as life from '../src/photo/lifenet.js';
 import { createSim } from '../src/photo/lifesim.js';
-import { createPhysics, loadJolt, CAR } from '../src/drive/physics.js';
+import { createPhysics, loadJolt } from '../src/drive/physics.js';
+import { VEHICLES } from '../src/drive/vehicles.js';
 import { createStreets, frameAt } from '../src/drive/streets.js';
 import { createMesh, createPilot } from '../src/drive/nav.js';
 import { plan, relief, GRID, CELL } from '../src/drive/relief.js';
 import { createSound } from '../src/drive/sound.js';
-const HERE = path.dirname(fileURLToPath(import.meta.url)),
+import { EFFECTS, PICTURES, litWhite, unturn } from '../src/drive/fx.js';
+import { clamp } from '../src/util.js';
+import { createRough, HUMP } from '../src/drive/rough.js';
+const CAR = VEHICLES.car,
+  HERE = path.dirname(fileURLToPath(import.meta.url)),
   V = path.join(HERE, '..', 'vendor'),
   say = (n, ok, d = '') => console.log(JSON.stringify([`drive: ${n}`, !!ok, d])),
   f1 = (v) => +v.toFixed(1),
@@ -23,6 +28,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)),
 const J = await loadJolt(
   (await import(pathToFileURL(`${V}/jolt-physics@1.1.2/package/dist/jolt-physics.wasm-compat.js`))).default,
 );
+const { default: Noise } = await import(pathToFileURL(`${V}/fastnoise-lite@1.1.1/package/FastNoiseLite.js`));
 const core = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rc-')), 'core.mjs');
 fs.writeFileSync(
   core,
@@ -152,6 +158,23 @@ const runner =
     Math.abs(p.clear(0, 1, 40, 0, 0, 40) - 0.5) < 0.01 && p.clear(0, 1, 40, 0, 0, -40) === 1,
     [p.clear(0, 1, 40, 0, 0, 40), p.clear(0, 1, 40, 0, 0, -40)],
   );
+  {
+    const a = hits.find((h) => h.kind === 'wall').at;
+    say(
+      'a crash says where it happened and which way is out of the wall: there the sparks fly',
+      Math.abs(a.z - 60) < 0.4 && Math.abs(a.x) + Math.abs(a.wx) < CAR.halfW + 0.1 && a.nz < -0.95,
+      a,
+    );
+    // along the same wall, almost sideways on
+    p.place(-20, 58.6, 1, 0.06, 15);
+    set({ steer: 0.3, throttle: 0.4 });
+    let rubs = 0;
+    go(1.2, () => {
+      if (p.P.rub && p.P.t - p.P.rub.t < 0.3 && Math.abs(c.now.z + p.P.rub.oz - 60) < 0.7) rubs++;
+    });
+    say('a car that slides along a wall says so for as long as it does', rubs > 24, rubs);
+    set({});
+  }
   p.dropCell('w');
   const other = { id: 7, x: 0, z: 40, hx: 0, hz: 1, v: 0, L: 4.6, W: 1.8, H: 1.5 };
   p.place(0, 0, 0, 1);
@@ -191,6 +214,103 @@ const runner =
 }
 function P0(p) {
   return p.P.still.size;
+}
+
+/* ---------------- the buses ---------------- */
+{
+  const bad = [];
+  for (const [k, K] of Object.entries(VEHICLES)) {
+    for (const q in VEHICLES.car) if (!(q in K)) bad.push(`${k}: no ${q}`);
+    if (Math.abs(K.nose - K.tail - K.L) > 0.15) bad.push(`${k}: its ends are not its length apart`);
+    if (!fs.existsSync(path.join(HERE, `../assets/drive/${K.file}.glb`))) bad.push(`${k}: no drawing`);
+    const [x, y, z] = K.camera.seat;
+    if (Math.abs(x) > K.halfW || y < 0.9 || y > K.H || z > K.nose || z < K.tail)
+      bad.push(`${k}: nobody sits there`);
+    if (K.hull.some(([, y, , , h, , r]) => y - h + K.rest < 0.25 || r > h))
+      bad.push(`${k}: it scrapes the road`);
+  }
+  say('the car and the buses: whatever one of them tells, the others tell too', !bad.length, bad);
+}
+for (const k of ['bus2', 'bus']) {
+  const K = VEHICLES[k],
+    name = `the ${K.name.toLowerCase()}`,
+    hits = [],
+    p = createPhysics(J, { vehicle: K, onHit: (h) => hits.push(h) });
+  p.ground(0, 0);
+  const c = p.spawn(0, 0, 0, 1),
+    go = runner(p),
+    set = (o) => Object.assign(c.input, { throttle: 0, brake: 0, steer: 0, hand: 0 }, o);
+  let lo = 9,
+    hi = 0;
+  go(4, (t) => {
+    if (t < 2) return;
+    lo = Math.min(lo, c.now.y);
+    hi = Math.max(hi, c.now.y);
+  });
+  const sit = Math.max(
+    ...c.now.w.map((w) => Math.abs(w.p[1] + c.now.y - K.wheelR)),
+    Math.abs(c.now.y - K.rest) / 2,
+  );
+  say(
+    `${name} stands still on its wheels, at the height it is drawn`,
+    c.touch.every(Boolean) && hi - lo < 0.002 && sit < 0.02,
+    { y: f2(c.now.y), 'wheels off by': f2(sit), moves: +(hi - lo).toFixed(4) },
+  );
+  set({ throttle: 1 });
+  const t = go(30, () => c.speed < 13.89);
+  go(40);
+  const top = c.speed * 3.6;
+  p.place(0, 0, 0, 1, 13.89);
+  go(0.1);
+  set({ brake: 1 });
+  const z0 = c.now.z;
+  go(12, () => c.fwd > 0.3);
+  const d = c.now.z - z0;
+  say(
+    `${name} is as slow as a bus: 0 to 50 in 7 to 14 s, no faster than 100, and it stops from 50 in 13 to 24 m`,
+    t > 7 && t < 14 && top > 85 && top < 101 && d > 13 && d < 24 && Math.abs(c.now.x) < 1,
+    { 's to 50': f1(t), 'top km/h': f1(top), 'm to stop': f1(d) },
+  );
+  const turns = [];
+  for (const v of [3, 8, 14, 20, 26]) {
+    p.place(0, 0, 0, 1, v);
+    set({});
+    go(0.5);
+    let up = 1,
+      a = Math.atan2(c.f[0], c.f[2]),
+      turned = 0,
+      way = 0;
+    go(6, () => {
+      set({ throttle: clamp((v - c.fwd) * 0.5, 0, 1), steer: 1 });
+      up = Math.min(up, c.upright);
+      const b = Math.atan2(c.f[0], c.f[2]);
+      turned += Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+      way += c.speed / 60;
+      a = b;
+    });
+    turns.push({ kmh: Math.round(v * 3.6), up: f2(up), radius: f1(way / turned) });
+  }
+  say(
+    `${name} gets round a corner, and slides before it would tip over`,
+    turns.every((q) => q.up > 0.95) && turns[0].radius < 11,
+    turns,
+  );
+  p.destroy();
+  const q = createPhysics(J, { vehicle: K, heightAt: (x) => x * 0.12 });
+  q.ground(0, 0);
+  const s = q.spawn(0, 0, 1, 0),
+    climb = runner(q);
+  climb(3);
+  const x0 = s.now.x;
+  climb(4);
+  const rolled = Math.abs(s.now.x - x0);
+  s.input.throttle = 0.8;
+  climb(6);
+  say(`${name} holds on a hill of 12 in 100, and climbs it`, rolled < 0.1 && s.now.x - x0 > 12, {
+    rolled: f2(rolled),
+    climbed: f1(s.now.x - x0),
+  });
+  q.destroy();
 }
 
 /* ---------------- hills ---------------- */
@@ -415,13 +535,17 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
     );
   }
   // the self-driver in the real car, among real walls and trunks; after: seconds to go on once it says it is there
-  const drive = (x, z, hx, hz, l, T, until = () => false, after = 0) => {
+  const drive = (x, z, hx, hz, l, T, until = () => false, after = 0, vehicle = CAR) => {
     const hits = [],
-      ph = createPhysics(J, { surfaceAt: st.surface, onHit: (h) => h.kind !== 'ground' && hits.push(h) }),
+      ph = createPhysics(J, {
+        vehicle,
+        surfaceAt: st.surface,
+        onHit: (h) => h.kind !== 'ground' && hits.push(h),
+      }),
       done = new Set();
     ph.ground(x, z);
     const c = ph.spawn(x, z, hx, hz),
-      pilot = createPilot({ mesh });
+      pilot = createPilot({ mesh, vehicle });
     pilot.follow(l);
     let t = 0,
       off = 0,
@@ -456,6 +580,7 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
       off: f1(off),
       kmh: Math.round(top * 3.6),
       hits: hits.length,
+      hard: f1(Math.max(0, ...hits.map((h) => h.speed))),
       stuck: pilot.P.tries,
       end: f1(Math.hypot(c.now.x - l[l.length - 1].x, c.now.z - l[l.length - 1].z)),
       last: f2(c.speed),
@@ -505,6 +630,46 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
     tries >= 3 && back >= tries - 1,
     `${back} of ${tries} (and ${shut} yards with no way out)`,
   );
+  // the same in a bus: it needs more room than a car, so first of all a place to stand
+  {
+    let n = 0,
+      tight = 0,
+      far = 0;
+    const { L, W } = VEHICLES.bus2;
+    for (let x = -700; x <= 700; x += 70)
+      for (let z = -700; z <= 700; z += 70) {
+        const r = st.spot(x, z, 60);
+        if (!r) continue;
+        const q = st.berth(r, r.d, n % 2 ? 1 : -1, VEHICLES.bus2);
+        n++;
+        if (!st.room(q.x, q.z, q.hx, q.hz, L / 2, W / 2)) tight++;
+        if (Math.hypot(q.x - r.x, q.z - r.z) > 35) far++;
+      }
+    say(
+      'a bus is put down where it has room, close to where it was wanted',
+      n > 100 && tight < n * 0.05 && !far,
+      {
+        places: n,
+        tight,
+        far,
+      },
+    );
+  }
+  for (const [k, x0, z0, x1, z1] of [
+    ['bus2', 0, 0, 520, 420],
+    ['bus', 100, 700, -300, -380],
+  ]) {
+    const a = st.spot(x0, z0, 300),
+      b = st.road(x1, z1, 300, (k) => k >= 2),
+      way = st.way(a, 0, b),
+      l = st.lineOf(way.edges, a, way.whole ? b : null, 0, VEHICLES[k].bend[0]),
+      q = drive(l[0].x, l[0].z, a.hx, a.hz, l, 400, undefined, 2, VEHICLES[k]);
+    say(
+      `the self-driver takes the ${VEHICLES[k].name.toLowerCase()} through ${Math.round(l[l.length - 1].s)} m of town`,
+      q.state === 'there' && q.hits <= 1 && q.hard < 1.5 && q.off < 5 && q.end < 9,
+      q,
+    );
+  }
   const turns = createPilot();
   turns.follow(line);
   const first = turns.turn();
@@ -559,7 +724,9 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
   );
   say('no motorbikes about while you drive', bikes === 0 && !sim.S.cars.some((c) => c.type === 'motorbike'));
   let near = 1e9,
-    passed = 0;
+    passed = 0,
+    ran = 0,
+    glides = 0;
   const o = {};
   sim.S.cars = [];
   for (let k = 0; k < 60; k++) {
@@ -575,8 +742,14 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
       you.z += (you.hz * you.v) / 30;
       sim.S.cx = you.x;
       sim.S.cz = you.z;
+      const was = new Map(sim.S.people.map((q) => [q, [q.ox || 0, q.oz || 0]]));
       sim.step(1 / 30);
       for (const q of sim.S.people) {
+        const w0 = was.get(q);
+        if (w0 && Math.hypot((q.ox || 0) - w0[0], (q.oz || 0) - w0[1]) * 30 > 1) {
+          ran++;
+          if (q.amp < 0.6) glides++;
+        }
         sim.pose(q, q.d, o);
         const dx = o.x + (q.ox || 0) - you.x,
           dz = o.z + (q.oz || 0) - you.z,
@@ -594,6 +767,11 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
     passed > 20 && near > you.W / 2 + 0.2,
     `${passed} close passes, nearest ${f2(near)} m from the middle of the car`,
   );
+  // the odd one is pushed back just as fast as they were walking on, and stands
+  say('whoever steps aside does so with their legs: nobody glides', ran > 100 && glides < ran / 1000, {
+    ran,
+    glides,
+  });
   sim.S.player = null;
   for (let t = 0; t < 8; t += 0.1) sim.step(0.1);
   say(
@@ -601,6 +779,96 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
     sim.S.people.every((q) => Math.hypot(q.ox || 0, q.oz || 0) < 0.05),
     Math.max(...sim.S.people.map((q) => Math.hypot(q.ox || 0, q.oz || 0))),
   );
+}
+
+/* ---------------- uneven ground ---------------- */
+{
+  /** drives straight on at a steady speed and measures how the body shakes */
+  const ride = (kind, rough, kmh, move = 0) => {
+    const p = createPhysics(J, { surfaceAt: () => kind, rough });
+    p.ground(0, 0);
+    const c = p.spawn(0, 0, 0, 1),
+      go = runner(p),
+      want = kmh / 3.6,
+      hold = () =>
+        Object.assign(c.input, { throttle: clamp((want - c.fwd) * 0.5, 0, 1), brake: 0, steer: 0, hand: 0 });
+    p.place(0, 0, 0, 1, want);
+    go(3, hold);
+    if (move) p.shift(-c.now.x, -c.now.z);
+    const was = [c.now.y],
+      up = [],
+      tilt = [];
+    let low = 1,
+      hops = 0,
+      most = 0;
+    go(8, () => {
+      hold();
+      was.push(c.now.y);
+      const n = was.length;
+      if (n > 2) up.push((was[n - 1] - 2 * was[n - 2] + was[n - 3]) * 3600);
+      const [a, b, d, w] = c.now.q;
+      tilt.push((2 * (a * w - b * d) * 180) / Math.PI);
+      low = Math.min(low, c.upright);
+      if (!c.touch.some(Boolean)) hops++;
+      most = Math.max(most, ...c.bump.map(Math.abs));
+    });
+    const rms = (l) => {
+        const m = l.reduce((x, y) => x + y, 0) / l.length;
+        return Math.sqrt(l.reduce((x, y) => x + (y - m) ** 2, 0) / l.length);
+      },
+      o = { up: f2(rms(up)), tilt: f2(rms(tilt)), low: f2(low), hops, kmh: f1(c.fwd * 3.6), most: f2(most) };
+    p.destroy();
+    return o;
+  };
+  const rough = createRough(Noise),
+    road = ride('road', rough, 50),
+    flat = ride('road', null, 50),
+    grass = ride('off', rough, 50),
+    slow = ride('off', rough, 15),
+    smooth = ride('off', null, 50);
+  say(
+    'grass shakes the car, a road does not: FastNoise Lite’s humps go through the springs',
+    grass.up > 1 && grass.up > 8 * smooth.up && grass.tilt > 0.3 && road.up === flat.up && road.most === 0,
+    { road, grass, smooth },
+  );
+  say(
+    'but it stays on its wheels, and slowly it is a gentle ride',
+    grass.low > 0.97 && grass.hops < 10 && grass.up < 4 && slow.up < 0.6 * grass.up && grass.kmh > 40,
+    { slow },
+  );
+  let most = 0,
+    jump = 0,
+    sum = 0;
+  for (let i = 0; i < 20000; i++) {
+    const h = rough(i * 0.05, 7);
+    most = Math.max(most, Math.abs(h));
+    sum += h;
+    jump = Math.max(jump, Math.abs(rough(i * 0.05 + 0.05, 7) - h));
+  }
+  say(
+    'the humps are a few centimetres high, without steps, and level on the whole',
+    most <= HUMP && most > HUMP / 2 && jump < 0.008 && Math.abs(sum / 20000) < 0.004,
+    { most: f2(most), jump: +jump.toFixed(4), mean: +(sum / 20000).toFixed(4) },
+  );
+  {
+    const p = createPhysics(J, { surfaceAt: () => 'off', rough });
+    p.ground(0, 0);
+    const c = p.spawn(0, 0, 0, 1),
+      go = runner(p);
+    p.place(0, 0, 0, 1, 10);
+    go(3);
+    const before = [...c.bump];
+    p.shift(-c.now.x, -c.now.z);
+    p.ground(0, 0);
+    p.step(1 / 60 + 1e-9);
+    const step = Math.max(...c.bump.map((b, k) => Math.abs(b - before[k])));
+    say(
+      'when the middle of the drive moves, the humps stay where they are',
+      step < 0.012,
+      f2(step * 100) + ' cm',
+    );
+    p.destroy();
+  }
 }
 
 /* ---------------- sounds ---------------- */
@@ -682,3 +950,71 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
   say('the engine glides through its loops at an even loudness', ok && blend(rows, 1800)[1800] === 1);
 }
 process.exit(0);
+
+/* ---------------- what flies off the car ---------------- */
+{
+  const dir = path.join(HERE, '..', 'assets', 'drive', 'fx'),
+    there = fs.readdirSync(dir).sort(),
+    want = [...EFFECTS.map((n) => `${n}.efkefc`), ...PICTURES.map((n) => `${n}.png`)].sort(),
+    asks = new Set();
+  let whole = true;
+  for (const n of EFFECTS) {
+    const b = fs.readFileSync(path.join(dir, `${n}.efkefc`));
+    whole &&= b.toString('latin1', 0, 4) === 'EFKE' && b.includes('BIN_') && b.includes('EDIT');
+    for (const m of b.toString('utf16le', b.length % 2).matchAll(/([a-z]+)\.png/g)) asks.add(m[1]);
+    for (const m of b.toString('utf16le').matchAll(/([a-z]+)\.png/g)) asks.add(m[1]);
+  }
+  say(
+    'every effect is there, can be opened in the Effekseer editor, and finds its pictures',
+    String(there) === String(want) && whole && asks.size > 3 && [...asks].every((n) => PICTURES.includes(n)),
+    [there.length, [...asks]],
+  );
+  const day = litWhite([0.5, 0.55, 0.62], [3, 2.8, 2.5], 0.78),
+    night = litWhite([0.02, 0.025, 0.04], [0.05, 0.06, 0.09], 1.12),
+    lamps = litWhite([0.02, 0.025, 0.04], [0.05, 0.06, 0.09], 1.12, 1);
+  say(
+    'smoke is white by day, dim by night and warm under street lamps',
+    Math.min(...day) > 190 && Math.max(...night) < 110 && lamps[0] > lamps[2] && lamps[0] > night[0] + 30,
+    { day, night, lamps },
+  );
+  // a camera that looks south-east and a little down, with its turn inside the projection, as the map gives it
+  const mul = (A, B) => {
+      const o = new Array(16).fill(0);
+      for (let c = 0; c < 4; c++)
+        for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[r + 4 * c] += A[r + 4 * k] * B[k + 4 * c];
+      return o;
+    },
+    f = [0.6, -0.48, 0.64],
+    l = Math.hypot(f[0], f[2]),
+    x = [-f[2] / l, 0, f[0] / l],
+    y = [x[1] * -f[2] - x[2] * -f[1], x[2] * -f[0] - x[0] * -f[2], x[0] * -f[1] - x[1] * -f[0]],
+    R = [x[0], y[0], -f[0], 0, x[1], y[1], -f[1], 0, x[2], y[2], -f[2], 0, 0, 0, 0, 1],
+    [n, far, w, h] = [0.5, 900, 1.3, 1.9],
+    P = [w, 0, 0, 0, 0, h, 0, 0, 0, 0, -(far + n) / (far - n), -1, 0, 0, (-2 * far * n) / (far - n), 0],
+    Pi = [
+      1 / w,
+      0,
+      0,
+      0,
+      0,
+      1 / h,
+      0,
+      0,
+      0,
+      0,
+      0,
+      (far - n) / (-2 * far * n),
+      0,
+      0,
+      -1,
+      (far + n) / (2 * far * n),
+    ],
+    Rt = [R[0], R[4], R[8], 0, R[1], R[5], R[9], 0, R[2], R[6], R[10], 0, 0, 0, 0, 1],
+    u = unturn(mul(P, R), mul(Rt, Pi)),
+    off = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  say(
+    'the camera turn is taken out of the map projection exactly, so smoke faces the viewer',
+    off(u.R, R) < 1e-6 && off([...u.P], P) < 1e-5,
+    [off(u.R, R), off([...u.P], P)],
+  );
+}

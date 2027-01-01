@@ -8,7 +8,7 @@ def run(browser):
     LF = f'{BASE}/index.html?debug&sun=off&look=photo'
     CROSS = '18.60/52.07138/5.12204/300.0/58'
     READY = "__w.photo.life.L.state==='ready' && __w.photo.city.C.grow===1 && !__w.photo.city.busy && __w.photo.life.sim.S.cars.length>20 && __w.photo.life.L.frames>6"
-    SEEN = "(() => { const L = __w.photo.life, d = L.L.drawn, n = (...k) => k.reduce((a, b) => a + (d[b] || 0), 0); return { state: L.L.state, error: L.L.error, cars: n('sedan', 'hatch', 'suv', 'van', 'truck', 'bus', 'bus2', 'motorbike'), people: n('man', 'woman', 'student'), birds: n('bird'), planes: n('airliner'), tris: L.L.info && L.L.info.triangles, calls: L.L.info && L.L.info.calls, frames: L.L.frames }; })()"
+    SEEN = "(() => { const L = __w.photo.life, d = L.L.drawn, n = (...k) => k.reduce((a, b) => a + (d[b] || 0), 0); return { state: L.L.state, error: L.L.error, cars: n('sedan', 'hatch', 'suv', 'van', 'truck', 'bus', 'bus2', 'motorbike'), people: n('man', 'woman', 'lady', 'student', 'runner'), birds: n('bird'), planes: n('airliner'), tris: L.L.info && L.L.info.triangles, calls: L.L.info && L.L.info.calls, frames: L.L.frames }; })()"
     net = new_net()
     net['real'] = True
     ctx, page, errs, net = open_page(browser, 1280, 800, url=f'{LF}#view={CROSS}', net=net)
@@ -23,8 +23,8 @@ def run(browser):
     )
     check(
         'life: what is far away is drawn with rougher copies, not with every triangle',
-        # in full, a car has about 700 triangles and a person 900, and each is drawn twice: itself and its shadow
-        s['tris'] < 0.4 * 2 * (700 * s['cars'] + 900 * s['people']),
+        # in full, a car has about 700 triangles and a person 2,200, and each is drawn twice: itself and its shadow
+        s['tris'] < 0.3 * 2 * (700 * s['cars'] + 2200 * s['people']),
         (s['tris'], s['cars'], s['people']),
     )
     check(

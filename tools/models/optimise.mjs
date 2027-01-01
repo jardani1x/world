@@ -4,11 +4,12 @@
 
      node tools/models/optimise.mjs starship SOURCE.glb    → assets/starship.glb and assets/starship-far.glb
      node tools/models/optimise.mjs car      SOURCE.glb    → assets/drive/car.glb
+     node tools/models/optimise.mjs bus      FOLDER        → assets/drive/bus.glb and bus2.glb
      node tools/models/optimise.mjs life     SOURCE.bin    → assets/photo/life/life.bin
      node tools/models/optimise.mjs landmark NAME_raw.glb  → assets/photo/landmarks/NAME.glb
      node tools/models/optimise.mjs arch FOLDER            → every FAMILY_raw.bin in it → assets/photo/arch/FAMILY.bin
 
-   The sources are what Blender wrote (tools/blender/drivecar.py, life.py, landmarks.py), or for the Starship the file of its author. */
+   The sources are what Blender wrote (tools/blender/drivecar.py, buses, life.py, landmarks.py), or for the Starship the file of its author. */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,15 +38,17 @@ function thin(doc, error) {
         pos = new Float32Array(prim.getAttribute('POSITION').getArray()),
         nor = new Float32Array(prim.getAttribute('NORMAL').getArray()),
         uv = prim.getMaterial()?.getBaseColorTexture() && prim.getAttribute('TEXCOORD_0'),
+        tone = prim.getAttribute('COLOR_0'),
         n = pos.length / 3,
-        k = uv ? 5 : 3,
+        k = uv ? 5 : tone ? 6 : 3,
         att = new Float32Array(n * k);
       for (let i = 0; i < n; i++) {
         att.set(nor.subarray(i * 3, i * 3 + 3), i * k);
         if (uv) att.set(uv.getElement(i, []), i * k + 3);
+        else if (tone) att.set(tone.getElement(i, []).slice(0, 3), i * k + 3);
       }
       const size = MeshoptSimplifier.getScale(pos, 3) * node.getWorldScale()[0],
-        weights = uv ? [0.5, 0.5, 0.5, 1, 1] : [0.5, 0.5, 0.5];
+        weights = uv ? [0.5, 0.5, 0.5, 1, 1] : tone ? [0.5, 0.5, 0.5, 1, 1, 1] : [0.5, 0.5, 0.5];
       const [out] = MeshoptSimplifier.simplifyWithAttributes(
         index,
         pos,
@@ -67,7 +70,7 @@ function thin(doc, error) {
   }
   return `${before} → ${after} triangles`;
 }
-async function pack(doc, file, bits = 14) {
+async function pack(doc, file, bits = 14, more = {}) {
   await doc.transform(
     prune({
       propertyTypes: [
@@ -80,7 +83,7 @@ async function pack(doc, file, bits = 14) {
       ],
     }),
     dedup(),
-    meshopt({ encoder: MeshoptEncoder, level: 'high', quantizePosition: bits, quantizeNormal: 10 }),
+    meshopt({ encoder: MeshoptEncoder, level: 'high', quantizePosition: bits, quantizeNormal: 10, ...more }),
   );
   fs.writeFileSync(file, await io.writeBinary(doc));
 }
@@ -164,6 +167,51 @@ function compact(index, pos) {
   return [I, new Float32Array(out)];
 }
 
+/* The buses, in metres: the painted parts get their picture sheet (colour, relief, gloss). Blender made the rough copy of the body. */
+async function bus(dir) {
+  for (const name of ['bus2', 'bus']) {
+    const src = path.join(dir, `${name}_raw.glb`);
+    if (!fs.existsSync(src)) continue;
+    const doc = await open(src),
+      root = doc.getRoot(),
+      picture = (kind) =>
+        doc
+          .createTexture(kind)
+          .setMimeType('image/png')
+          .setImage(fs.readFileSync(path.join(dir, `${name}_${kind}.png`))),
+      sheet = doc
+        .createMaterial('sheet')
+        .setBaseColorTexture(picture('colour'))
+        .setNormalTexture(picture('normal'))
+        .setMetallicRoughnessTexture(picture('orm'));
+    for (const node of root.listNodes())
+      if (/_(livery|led|dial|screenlit)$/.test(node.getName()))
+        for (const p of node.getMesh().listPrimitives()) p.setMaterial(sheet);
+    const rough = await open(src);
+    thin(rough, 0.02);
+    const what = thin(doc, 0.001);
+    for (const node of rough.getRoot().listNodes()) {
+      const end = /^(front|rear)_tyre$/.exec(node.getName())?.[1];
+      if (!end) continue;
+      const from = node.getMesh().listPrimitives()[0],
+        [index, pos] = compact(from.getIndices().getArray(), from.getAttribute('POSITION').getArray()),
+        acc = (type, a) => doc.createAccessor().setType(type).setArray(a).setBuffer(root.listBuffers()[0]),
+        prim = doc
+          .createPrimitive()
+          .setIndices(acc('SCALAR', index))
+          .setAttribute('POSITION', acc('VEC3', pos));
+      root
+        .listScenes()[0]
+        .addChild(doc.createNode(`cast_${end}`).setMesh(doc.createMesh(end).addPrimitive(prim)));
+    }
+    const sharp = (await import('sharp')).default;
+    await doc.transform(textureCompress({ encoder: sharp, targetFormat: 'webp', quality: 92 }));
+    const file = path.join(ASSETS, `drive/${name}.glb`);
+    await pack(doc, file, 14, { quantizeTexcoord: 14, quantizeColor: 8 });
+    console.log(kb(file), what);
+  }
+}
+
 /* ---------------- traffic, people, animals, aircraft: life.bin ---------------- */
 /* in and out: "LIFE", length of a JSON head, the head, data. In: each model's vertices (24 bytes: position, normal, colour, limb) and
    triangles, plain. Out (version 2): the same, packed by meshoptimizer, and three lists of triangles over one set of vertices:
@@ -197,7 +245,8 @@ function life(src) {
         att[8 * k + q] = raw.readInt8(k * STRIDE + 8 + q) / 127;
         att[8 * k + 3 + q] = raw[k * STRIDE + 12 + q] / 255;
         att[8 * k + 6] = raw[k * STRIDE + 15]; // which tint or lamp
-        att[8 * k + 7] = raw.readInt16LE(k * STRIDE + 16); // which limb
+        const limb = raw.readInt16LE(k * STRIDE + 16); // which limb; of people, which bone
+        att[8 * k + 7] = limb === 5 ? 5 + (raw.readInt16LE(k * STRIDE + 18) & 15) / 8 : limb;
       }
     const reach = (list) => {
         const r = [9, 9, 9, -9, -9, -9];
@@ -321,8 +370,8 @@ async function arch(dir) {
   }
 }
 const [what, src] = process.argv.slice(2);
-if (!src || !{ starship, car, life, landmark, arch }[what]) {
-  console.error('usage: optimise.mjs starship|car|life|landmark|arch SOURCE');
+if (!src || !{ starship, car, bus, life, landmark, arch }[what]) {
+  console.error('usage: optimise.mjs starship|car|bus|life|landmark|arch SOURCE');
   process.exit(1);
 }
-await { starship, car, life, landmark, arch }[what](path.resolve(src));
+await { starship, car, bus, life, landmark, arch }[what](path.resolve(src));

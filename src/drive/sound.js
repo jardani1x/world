@@ -119,27 +119,29 @@ export function createSound(base = 'assets/drive/sound') {
     out[rows[rows.length - 1].k] = 1;
     return out;
   }
-  /** once per frame. m: rpm, load 0…1, speed m/s, slip 0…1, surface shares (road, off), scrape 0…1, horn */
+  /** once per frame. m: own (the vehicle's voice: rpm × so much, all of it played so much slower or faster), rpm, load 0…1, speed m/s, slip 0…1, surface shares (road, off), scrape 0…1, horn */
   function update(m) {
     if (!S.ready || !S.on) return;
+    const { rpm: times = 1, rate = 1, horn = 1 } = m.own || {},
+      rpm = m.rpm * times; // a diesel turns slowly, but its six cylinders fire as often as a car's four do at higher revs
     const rows = (l) =>
         Object.entries(loops)
           .filter(([, v]) => v.rpm && v.load === l)
           .map(([k, v]) => ({ k, rpm: v.rpm }))
           .sort((a, b) => a.rpm - b.rpm),
-      hard = blend(rows(1), m.rpm),
-      soft = blend(rows(0), m.rpm),
+      hard = blend(rows(1), rpm),
+      soft = blend(rows(0), rpm),
       w = smooth(0.02, 0.45, m.load),
-      vol = 0.4 + 0.34 * clamp(m.rpm / 6500, 0, 1);
+      vol = 0.4 + 0.34 * clamp(rpm / 6500, 0, 1);
     for (const k in loops)
       if (loops[k].rpm) {
         const on = loops[k].load === 1;
         set(
           k,
           (on
-            ? (hard[k] || 0) * Math.max(w, m.rpm < 1200 ? 0.6 : 0)
-            : (soft[k] || 0) * (1 - w) * (m.rpm < 1200 ? 0.5 : 1)) * vol,
-          m.rpm / loops[k].rpm,
+            ? (hard[k] || 0) * Math.max(w, rpm < 1200 ? 0.6 : 0)
+            : (soft[k] || 0) * (1 - w) * (rpm < 1200 ? 0.5 : 1)) * vol,
+          (rpm / loops[k].rpm) * rate,
         );
       }
     const v = m.speed;
@@ -148,7 +150,7 @@ export function createSound(base = 'assets/drive/sound') {
     set('wind', smooth(14, 52, v) * 0.55, 0.8 + v / 90);
     set('skid', m.slip * 0.42, 0.85 + v / 90);
     set('scrape', m.scrape * 0.5, 0.8 + v / 40);
-    set('horn', m.horn ? 0.5 : 0, 1);
+    set('horn', m.horn ? 0.5 : 0, horn);
   }
   function shot(k, v = 1, rate = 1, gap = 0.09) {
     if (!S.ready || !S.on || S.muted) return;
