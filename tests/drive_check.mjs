@@ -577,7 +577,9 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
   );
   say('no motorbikes about while you drive', bikes === 0 && !sim.S.cars.some((c) => c.type === 'motorbike'));
   let near = 1e9,
-    passed = 0;
+    passed = 0,
+    ran = 0,
+    glides = 0;
   const o = {};
   sim.S.cars = [];
   for (let k = 0; k < 60; k++) {
@@ -593,8 +595,14 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
       you.z += (you.hz * you.v) / 30;
       sim.S.cx = you.x;
       sim.S.cz = you.z;
+      const was = new Map(sim.S.people.map((q) => [q, [q.ox || 0, q.oz || 0]]));
       sim.step(1 / 30);
       for (const q of sim.S.people) {
+        const w0 = was.get(q);
+        if (w0 && Math.hypot((q.ox || 0) - w0[0], (q.oz || 0) - w0[1]) * 30 > 1) {
+          ran++;
+          if (q.amp < 0.6) glides++;
+        }
         sim.pose(q, q.d, o);
         const dx = o.x + (q.ox || 0) - you.x,
           dz = o.z + (q.oz || 0) - you.z,
@@ -612,6 +620,11 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
     passed > 20 && near > you.W / 2 + 0.2,
     `${passed} close passes, nearest ${f2(near)} m from the middle of the car`,
   );
+  // the odd one is pushed back just as fast as they were walking on, and stands
+  say('whoever steps aside does so with their legs: nobody glides', ran > 100 && glides < ran / 1000, {
+    ran,
+    glides,
+  });
   sim.S.player = null;
   for (let t = 0; t < 8; t += 0.1) sim.step(0.1);
   say(

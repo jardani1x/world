@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import * as C from '../src/photo/citygen.js';
 import { decodeTile } from '../src/photo/vt.js';
 import * as life from '../src/photo/lifenet.js';
-import { createSim } from '../src/photo/lifesim.js';
+import { createSim, ROUND } from '../src/photo/lifesim.js';
 import { schedule, onRoute } from '../src/photo/flights.js';
 const { drivesLeft, F } = life,
   HERE = path.dirname(fileURLToPath(import.meta.url)),
@@ -116,6 +116,35 @@ const world = (over = {}, region) => {
     if (!(f & F.PATH) && Math.abs(a.off) < w / 2) onroad++;
     if (!(f & (a.off * (a.dir ? -1 : 1) > 0 ? F.LEFT : F.RIGHT))) inside++;
   }
+  // steps: as many as the way needs, whatever the size and the speed; talking only while standing
+  let skid = 0,
+    talked = 0,
+    slid = 0,
+    jogged = 0;
+  {
+    const was = sim.S.people.map((a) => [a, a.phase, a.mate && a.mate.phase]);
+    sim.step(dt);
+    for (const [a, p, q] of was) {
+      if (a.top === 2 && a.amp > 1.9) jogged++;
+      if (a.amp < 0.98 || (a.top === 2 && a.amp < 1.98)) continue;
+      const one = a.top === 2 ? ROUND.jog : ROUND.walk,
+        of = (now, then, scale) => ((now - then) / 6.28319) * one * scale - a.v * dt;
+      skid = Math.max(skid, Math.abs(of(a.phase, p, a.scale)));
+      if (q && a.mate.type !== 'dog') skid = Math.max(skid, Math.abs(of(a.mate.phase, q, a.mate.scale)));
+    }
+    for (let i = 0; i < 1200; i++) {
+      sim.step(dt);
+      for (const a of sim.S.people) {
+        if (a.chat > 0.9) talked++;
+        if (a.chat > 0 && a.v > 0.2) slid++;
+      }
+    }
+  }
+  say(
+    'life: every step covers the ground it should, pairs who stop turn to each other and talk, a few people jog',
+    skid < 0.004 && talked > 100 && !slid && jogged > 1,
+    { skid: +skid.toFixed(4), talked, slid, jogged },
+  );
   for (let k = 0; k < 40; k++) {
     for (let i = 0; i < 30; i++) sim.step(dt);
     const q = sim.S.cars.map((c) => ({ ...sim.pose(c, c.d, {}), L: c.L }));

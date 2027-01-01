@@ -6,6 +6,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { getBounds } from '@gltf-transform/functions';
 import { MeshoptDecoder } from 'meshoptimizer';
+import { ROUND } from '../src/photo/lifesim.js';
 
 const A = new URL('../assets/', import.meta.url),
   say = (n, ok, d = '') => console.log(JSON.stringify([`models: ${n}`, !!ok, d])),
@@ -50,13 +51,70 @@ await MeshoptDecoder.ready;
   off.sort((p, q) => q[0] - p[0]);
   say(
     'every vehicle, person, animal and aircraft unpacks, at its true size',
-    head.models.length === 19 && !bad.length,
+    head.models.length === 21 && !bad.length,
     bad,
   );
   say(
     'the rough copies fill the same space, to a tenth of half their length',
     off[0][0] < 0.1,
     off.slice(0, 4),
+  );
+}
+{
+  // people: the bones of every moment, and that a foot on the ground stays where it is while the body goes on
+  const b = fs.readFileSync(new URL('photo/life/moves.bin', A)),
+    n = b.readUInt32LE(4),
+    head = JSON.parse(b.subarray(8, 8 + n)),
+    R = head.frames + 1,
+    half = (at) => {
+      const h = b.readUInt16LE(8 + n + at * 2),
+        e = (h >> 10) & 31,
+        m = h & 1023;
+      return (h >> 15 ? -1 : 1) * (e ? 2 ** (e - 15) * (1 + m / 1024) : (2 ** -14 * m) / 1024);
+    },
+    point = (row, bone, x, y, z) => {
+      const o = (row * head.bones * 2 + bone * 2) * 4,
+        [a, c, d, w] = [0, 1, 2, 3].map((k) => half(o + k)),
+        q = [c * z - d * y + w * x, d * x - a * z + w * y, a * y - c * x + w * z];
+      return [
+        x + 2 * (c * q[2] - d * q[1]) + half(o + 4),
+        y + 2 * (d * q[0] - a * q[2]) + half(o + 5),
+        z + 2 * (a * q[1] - c * q[0]) + half(o + 6),
+      ];
+    },
+    // the balls of the feet, on the bones foot.L and foot.R (tools/people/bones.py)
+    balls = (row) => [point(row, 11, 0.085, 0, -0.096), point(row, 12, 0.085, 0, 0.096)],
+    slip = {};
+  let under = 0,
+    turn = 0;
+  head.clips.forEach((c, k) => {
+    for (let f = 0; f < head.frames; f++) {
+      const p = balls(k * R + f),
+        q = balls(k * R + f + 1);
+      for (const s of [0, 1]) {
+        under = Math.min(under, p[s][1]);
+        if (p[s][1] < 0.006 && q[s][1] < 0.006)
+          slip[c.name] = Math.max(
+            slip[c.name] || 0,
+            Math.abs(q[s][0] - p[s][0] + (c.stride || 0) / head.frames),
+          );
+      }
+      for (let i = 0; i < head.bones; i++) {
+        const o = ((k * R + f) * head.bones * 2 + i * 2) * 4;
+        turn = Math.max(turn, Math.abs(Math.hypot(half(o), half(o + 1), half(o + 2), half(o + 3)) - 1));
+      }
+    }
+  });
+  say(
+    'people stand, talk, walk and jog: four movements, whole turns, and no foot below the street',
+    head.clips.map((c) => c.name).join() === 'idle,talk,walk,jog' && turn < 0.002 && under > -0.012,
+    { turn: +turn.toFixed(4), under: +under.toFixed(4) },
+  );
+  say(
+    'a foot on the ground does not slide: less than 2 cm from moment to moment, at the step length the streets use',
+    Math.max(...Object.values(slip)) < 0.02 &&
+      Object.entries(ROUND).every(([k, v]) => head.clips.find((c) => c.name === k).stride === v),
+    slip,
   );
 }
 {
@@ -106,7 +164,7 @@ await MeshoptDecoder.ready;
       'kit, phone': kit(512),
     },
     most = {
-      life: 200,
+      life: 270,
       car: 200,
       'starship-far': 180,
       starship: 620,

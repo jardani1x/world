@@ -197,7 +197,8 @@ function life(src) {
         att[8 * k + q] = raw.readInt8(k * STRIDE + 8 + q) / 127;
         att[8 * k + 3 + q] = raw[k * STRIDE + 12 + q] / 255;
         att[8 * k + 6] = raw[k * STRIDE + 15]; // which tint or lamp
-        att[8 * k + 7] = raw.readInt16LE(k * STRIDE + 16); // which limb
+        const limb = raw.readInt16LE(k * STRIDE + 16); // which limb; of people, which bone
+        att[8 * k + 7] = limb === 5 ? 5 + (raw.readInt16LE(k * STRIDE + 18) & 15) / 8 : limb;
       }
     const reach = (list) => {
         const r = [9, 9, 9, -9, -9, -9];

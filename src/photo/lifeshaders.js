@@ -1,9 +1,19 @@
 import { HILLS, COMMON } from './shaders.js';
 import { SPOT } from '../sun/tracer.js';
 /* GLSL for the moving things: one vertex program poses them (steps, wing beats, wagging tails), one lights them.
-   Instance data: iP = x, y, z, heading · iQ = size, phase, stride (vehicles: brake), seed · iR = roll, pitch, fade, gloss · iA, iB = tints */
-const POSE = /* glsl */ `
+   Instance data: iP = x, y, z, heading · iQ = size, phase, stride (vehicles: brake; people: gait), seed · iR = roll, pitch, fade, gloss · iA, iB = tints
+   People (limb 5) have bones. tMoves holds four movements, sampled with ozz-animation: tools/people/retarget.py says how it is laid out.
+   Gait: -1 talking … 0 standing … 1 walking … 2 jogging; anything between is a blend. */
+export const POSE = /* glsl */ `
   attribute vec4 aC, aL, iP, iQ, iR; attribute vec3 iA, iB; uniform float uT; ${HILLS}
+  uniform highp sampler2D tMoves; uniform vec4 uMoves; // 1 / width, 1 / height, frames a movement, 1 / (2 pi)
+  uniform vec2 uIdle; // rounds a second of standing and of talking
+  vec3 turned(vec4 q, vec3 v){ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v); }
+  void row(float bone, float clip, float round, out vec4 q, out vec3 t){ float v=(clip*(uMoves.z+1.)+fract(round)*uMoves.z+.5)*uMoves.y; q=textureLod(tMoves,vec2((bone*2.+.5)*uMoves.x,v),0.); t=textureLod(tMoves,vec2((bone*2.+1.5)*uMoves.x,v),0.).xyz; }
+  void skin(float bone, inout vec3 p, inout vec3 n){ float g=iQ.z, walk=iQ.y*uMoves.w, k=g<0.?-g:g>1.?g-1.:g; vec4 q, r; vec3 t, u;
+    if(g>1.) row(bone,2.,walk,q,t); else row(bone,0.,uT*uIdle.x+iQ.w*17.,q,t);
+    if(k>0.){ if(g<0.) row(bone,1.,uT*uIdle.y+iQ.w*9.,r,u); else row(bone,g>1.?3.:2.,walk,r,u); q=mix(q,r,k); t=mix(t,u,k); }
+    q=normalize(q); p=turned(q,p)+t; n=turned(q,n); }
   /* things with height 0 stand on the ground, wherever that is; birds, planes and tumbling cars bring their own height */
   float under(vec2 p){ return iP.y==0.?hgt(p):0.; }
   void turn(inout vec2 v, float a){ float c=cos(a), s=sin(a); v=vec2(v.x*c-v.y*s, v.x*s+v.y*c); }
@@ -12,6 +22,7 @@ const POSE = /* glsl */ `
     if(k>.5&&k<1.5){ float a=sin(iQ.y)*g*.52*iQ.z; vec2 q=p.xy-vec2(px,py); turn(q,a); p.xy=q+vec2(px,py); turn(n.xy,a); }
     else if(k>1.5&&k<2.5){ float w=abs(p.z), a=(sin(iQ.y-w*1.3)*.62+.10)*iQ.z+.10*(1.-iQ.z); p.y+=a*w; p.z*=1.-.18*abs(a); n=normalize(n+vec3(0.,0.,-sign(p.z)*a*.7)); }
     else if(k>2.5&&k<3.5){ vec2 q=vec2(p.x-px,p.z); turn(q,sin(uT*(3.+6.*fract(iQ.w*7.))+iQ.w*40.)*.32*g); p.xz=q+vec2(px,0.); }
+    else if(k>4.5){ float m=aL.w/1000., two=floor(aL.y/16.), w=aL.z/32767.; p*=m; vec3 p2=p, n2=n; skin(aL.y-16.*two,p,n); if(w>0.){ skin(two,p2,n2); p=mix(p,p2,w); n=mix(n,n2,w); } p/=m; n=normalize(n); }
     else if(k>3.5) p.y+=abs(cos(iQ.y))*.014*iQ.z;
     p*=iQ.x; turn(p.yz,iR.x); turn(n.yz,iR.x); turn(p.xy,iR.y); turn(n.xy,iR.y); turn(p.xz,iP.w); turn(n.xz,iP.w); return p; }`;
 export const SHADE = /* glsl */ `

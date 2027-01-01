@@ -39,7 +39,9 @@ def step(a, b, x):
 
 
 def save(name, rgb, alpha):
-    c = np.dstack([np.broadcast_to(q, alpha.shape) for q in (rgb if isinstance(rgb, tuple) else (rgb,) * 3)] + [alpha])
+    c = np.dstack(
+        [np.broadcast_to(q, alpha.shape) for q in (rgb if isinstance(rgb, tuple) else (rgb,) * 3)] + [alpha]
+    )
     Image.fromarray((np.clip(c, 0, 1) * 255 + 0.5).astype(np.uint8)).save(OUT / name, optimize=True)
     print(f'[textures] {name}: {(OUT / name).stat().st_size // 1024} KB')
 
@@ -65,7 +67,14 @@ def puff(n):
     k = noise(n, 5)
     d = np.hypot(x, y) + (k - 0.5) * 0.75
     alpha = step(0.92, 0.12, d) * (0.55 + 0.45 * step(0.0, 0.3, height))
-    soft = np.array(Image.fromarray(((shade * 0.5 + 0.5).clip(0, 1) * 255).astype(np.uint8)).resize((n // 8, n // 8), Image.BOX).resize((n, n), Image.BICUBIC)) / 255
+    soft = (
+        np.array(
+            Image.fromarray(((shade * 0.5 + 0.5).clip(0, 1) * 255).astype(np.uint8))
+            .resize((n // 8, n // 8), Image.BOX)
+            .resize((n, n), Image.BICUBIC)
+        )
+        / 255
+    )
     light = 0.66 + 0.34 * step(0.3, 0.85, soft * 0.75 + k * 0.25 + y * 0.10)
     edge = step(1.0, 0.86, np.maximum(abs(x), abs(y)))  # nothing at the border of its square
     return light, alpha * edge
@@ -97,7 +106,9 @@ if __name__ == '__main__':
     save('glow.png', 1.0, np.clip(1 - r, 0, 1) ** 2.2 * 0.75 + np.clip(1 - r * 3, 0, 1) ** 1.5 * 0.25)
     x, y = grid(128)
     x, y = x[:, ::4], y[:, ::4]  # 32 × 128: bright at the head (up), a tail below
-    save('streak.png', 1.0, np.clip(1 - abs(x), 0, 1) ** 1.3 * step(1.0, 0.72, y) * step(-1.0, 0.75, y) ** 1.4)
+    save(
+        'streak.png', 1.0, np.clip(1 - abs(x), 0, 1) ** 1.3 * step(1.0, 0.72, y) * step(-1.0, 0.75, y) ** 1.4
+    )
     x, y = grid(128)
     r = np.hypot(x, y)
     save('ring.png', 1.0, np.exp(-(((r - 0.84) / 0.06) ** 2)) + 0.45 * np.exp(-(((r - 0.62) / 0.05) ** 2)))
