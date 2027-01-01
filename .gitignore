@@ -11,3 +11,7 @@ assets/**/*_raw.*
 # dotnet test tools/unity/tests
 tools/unity/tests/bin/
 tools/unity/tests/obj/
+
+# The tool that writes the effects
+tools/effects/bin/
+tools/effects/obj/

@@ -4,7 +4,7 @@
      followme.js the car goes where you go: your GPS, matched to the streets, tells the self-driver where to be
      relief.js   Terrain3D's method, rebuilt for the web: height maps, a clipmap of rings, collision made around the car
      others.js   the other traffic, as the car meets it · chase.js  the camera
-     streets.js  what lies under and around the car · carview.js  the car · hud.js  the driving screen · sound.js  its sounds
+     streets.js  what lies under and around the car · carview.js  the car · fx.js  sparks, glass, smoke (Effekseer) · hud.js  the driving screen · sound.js  its sounds
    Nothing here is fetched until the first drive. Positions: "drive metres" from an anchor near the car, x east, z south, y up from
    the height you started at. */
 import { clamp, latOf, lonOf, mercX, mercY, RAD, reducedMotion, smooth, wrap180 } from '../util.js';
@@ -13,6 +13,8 @@ import { createStreets, frameAt } from './streets.js';
 import { createMesh, createPilot } from './nav.js';
 import { createFollower } from './followme.js';
 import { createCarView, PAINTS, REST } from './carview.js';
+import { createFx } from './fx.js';
+import { onContextLost } from '../gl.js';
 import { createHud } from './hud.js';
 import { createSound } from './sound.js';
 import { createChase } from './chase.js';
@@ -66,7 +68,9 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
   const me = (D.me = { on: false, ll: null, acc: 0, gone: 0, moving: false, warned: false });
   const streets = createStreets(),
     hud = createHud({ touch, act }),
-    view = createCarView({ map, city, phone });
+    fx = (D.fx = createFx({ phone })),
+    view = createCarView({ map, city, phone, fx });
+  onContextLost(map, fx.lost);
   view.D.paint = cfg.paint;
   D.view = view;
   D.hud = hud;
@@ -204,6 +208,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
         sound.load(true).then(() => step()),
         life.load(true).then(() => step()),
       ];
+      fx.load(); // sparks and smoke may come later: nobody waits for them
       await Promise.all(parts);
       if (!alive()) return false;
       if (view.D.state !== 'ready') throw new Error('the car could not be loaded');
@@ -235,7 +240,11 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
         D.hills = false;
       }
       step();
-      ph = D.ph = createPhysics(libs.J, { surfaceAt: streets.surface, heightAt, onHit: hit });
+      ph = D.ph = createPhysics(libs.J, {
+        surfaceAt: (x, z) => streets.surface(x, z),
+        heightAt,
+        onHit: hit,
+      });
       if (libs.R) mesh = D.mesh = createMesh(libs.R, streets);
       if (mesh) mesh.reset();
       pilot = D.pilot = createPilot({ mesh });
@@ -301,6 +310,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     hud.next(null);
     setLights(null);
     view.clear();
+    fx.clear();
     view.setOn(true);
     D.t0 = performance.now();
     D.eye0 = null;
@@ -348,6 +358,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     document.body.classList.remove('driving');
     if (sound) sound.stop();
     view.setOn(false);
+    fx.clear();
     const end = car
       ? {
           mx: F.ax + car.now.x * F.s,
@@ -718,6 +729,24 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     };
   const chase = createChase({ map, heightAt, clear: (...a) => ph.clear(...a) }),
     others = createOthers({ life, off, shot: (...a) => sound.shot(...a) });
+  /** Sparks, glass and dust where something was hit. One blow comes as several touches: a place that has just burst does not burst
+      again, but the other corner, which lands a moment later and already slowed down, does. */
+  let blows = [];
+  function fly(a, v) {
+    const now = ph.P.t,
+      yaw = Math.atan2(a.nx, a.nz),
+      wide = Math.hypot(a.wx, a.wz) > 0.35; // square on, both corners break
+    blows = blows.filter((b) => now >= b.t && now - b.t < 0.4);
+    for (const b of blows) if (now - b.t < 0.15) v = Math.max(v, b.v * 0.6);
+    for (const e of wide ? [1, -1] : [0]) {
+      const x = a.x + a.wx * e,
+        z = a.z + a.wz * e;
+      if (blows.some((b) => Math.hypot(b.x - x, b.z - z) < 0.8 && v < b.v * 1.5)) continue;
+      blows.push({ x, z, v, t: now });
+      for (const n of v > 6 ? ['crash', 'wreck'] : ['tap', 'breath'])
+        fx.play(n, x, heightAt(x, z), z, yaw, clamp(v / 12, 0.45, 1));
+    }
+  }
   function hit(h) {
     const v = h.speed;
     if (v < 0.8) return;
@@ -732,6 +761,10 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       chase.shake = Math.max(chase.shake, clamp(v * 0.035, 0, 0.6));
     } else sound.shot('bump', 0.25, 1.2, 0.15);
     scrape = 0.3;
+    if (fx.ready()) {
+      if (v > 2.2 && h.at) fly(h.at, v);
+      return;
+    }
     if (v > 6 && ph.P.car) {
       const c = ph.P.car.now,
         f = ph.P.car.f;
@@ -1042,7 +1075,8 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       on = 0;
     const f = c.f || [0, 0, 1],
       rx = f[2],
-      rz = -f[0]; // to the left; either side will do for a mark's width
+      rz = -f[0], // to the left; either side will do for a mark's width
+      back = c.speed > 1 ? Math.atan2(-c.v[0], -c.v[2]) : Math.atan2(-f[0], -f[2]);
     for (let i = 0; i < 4; i++) {
       const w = p.w[i].p,
         q = rot(p.q, w[0], w[1], w[2]),
@@ -1068,11 +1102,20 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       if (hard) slipT = Math.max(slipT, s);
       else if (c.surf[i] === 'off') offT += 0.25;
       on += c.touch[i];
+      const off = c.touch[i] && c.surf[i] === 'off',
+        wet = c.touch[i] && c.surf[i] === 'wet';
+      if (fx.ready()) {
+        if (phone && i < 2) continue; // the back wheels are enough there
+        fx.run(i, 'smoke', s > 0.3 && hard ? 0.3 + 0.7 * s : 0, x, y, z, back);
+        fx.run(i, 'dust', off && c.speed > 4 ? clamp(c.speed / 18, 0.3, 1) : 0, x, y, z, back);
+        fx.run(i, 'splash', wet && c.speed > 2 ? clamp(c.speed / 8, 0.4, 1) : 0, x, y, z, back);
+        continue;
+      }
       if (s > 0.35 && hard && Math.random() < dt * 26 * s)
         view.puff('smoke', x, y + 0.1, z, c.v[0] * 0.25, c.v[2] * 0.25, s);
-      if (c.touch[i] && c.surf[i] === 'off' && c.speed > 4 && Math.random() < dt * Math.min(16, c.speed))
+      if (off && c.speed > 4 && Math.random() < dt * Math.min(16, c.speed))
         view.puff('dust', x, y + 0.05, z, c.v[0] * 0.3, c.v[2] * 0.3, clamp(c.speed / 18, 0.3, 1));
-      if (c.touch[i] && c.surf[i] === 'wet' && c.speed > 2 && Math.random() < dt * 20)
+      if (wet && c.speed > 2 && Math.random() < dt * 20)
         view.puff(
           'spray',
           x,
@@ -1082,6 +1125,27 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
           c.v[2] * 0.5 + (Math.random() - 0.5) * 3,
           1,
         );
+    }
+    {
+      // along a wall a car touches again and again: sparks for as long as that scrapes, not where it only bumps into it
+      const r = ph.P.rub,
+        along = r ? Math.abs(c.v[0] * r.nz - c.v[2] * r.nx) : 0,
+        rubs = r && ph.P.t - r.t < 0.3 && along > 3;
+      if (rubs) {
+        const x = c.now.x + r.ox,
+          z = c.now.z + r.oz;
+        scrape = Math.max(scrape, 0.1);
+        fx.run(
+          'car',
+          'scrape',
+          1,
+          x,
+          heightAt(x, z),
+          z,
+          Math.atan2(r.nx * 0.3 - c.v[0] / c.speed, r.nz * 0.3 - c.v[2] / c.speed),
+        );
+      } else fx.run('car', 'scrape', 0);
+      fx.tick(dt);
     }
     if (c.shifted && c.gear > 1) {
       sound.shot('shift', 0.22, 1, 0.3);
@@ -1115,6 +1179,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
     F = n;
     streets.setFrame(F);
     view.shift(dx, dz);
+    fx.shift(dx, dz);
     if (D.goal) {
       D.goal.x += dx;
       D.goal.z += dz;

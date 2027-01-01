@@ -15,6 +15,7 @@ import { createStreets, frameAt } from '../src/drive/streets.js';
 import { createMesh, createPilot } from '../src/drive/nav.js';
 import { plan, relief, GRID, CELL } from '../src/drive/relief.js';
 import { createSound } from '../src/drive/sound.js';
+import { EFFECTS, PICTURES, litWhite, unturn } from '../src/drive/fx.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url)),
   V = path.join(HERE, '..', 'vendor'),
   say = (n, ok, d = '') => console.log(JSON.stringify([`drive: ${n}`, !!ok, d])),
@@ -152,6 +153,23 @@ const runner =
     Math.abs(p.clear(0, 1, 40, 0, 0, 40) - 0.5) < 0.01 && p.clear(0, 1, 40, 0, 0, -40) === 1,
     [p.clear(0, 1, 40, 0, 0, 40), p.clear(0, 1, 40, 0, 0, -40)],
   );
+  {
+    const a = hits.find((h) => h.kind === 'wall').at;
+    say(
+      'a crash says where it happened and which way is out of the wall: there the sparks fly',
+      Math.abs(a.z - 60) < 0.4 && Math.abs(a.x) + Math.abs(a.wx) < CAR.halfW + 0.1 && a.nz < -0.95,
+      a,
+    );
+    // along the same wall, almost sideways on
+    p.place(-20, 58.6, 1, 0.06, 15);
+    set({ steer: 0.3, throttle: 0.4 });
+    let rubs = 0;
+    go(1.2, () => {
+      if (p.P.rub && p.P.t - p.P.rub.t < 0.3 && Math.abs(c.now.z + p.P.rub.oz - 60) < 0.7) rubs++;
+    });
+    say('a car that slides along a wall says so for as long as it does', rubs > 24, rubs);
+    set({});
+  }
   p.dropCell('w');
   const other = { id: 7, x: 0, z: 40, hx: 0, hz: 1, v: 0, L: 4.6, W: 1.8, H: 1.5 };
   p.place(0, 0, 0, 1);
@@ -682,3 +700,71 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
   say('the engine glides through its loops at an even loudness', ok && blend(rows, 1800)[1800] === 1);
 }
 process.exit(0);
+
+/* ---------------- what flies off the car ---------------- */
+{
+  const dir = path.join(HERE, '..', 'assets', 'drive', 'fx'),
+    there = fs.readdirSync(dir).sort(),
+    want = [...EFFECTS.map((n) => `${n}.efkefc`), ...PICTURES.map((n) => `${n}.png`)].sort(),
+    asks = new Set();
+  let whole = true;
+  for (const n of EFFECTS) {
+    const b = fs.readFileSync(path.join(dir, `${n}.efkefc`));
+    whole &&= b.toString('latin1', 0, 4) === 'EFKE' && b.includes('BIN_') && b.includes('EDIT');
+    for (const m of b.toString('utf16le', b.length % 2).matchAll(/([a-z]+)\.png/g)) asks.add(m[1]);
+    for (const m of b.toString('utf16le').matchAll(/([a-z]+)\.png/g)) asks.add(m[1]);
+  }
+  say(
+    'every effect is there, can be opened in the Effekseer editor, and finds its pictures',
+    String(there) === String(want) && whole && asks.size > 3 && [...asks].every((n) => PICTURES.includes(n)),
+    [there.length, [...asks]],
+  );
+  const day = litWhite([0.5, 0.55, 0.62], [3, 2.8, 2.5], 0.78),
+    night = litWhite([0.02, 0.025, 0.04], [0.05, 0.06, 0.09], 1.12),
+    lamps = litWhite([0.02, 0.025, 0.04], [0.05, 0.06, 0.09], 1.12, 1);
+  say(
+    'smoke is white by day, dim by night and warm under street lamps',
+    Math.min(...day) > 190 && Math.max(...night) < 110 && lamps[0] > lamps[2] && lamps[0] > night[0] + 30,
+    { day, night, lamps },
+  );
+  // a camera that looks south-east and a little down, with its turn inside the projection, as the map gives it
+  const mul = (A, B) => {
+      const o = new Array(16).fill(0);
+      for (let c = 0; c < 4; c++)
+        for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[r + 4 * c] += A[r + 4 * k] * B[k + 4 * c];
+      return o;
+    },
+    f = [0.6, -0.48, 0.64],
+    l = Math.hypot(f[0], f[2]),
+    x = [-f[2] / l, 0, f[0] / l],
+    y = [x[1] * -f[2] - x[2] * -f[1], x[2] * -f[0] - x[0] * -f[2], x[0] * -f[1] - x[1] * -f[0]],
+    R = [x[0], y[0], -f[0], 0, x[1], y[1], -f[1], 0, x[2], y[2], -f[2], 0, 0, 0, 0, 1],
+    [n, far, w, h] = [0.5, 900, 1.3, 1.9],
+    P = [w, 0, 0, 0, 0, h, 0, 0, 0, 0, -(far + n) / (far - n), -1, 0, 0, (-2 * far * n) / (far - n), 0],
+    Pi = [
+      1 / w,
+      0,
+      0,
+      0,
+      0,
+      1 / h,
+      0,
+      0,
+      0,
+      0,
+      0,
+      (far - n) / (-2 * far * n),
+      0,
+      0,
+      -1,
+      (far + n) / (2 * far * n),
+    ],
+    Rt = [R[0], R[4], R[8], 0, R[1], R[5], R[9], 0, R[2], R[6], R[10], 0, 0, 0, 0, 1],
+    u = unturn(mul(P, R), mul(Rt, Pi)),
+    off = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+  say(
+    'the camera turn is taken out of the map projection exactly, so smoke faces the viewer',
+    off(u.R, R) < 1e-6 && off([...u.P], P) < 1e-5,
+    [off(u.R, R), off([...u.P], P)],
+  );
+}

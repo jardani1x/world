@@ -80,6 +80,7 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
     still: new Map(),
     others: new Map(),
     last: null,
+    rub: null, // where the car last touched something upright, and when
   };
   const setR = (x, y, z) => {
       tmpR.Set(x, y, z);
@@ -577,7 +578,39 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
   const hits = [],
     cl = own(new J.ContactListenerJS());
   cl.OnContactValidate = () => J.ValidateResult_AcceptAllContactsForThisBodyPair;
-  cl.OnContactPersisted = cl.OnContactRemoved = () => {};
+  cl.OnContactRemoved = () => {};
+  /** where the two touch: the middle (x, y, z), from there to either end (wx, wz), and which way leads from the thing that was hit to the car (nx, nz) */
+  const touching = (mf, carFirst) => {
+    const n = mf.mWorldSpaceNormal,
+      s = carFirst ? -1 : 1,
+      o = { x: 0, y: 0, z: 0, wx: 0, wz: 0, nx: n.GetX() * s, nz: n.GetZ() * s },
+      many = Math.max(1, mf.mRelativeContactPointsOn1.size()),
+      at = [];
+    for (let i = 0; i < many; i++) {
+      const p = mf.GetWorldSpaceContactPointOn1(i);
+      at.push([p.GetX(), p.GetY(), p.GetZ()]); // Jolt hands out the same vector each time
+      o.x += at[i][0] / many;
+      o.y += at[i][1] / many;
+      o.z += at[i][2] / many;
+    }
+    for (const [x, , z] of at)
+      if (Math.hypot(x - o.x, z - o.z) > Math.hypot(o.wx, o.wz)) {
+        o.wx = x - o.x;
+        o.wz = z - o.z;
+      }
+    return o;
+  };
+  /** the car touches something upright: where, seen from its middle (ox, oz), which way is out, and when */
+  const rub = (at) => {
+    const n = P.car && P.car.now;
+    if (n) P.rub = { ox: at.x - n.x, oz: at.z - n.z, nx: at.nx, nz: at.nz, t: P.t };
+  };
+  cl.OnContactPersisted = (a, b, m) => {
+    const la = J.wrapPointer(a, J.Body).GetObjectLayer();
+    if (la !== MOVING && J.wrapPointer(b, J.Body).GetObjectLayer() !== MOVING) return;
+    const mf = J.wrapPointer(m, J.ContactManifold);
+    if (Math.abs(mf.mWorldSpaceNormal.GetY()) < 0.75) rub(touching(mf, la === MOVING));
+  };
   cl.OnContactAdded = (a, b, m) => {
     const A = J.wrapPointer(a, J.Body),
       B = J.wrapPointer(b, J.Body),
@@ -591,12 +624,15 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
       ay = va.GetY(),
       az = va.GetZ(),
       vb = B.GetLinearVelocity(),
-      k = Math.abs((ax - vb.GetX()) * n.GetX() + (ay - vb.GetY()) * n.GetY() + (az - vb.GetZ()) * n.GetZ());
+      k = Math.abs((ax - vb.GetX()) * n.GetX() + (ay - vb.GetY()) * n.GetY() + (az - vb.GetZ()) * n.GetZ()),
+      at = touching(mf, la === MOVING);
+    if (Math.abs(n.GetY()) < 0.75) rub(at);
     hits.push({
       speed: k,
       other: la === MOVING ? lb : la,
       body: J.getPointer(la === MOVING ? B : A),
       up: Math.abs(n.GetY()),
+      at,
     });
   };
   sys.SetContactListener(cl);
@@ -726,7 +762,12 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
           const o = by.get(h.body);
           if (o && h.speed > 1.2) loosen(o);
           if (h.up < 0.75 || h.other !== STILL)
-            onHit({ speed: h.speed, kind: o ? 'car' : 'wall', id: o && o.id });
+            onHit({
+              speed: h.speed,
+              kind: o ? 'car' : 'wall',
+              id: o && o.id,
+              at: h.at,
+            });
           else if (h.speed > 2.5) onHit({ speed: h.speed * 0.6, kind: 'ground' });
         }
       }

@@ -7,6 +7,7 @@ import { loadOnce } from '../util.js';
 import { HILLS, COMMON } from '../photo/shaders.js';
 import { SHADE } from '../photo/lifeshaders.js';
 import { CAR } from './physics.js';
+import { litWhite } from './fx.js';
 export const CAR_LAYER = 'drive-car',
   REST = 0.58; // the physics body's middle rests this far above the road
 const V = new URL(import.meta.url).search,
@@ -90,7 +91,8 @@ function patch(T, m, kind, U, own = {}) {
   return m;
 }
 
-export function createCarView({ map, city, phone, base = 'assets/drive' }) {
+/** fx: what flies off the car (fx.js); it draws in this layer's turn */
+export function createCarView({ map, city, phone, fx = null, base = 'assets/drive' }) {
   const D = { state: 'idle', error: '', on: false, frames: 0, dirt: 0, shade: 1, paint: 'red' };
   let T,
     scene,
@@ -780,6 +782,15 @@ export function createCarView({ map, city, phone, base = 'assets/drive' }) {
     r.clearStencil();
     r.render(scene, v.cam);
     D.info = { calls: r.info.render.calls, triangles: r.info.render.triangles };
+    if (fx) {
+      const lamps = night ? 0.25 + 0.75 * (f.lampK || 0) : 0;
+      fx.draw(
+        gl,
+        v.cam,
+        root.position,
+        litWhite(U.uSky.value.toArray(), U.uSunC.value.toArray(), v.exposure, lamps),
+      );
+    }
     r.resetState();
     D.frames++;
   }
