@@ -1,6 +1,7 @@
 /* The driving screen: a steering pad and pedals for thumbs, keys and game controllers, the gauge, the small map and the buttons.
    It covers the map while you drive, so no touch reaches the map underneath. */
 import { clamp, dialArc } from '../util.js';
+import { VEHICLES } from './vehicles.js';
 
 const svg = (d, more = '') =>
   `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}${more}</svg>`;
@@ -20,7 +21,15 @@ const ICON = {
   me: '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="3.6" fill="currentColor"/><circle cx="12" cy="12" r="7.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 1.600v2.800M12 19.600v2.800M1.600 12h2.800M19.600 12h2.800" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
   reset: svg('<path d="M19 12a7 7 0 1 1-2.1-5M19 4.500v3.800h-3.8"/>'),
   horn: svg('<path d="M4 10.500v3h3l9 4.500V6l-9 4.500zM19 10v4"/>'),
-  paint: svg('<path d="M12 3.500c3.5 4 5.5 6.7 5.5 9.500a5.5 5.5 0 0 1-11 0c0-2.8 2-5.5 5.5-9.500z"/>'),
+  car: svg(
+    '<path d="M4 16.500v-4l2-5.500h12l2 5.500v4zM4 12.500h16"/><circle cx="7.500" cy="16.800" r="1.700"/><circle cx="16.500" cy="16.800" r="1.700"/>',
+  ),
+  bus: svg(
+    '<rect x="2.500" y="7" width="19" height="10" rx="1.800"/><path d="M2.500 12.500h19M7.300 7v5.500M12 7v5.500M16.700 7v5.500"/><circle cx="7" cy="17.300" r="1.700"/><circle cx="17" cy="17.300" r="1.700"/>',
+  ),
+  bus2: svg(
+    '<rect x="2.500" y="3.500" width="19" height="14" rx="1.800"/><path d="M2.500 8h19M2.500 10.500h19M2.500 14h19"/><circle cx="7" cy="17.800" r="1.700"/><circle cx="17" cy="17.800" r="1.700"/>',
+  ),
   hand: svg(
     '<circle cx="12" cy="12" r="6"/><path d="M12 9v3.300M12 14.800v.1M4.6 6.500a9.5 9.5 0 0 0 0 11M19.4 6.500a9.5 9.5 0 0 1 0 11"/>',
   ),
@@ -29,7 +38,11 @@ const A0 = 150,
   SWEEP = 240,
   R = 43;
 
-export function createHud({ touch, act = () => {} }) {
+/** a colour as the shader has it (linear) → as the page wants it */
+const swatch = (c) => `rgb(${c.map((v) => Math.round(255 * Math.min(1, v * 1.3) ** (1 / 2.2))).join()})`;
+
+/** paints: the car's colours, name → [r, g, b] */
+export function createHud({ touch, act = () => {}, paints = {} }) {
   const H = {
       open: false,
       keys: new Set(),
@@ -42,6 +55,8 @@ export function createHud({ touch, act = () => {} }) {
       big: false,
       used: 0,
       view: null,
+      pick: false,
+      revs: VEHICLES.car.revs,
     },
     el = document.createElement('section');
   el.id = 'drive';
@@ -51,13 +66,24 @@ export function createHud({ touch, act = () => {} }) {
   const btn = (k, label) =>
     `<button type="button" data-act="${k}" class="dv-b" aria-label="${label}" title="${label}">${ICON[k]}</button>`;
   el.innerHTML = `<div class="dv-left">${btn('exit', 'Stop driving (Esc)')}<button type="button" class="dv-map" data-act="map" aria-label="Map: tap to choose where to go"><canvas></canvas></button><button type="button" class="dv-f" data-act="me" aria-pressed="false" title="The car goes where you go (F)">${ICON.me}<span>Follow me</span></button></div>
-    <div class="dv-right">${btn('auto', 'Self-driving on or off (T)')}${btn('cam', 'Change the view (C)')}${btn('lights', 'Headlights (L)')}${btn('sound', 'Sound (M)')}${btn('paint', 'Paint colour (V)')}${btn('reset', 'Back onto the road (R)')}</div>
+    <div class="dv-right">${btn('auto', 'Self-driving on or off (T)')}${btn('cam', 'Change the view (C)')}${btn('lights', 'Headlights (L)')}${btn('sound', 'Sound (M)')}<button type="button" data-act="pick" class="dv-b" aria-label="Car or bus (B)" title="Car or bus (B)" aria-expanded="false">${ICON.car}</button>${btn('reset', 'Back onto the road (R)')}</div>
     <div class="dv-top"><div class="dv-turn" hidden><i></i><span></span></div><div class="dv-note" role="status" hidden></div></div>
+    <div class="dv-pick" role="group" aria-label="What you drive" hidden>${Object.entries(VEHICLES)
+      .map(
+        ([k, v]) =>
+          `<button type="button" data-vehicle="${k}" aria-pressed="false">${ICON[k]}<span>${v.name}</span></button>`,
+      )
+      .join('')}<div>${Object.entries(paints)
+      .map(
+        ([k, c]) =>
+          `<button type="button" data-paint="${k}" aria-label="Paint: ${k}" title="${k}" style="--c:${swatch(c)}"></button>`,
+      )
+      .join('')}</div></div>
     <div class="dv-me" hidden></div><div class="dv-blink" aria-hidden="true"></div><div class="dv-load" hidden><b>Getting the car ready</b><div><i></i></div><span></span></div>
     <div class="dv-gauge" role="img" aria-label="Speed"><svg viewBox="0 0 100 100" aria-hidden="true"><path class="tr" d="${dialArc(A0, A0 + SWEEP, R)}"/><path class="red" d="${dialArc(A0 + SWEEP * 0.86, A0 + SWEEP, R)}"/><path class="rv" pathLength="100" stroke-dasharray="0 200" d="${dialArc(A0, A0 + SWEEP, R)}"/></svg><b>0</b><span>km/h</span><em>N</em></div>
     <div class="dv-pad" aria-hidden="true"><i></i><u></u><s></s></div>
     <div class="dv-pedals"><button type="button" data-hold="horn" class="dv-s" aria-label="Horn (H)">${ICON.horn}</button><button type="button" data-hold="hand" class="dv-s" aria-label="Handbrake (Space)">${ICON.hand}</button><button type="button" data-hold="brake" class="dv-p brake" aria-label="Brake and reverse (S)"><i></i><i></i><i></i></button><button type="button" data-hold="gas" class="dv-p gas" aria-label="Accelerate (W)"><i></i><i></i><i></i><i></i></button></div>
-    <div class="dv-keys" aria-hidden="true"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows · <kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>C</kbd> view · <kbd>T</kbd> self-driving · <kbd>F</kbd> follow me · <kbd>R</kbd> back to the road · <kbd>Esc</kbd> stop</div>`;
+    <div class="dv-keys" aria-hidden="true"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows · <kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>C</kbd> view · <kbd>B</kbd> car or bus · <kbd>T</kbd> self-driving · <kbd>F</kbd> follow me · <kbd>R</kbd> back to the road · <kbd>Esc</kbd> stop</div>`;
   document.body.appendChild(el);
   const $ = (s) => el.querySelector(s),
     note = $('.dv-note'),
@@ -141,8 +167,22 @@ export function createHud({ touch, act = () => {} }) {
     b.addEventListener('contextmenu', (e) => e.preventDefault());
   }
   el.addEventListener('click', (e) => {
+    const c = e.target.closest('[data-vehicle], [data-paint]');
+    if (c) {
+      if (c.dataset.vehicle) {
+        pick(false);
+        act('vehicle', c.dataset.vehicle);
+      } else act('paint', c.dataset.paint);
+      c.blur();
+      return;
+    }
     const b = e.target.closest('[data-act]');
     if (!b) return;
+    if (b.dataset.act === 'pick') {
+      pick(!H.pick);
+      b.blur();
+      return;
+    }
     if (b === mapBtn) {
       mapTap(e);
       return;
@@ -181,7 +221,17 @@ export function createHud({ touch, act = () => {} }) {
       ' ': 'hand',
       h: 'horn',
     },
-    TAP = { c: 'cam', l: 'lights', m: 'sound', t: 'auto', f: 'me', r: 'reset', v: 'paint', escape: 'exit' };
+    TAP = {
+      c: 'cam',
+      l: 'lights',
+      m: 'sound',
+      t: 'auto',
+      f: 'me',
+      r: 'reset',
+      v: 'paint',
+      b: 'vehicle',
+      escape: 'exit',
+    };
   function key(e) {
     if (!H.open || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase(),
@@ -203,7 +253,8 @@ export function createHud({ touch, act = () => {} }) {
       } else H.keys.delete(hold);
     } else if (e.type === 'keydown' && !e.repeat) {
       act('wake');
-      act(k === 'escape' && H.big ? 'small' : tap);
+      if (k === 'escape' && H.pick) pick(false);
+      else act(k === 'escape' && H.big ? 'small' : tap);
     }
   }
   addEventListener('keydown', key, true);
@@ -264,10 +315,27 @@ export function createHud({ touch, act = () => {} }) {
     put('g', c.gear < 0 ? 'R' : c.gear === 0 ? 'D' : String(c.gear), (v) => {
       gear.textContent = v;
     });
-    put('r', Math.round(clamp(c.rpm / 7000, 0, 1) * 100), (v) => {
+    put('r', Math.round(clamp(c.rpm / H.revs, 0, 1) * 100), (v) => {
       rev.setAttribute('stroke-dasharray', `${v} 200`);
       rev.classList.toggle('hot', v > 85);
     });
+  }
+  /** the choice between the car and the buses: open or shut */
+  const pickBox = $('.dv-pick'),
+    pickBtn = $('[data-act="pick"]');
+  function pick(v) {
+    H.pick = v;
+    pickBox.hidden = !v;
+    pickBtn.setAttribute('aria-expanded', String(v));
+  }
+  /** k, K: what you drive now */
+  function vehicle(k, K) {
+    H.revs = K.revs;
+    pickBtn.innerHTML = ICON[k];
+    for (const b of pickBox.querySelectorAll('[data-vehicle]'))
+      b.setAttribute('aria-pressed', String(b.dataset.vehicle === k));
+    pickBox.querySelector('div').hidden = k !== 'car'; // a bus keeps its livery
+    $('.dv-f').title = `The ${K.noun} goes where you go (F)`;
   }
   function say(t, ms = 3200) {
     clearTimeout(noteT);
@@ -481,6 +549,7 @@ export function createHud({ touch, act = () => {} }) {
     act('goto', { x: v.x + px * v.c - py * v.s, z: v.z + px * v.s + py * v.c });
   }
   el.addEventListener('pointerdown', (e) => {
+    if (H.pick && !e.target.closest('.dv-pick, [data-act="pick"]')) pick(false);
     if (H.big && !e.target.closest('.dv-map')) {
       setBig(false);
       say('');
@@ -496,6 +565,8 @@ export function createHud({ touch, act = () => {} }) {
     next,
     progress,
     press,
+    vehicle,
+    pick,
     setMe,
     me,
     blink,
@@ -515,6 +586,7 @@ export function createHud({ touch, act = () => {} }) {
       el.hidden = true;
       H.keys.clear();
       setBigQuiet();
+      pick(false);
       say('');
       next(null);
       progress(null);

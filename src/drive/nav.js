@@ -2,6 +2,7 @@
    stretch comes from Recast Navigation (https://github.com/recastnavigation/recastnavigation, through its WebAssembly build):
    a navigation mesh of the roads and open ground around the car, with buildings and water left out, built tile by tile as it moves.
    So the self-driver goes round corners of buildings, finds its way back from a car park, and never heads through a wall. */
+import { VEHICLES } from './vehicles.js';
 const TILE = 32,
   CS = 0.5,
   CH = 0.2,
@@ -251,7 +252,9 @@ export function createMesh(R, streets) {
 }
 
 /** follows a line (from streets.lineOf) with the mesh's help. car: { x, z, hx, hz, v }; stops: how far to something in the way */
-export function createPilot({ mesh = null } = {}) {
+export function createPilot({ mesh = null, vehicle = VEHICLES.car } = {}) {
+  const K = vehicle,
+    BASE = K.front + K.rear; // from axle to axle
   const P = { line: null, i: 0, left: 0, off: 0, target: null, local: null, stuck: 0, tries: 0, state: '' };
   let due = 0,
     best = 0,
@@ -300,7 +303,7 @@ export function createPilot({ mesh = null } = {}) {
     P.i = bi;
     P.off = bd;
     P.left = l[l.length - 1].s - l[bi].s;
-    const look = Math.max(5.5, 3.5 + car.v * 0.75),
+    const look = Math.max(K.look[0], K.look[1] + car.v * K.look[2]),
       far = Math.max(18, 10 + car.v * 1.6);
     let t = bi;
     while (t < l.length - 1 && l[t].s - l[bi].s < look) t++;
@@ -308,15 +311,15 @@ export function createPilot({ mesh = null } = {}) {
     while (e < l.length - 1 && l[e].s - l[bi].s < far) e++;
     let aim = l[t];
     if ((due -= dt) <= 0) {
-      due = bd > 3.5 ? 0.25 : 0.6;
+      due = bd > K.astray ? 0.25 : 0.6;
       P.local = mesh ? mesh.path(car.x, car.z, l[e].x, l[e].z) : null;
       const q = P.local && P.local[P.local.length - 1];
       P.shut =
         !!q &&
-        bd > 3.5 &&
+        bd > K.astray &&
         Math.hypot(q.x - l[e].x, q.z - l[e].z) > 6; /* walled in: the mesh has no way out */
     }
-    if (bd > 3.5 && P.local && P.local.length > 1) {
+    if (bd > K.astray && P.local && P.local.length > 1) {
       let rest = Math.min(look, 4.5),
         q = P.local[0];
       for (const p of P.local.slice(1)) {
@@ -336,11 +339,11 @@ export function createPilot({ mesh = null } = {}) {
       f = (dx * car.hx + dz * car.hz) / d,
       side = (dx * -car.hz + dz * car.hx) / d; // side > 0: the aim is to the right
     const ang = Math.atan2(side, f),
-      want = Math.atan((2 * 2.61 * Math.sin(ang)) / Math.max(d, 3));
-    out.steer = Math.max(-1, Math.min(1, (want / 0.6) * (1 + (car.v / 17) ** 1.7)));
+      want = Math.atan((2 * BASE * Math.sin(ang)) / Math.max(d, 3));
+    out.steer = Math.max(-1, Math.min(1, (want / K.lock) * (1 + (car.v / K.calm) ** 1.7)));
     if (f < -0.2) out.steer = side >= 0 ? 1 : -1;
     let v = Math.min(l[bi].v, l[Math.min(l.length - 1, bi + 2)].v);
-    if (bd > 3.5) v = Math.min(v, Math.abs(ang) > 0.5 ? 2.8 : 4.5);
+    if (bd > K.astray) v = Math.min(v, Math.abs(ang) > 0.5 ? 2.8 : 4.5);
     if (f < 0.6) v = Math.min(v, 3.5);
     v = Math.min(v, top);
     if (gap < 60) v = Math.min(v, Math.max(0, gapV + (gap - 5 - gapV * 1.1) * 0.55));
@@ -362,7 +365,7 @@ export function createPilot({ mesh = null } = {}) {
       out.brake = err < -0.8 ? Math.min(1, -err * 0.16) : 0;
     }
     // off the road, often between walls: shunt backwards and forwards until the nose points along the path
-    if (bd > 3.5) {
+    if (bd > K.astray) {
       const u = car.u === undefined ? car.v : car.u;
       modeT += dt;
       lost += dt;
@@ -415,7 +418,7 @@ export function createPilot({ mesh = null } = {}) {
         backSteer = out.steer > 0 ? -0.9 : 0.9;
       }
     }
-    P.state = P.left < 4 && car.v < 1 ? 'there' : bd > 3.5 ? 'rejoining' : 'on the way';
+    P.state = P.left < 4 && car.v < 1 ? 'there' : bd > K.astray ? 'rejoining' : 'on the way';
     return out;
   }
   /** the next real turn on the line: { dir: left, right, back, on or end, m: metres } */

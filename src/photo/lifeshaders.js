@@ -1,7 +1,7 @@
 import { HILLS, COMMON } from './shaders.js';
 import { SPOT } from '../sun/tracer.js';
 /* GLSL for the moving things: one vertex program poses them (steps, wing beats, wagging tails), one lights them.
-   Instance data: iP = x, y, z, heading · iQ = size, phase, stride (vehicles: brake; people: gait), seed · iR = roll, pitch, fade, gloss · iA, iB = tints
+   Instance data: iP = x, y, z, heading · iQ = size (negative: mirrored, for a bus whose doors are on the other side), phase, stride (vehicles: brake; people: gait), seed · iR = roll, pitch, fade, gloss · iA, iB = tints
    People (limb 5) have bones. tMoves holds four movements, sampled with ozz-animation: tools/people/retarget.py says how it is laid out.
    Gait: -1 talking … 0 standing … 1 walking … 2 jogging; anything between is a blend. */
 export const POSE = /* glsl */ `
@@ -24,7 +24,7 @@ export const POSE = /* glsl */ `
     else if(k>2.5&&k<3.5){ vec2 q=vec2(p.x-px,p.z); turn(q,sin(uT*(3.+6.*fract(iQ.w*7.))+iQ.w*40.)*.32*g); p.xz=q+vec2(px,0.); }
     else if(k>4.5){ float m=aL.w/1000., two=floor(aL.y/16.), w=aL.z/32767.; p*=m; vec3 p2=p, n2=n; skin(aL.y-16.*two,p,n); if(w>0.){ skin(two,p2,n2); p=mix(p,p2,w); n=mix(n,n2,w); } p/=m; n=normalize(n); }
     else if(k>3.5) p.y+=abs(cos(iQ.y))*.014*iQ.z;
-    p*=iQ.x; turn(p.yz,iR.x); turn(n.yz,iR.x); turn(p.xy,iR.y); turn(n.xy,iR.y); turn(p.xz,iP.w); turn(n.xz,iP.w); return p; }`;
+    p*=abs(iQ.x); if(iQ.x<0.){ p.z=-p.z; n.xy=-n.xy; } turn(p.yz,iR.x); turn(n.yz,iR.x); turn(p.xy,iR.y); turn(n.xy,iR.y); turn(p.xz,iP.w); turn(n.xz,iP.w); return p; }`;
 export const SHADE = /* glsl */ `
   #include <packing>
   uniform sampler2D tSh; uniform mat4 uShM; uniform vec2 uShK;

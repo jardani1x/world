@@ -13,8 +13,8 @@ export const BODY = {
   suv: 4.7,
   van: 5.1,
   truck: 6.5,
-  bus: 11.6,
-  bus2: 11.4,
+  bus: 11.95,
+  bus2: 12,
   motorbike: 2.1,
 };
 const FLEET = {
@@ -50,7 +50,8 @@ const TAXI = {
     HK: [[0.45, 0.02, 0.02]],
     any: [[0.7, 0.7, 0.68]],
   },
-  BUS = { SG: [0.24, 0.48, 0.1], HK: [0.55, 0.06, 0.05], EU_N: [0.5, 0.03, 0.03], any: [0.72, 0.74, 0.76] };
+  BUS = { SG: [0.27, 0.55, 0.04], HK: [0.55, 0.06, 0.05], EU_N: [0.5, 0.03, 0.03], any: [0.72, 0.74, 0.76] },
+  STRIPE = [0.6, 0.03, 0.03]; // along the foot of a silver city bus
 const SHIRT = [
     [0.8, 0.79, 0.76],
     [0.04, 0.045, 0.06],
@@ -412,7 +413,8 @@ export function createSim({ seed = 7 } = {}) {
     while (i < PAINT.length - 1 && (t -= PAINT[i][3]) > 0) i++;
     let p = PAINT[i];
     if (taxi) p = pickOf(TAXI[g.T.region] || TAXI.any, rnd());
-    if (/^bus/.test(type)) p = BUS[g.T.region] || BUS.any;
+    const silver = type === 'bus' && g.T.region === 'SG' && rnd() < 0.5;
+    if (/^bus/.test(type)) p = (!silver && BUS[g.T.region]) || BUS.any;
     if (type === 'van' || type === 'truck') p = rnd() < 0.7 ? PAINT[0] : p;
     return Object.assign(g, {
       id: uid++,
@@ -434,7 +436,9 @@ export function createSim({ seed = 7 } = {}) {
               ],
               rnd(),
             )
-          : [0.74, 0.75, 0.76],
+          : silver
+            ? STRIPE
+            : [0.74, 0.75, 0.76],
       prev: null,
       next: null,
       end: '',

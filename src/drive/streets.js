@@ -2,7 +2,7 @@
    and how the roads connect. Reads the tiles the map has already built. No drawing, no DOM: tests run it in Node.
    Everything outside works in one local frame: metres from an anchor point, x east, z south. */
 import { F } from '../photo/lifenet.js';
-import { latOf, mercPerM } from '../util.js';
+import { clamp, latOf, mercPerM } from '../util.js';
 
 export const BIN = 40; // metres: walls, trunks and pieces of road are sorted into squares this wide
 /** a local frame: its anchor on the mercator map, and how many mercator units one metre is there */
@@ -349,6 +349,63 @@ export function createStreets() {
     for (const [x, z, h] of T.trees.get(k) || []) trunks.push(x + T.gx, z + T.gz, h);
     return { walls, trunks };
   }
+  /** is there room here, between walls and trunks, for something facing (hx, hz) with these half sizes? */
+  function room(x, z, hx, hz, halfL, halfW) {
+    for (const c of cells(x, z, Math.hypot(halfL, halfW) + 1)) {
+      const { walls, trunks } = solids(c);
+      for (let i = 0; i < walls.length; i += 7) {
+        // the wall, seen from there: how far ahead and how far aside. What is left of it inside the rectangle?
+        const ax = walls[i] - x,
+          az = walls[i + 1] - z,
+          bx = walls[i + 2] - x,
+          bz = walls[i + 3] - z;
+        let lo = 0,
+          hi = 1;
+        for (const [a, b, h] of [
+          [ax * hx + az * hz, bx * hx + bz * hz, halfL],
+          [ax * hz - az * hx, bx * hz - bz * hx, halfW],
+        ]) {
+          const d = b - a;
+          if (Math.abs(d) < 1e-9) {
+            if (Math.abs(a) > h) hi = -1;
+            continue;
+          }
+          const p = (-h - a) / d,
+            q = (h - a) / d;
+          lo = Math.max(lo, Math.min(p, q));
+          hi = Math.min(hi, Math.max(p, q));
+        }
+        if (lo < hi) return false;
+      }
+      for (let i = 0; i < trunks.length; i += 3) {
+        const dx = trunks[i] - x,
+          dz = trunks[i + 1] - z;
+        if (Math.abs(dx * hx + dz * hz) < halfL + 0.4 && Math.abs(dx * hz - dz * hx) < halfW + 0.4)
+          return false;
+      }
+    }
+    return true;
+  }
+  /** where on road r, on the proper side and travelling in direction s (1 or -1), something of this size (a vehicle, vehicles.js) has
+      room: as close to d metres along it as can be. { x, z, hx, hz } */
+  function berth(r, d, s, { L, W }) {
+    const len = r.T.net.len[r.e],
+      a = Math.min(L / 2 + 1, len / 2),
+      most = Math.max(len - a, len / 2),
+      at = (d, k) => {
+        const p = along(r.T, r.e, clamp(d, Math.min(a, most), most)),
+          side = p.flags & F.ONEWAY ? 0 : (p.w / 4) * (p.T.net.left ? 1 : -1) * k,
+          hx = p.hx * s,
+          hz = p.hz * s;
+        return { x: p.x + hz * side, z: p.z - hx * side, hx, hz };
+      };
+    for (const k of [1, 0.4])
+      for (let i = 0; i <= 20; i++) {
+        const q = at(d + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 3, k);
+        if (room(q.x, q.z, q.hx, q.hz, L / 2 + 0.3, W / 2 + 0.25)) return q;
+      }
+    return at(d, 1);
+  }
   /** road pieces in a rectangle: x0, z0, x1, z1, half width … */
   function pieces(x0, z0, x1, z1) {
     const out = [];
@@ -608,8 +665,8 @@ export function createStreets() {
     return out;
   }
   /** the line to drive along a list of edges (from place a, to place b if the way is whole), on the correct side: [{ x, z, v }] every few metres, corners rounded */
-  function lineOf(edges, a, b, free = 0) {
-    // free: no speed limits, only bends slow it down, to this many m/s² sideways
+  function lineOf(edges, a, b, free = 0, calm = 2.3) {
+    // free: no speed limits, only bends slow it down, to this many m/s² sideways; calm: the same where it keeps to the limits
     const raw = [];
     edges.forEach((g, q) => {
       const n = g.T.net,
@@ -688,7 +745,7 @@ export function createStreets() {
         a1 = Math.atan2(p[i + 2].z - p[i].z, p[i + 2].x - p[i].x),
         da = Math.abs(Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0))),
         R = (p[i + 2].s - p[i - 2].s) / 2 / Math.max(da, 1e-4);
-      p[i].v = Math.min(p[i].v, Math.max(free ? 3.4 : 2.6, Math.sqrt((free || 2.3) * R)));
+      p[i].v = Math.min(p[i].v, Math.max(free ? 3.4 : 2.6, Math.sqrt((free || calm) * R)));
     }
     p[p.length - 1].v = 0;
     for (let i = p.length - 2; i >= 0; i--)
@@ -732,6 +789,8 @@ export function createStreets() {
     surface,
     cells,
     solids,
+    room,
+    berth,
     pieces,
     way,
     lineOf,

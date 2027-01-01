@@ -1,28 +1,15 @@
-/* The driving physics: a car on four sprung wheels with an engine, gearbox and tyres, simulated by Jolt Physics
+/* The driving physics: a car or a bus on sprung wheels with an engine, gearbox and tyres, simulated by Jolt Physics
    (https://github.com/jrouwe/JoltPhysics, its own WebAssembly build). No drawing and no DOM: tests run it in Node.
    Frame: metres, x east, y up, z south. The car's own axes are Jolt's: +Z forward, +X left, +Y up. */
 import { clamp } from '../util.js';
+import { VEHICLES } from './vehicles.js';
 
-export const CAR = {
-  mass: 1380,
-  halfW: 0.88,
-  halfH: 0.26,
-  halfL: 2.08,
-  wheelR: 0.335,
-  wheelW: 0.225,
-  track: 0.79,
-  front: 1.31,
-  rear: 1.3,
-  hub: 0.02,
-  cabH: 0.24,
-};
 const STILL = 0,
   MOVING = 1,
   OTHER = 2,
   LAYERS = 3; // object layers: ground and walls · the player's car · other traffic
 const G = 9.81,
-  STEP = 1 / 60,
-  GEARS = [3.45, 2.1, 1.46, 1.1, 0.87, 0.7];
+  STEP = 1 / 60;
 export const GRIP = { road: 1, pave: 0.96, off: 0.62, wet: 0.35 };
 
 /** loads Jolt once. init: the module's default export; locate: where its .wasm file is */
@@ -35,9 +22,16 @@ export const loadJolt = (init, options) =>
 
 export function createPhysics(
   J,
-  { surfaceAt = () => 'road', heightAt = () => 0, onHit = () => {}, rough = null } = {},
+  {
+    surfaceAt = () => 'road',
+    heightAt = () => 0,
+    onHit = () => {},
+    rough = null,
+    vehicle = VEHICLES.car /* what you drive */,
+  } = {},
 ) {
-  const keep = [],
+  const K = vehicle,
+    keep = [],
     own = (o) => {
       keep.push(o);
       return o;
@@ -258,30 +252,20 @@ export function createPhysics(
       return P.car;
     }
     const hull = new J.StaticCompoundShapeSettings();
-    hull.AddShape(
-      setV(0, 0.06, 0),
-      setQ(0, 0, 0, 1),
-      new J.BoxShapeSettings(size(CAR.halfW, CAR.halfH, CAR.halfL), 0.09),
-      0,
-    );
-    hull.AddShape(
-      setV(0, 0.06 + CAR.halfH + CAR.cabH, -0.22),
-      setQ(0, 0, 0, 1),
-      new J.BoxShapeSettings(size(0.66, CAR.cabH, 1.05), 0.12),
-      0,
-    );
+    for (const [x, y, z, a, b, c, r] of K.hull)
+      hull.AddShape(setV(x, y, z), setQ(0, 0, 0, 1), new J.BoxShapeSettings(size(a, b, c), r), 0);
     const inner = made(hull),
-      shape = new J.OffsetCenterOfMassShape(inner, setV(0, -0.3, 0.04));
+      shape = new J.OffsetCenterOfMassShape(inner, setV(...K.sink));
     shape.AddRef();
     const b = body(
       shape,
-      [x, heightAt(x, z) + 0.62, z],
+      [x, heightAt(x, z) + K.spawn, z],
       facing(hx, hz),
       J.EMotionType_Dynamic,
       MOVING,
       (c) => {
         c.mOverrideMassProperties = J.EOverrideMassProperties_CalculateInertia;
-        c.mMassPropertiesOverride.mMass = CAR.mass;
+        c.mMassPropertiesOverride.mMass = K.mass;
         c.mEnhancedInternalEdgeRemoval = true;
         c.mFriction = 0.35;
         c.mRestitution = 0.1;
@@ -299,67 +283,47 @@ export function createPhysics(
     for (let i = 0; i < 4; i++) {
       const f = i < 2,
         w = new J.WheelSettingsWV();
-      w.mPosition = setV((i % 2 ? -1 : 1) * CAR.track, CAR.hub, f ? CAR.front : -CAR.rear);
-      w.mRadius = CAR.wheelR;
-      w.mWidth = CAR.wheelW;
-      w.mSuspensionMinLength = 0.12;
-      w.mSuspensionMaxLength = 0.34;
-      w.mSuspensionSpring.mFrequency = f ? 1.75 : 1.85;
-      w.mSuspensionSpring.mDamping = 0.55;
-      w.mMaxSteerAngle = f ? 0.6 : 0;
-      w.mMaxBrakeTorque = f ? 2300 : 1500;
-      w.mMaxHandBrakeTorque = f ? 0 : 3600;
-      w.mInertia = 1.1;
+      w.mPosition = setV((i % 2 ? -1 : 1) * K.track, K.hub, f ? K.front : -K.rear);
+      w.mRadius = K.wheelR;
+      w.mWidth = K.wheelW;
+      w.mSuspensionMinLength = K.travel[0];
+      w.mSuspensionMaxLength = K.travel[1];
+      w.mSuspensionSpring.mFrequency = K.spring[f ? 0 : 1];
+      w.mSuspensionSpring.mDamping = K.damping;
+      w.mMaxSteerAngle = f ? K.lock : 0;
+      w.mMaxBrakeTorque = K.brakes[f ? 0 : 1];
+      w.mMaxHandBrakeTorque = f ? 0 : K.brakes[2];
+      w.mInertia = K.inertia[f ? 0 : 1];
       w.mAngularDamping = 0.12;
-      curve(w.mLongitudinalFriction, [
-        [0, 0.85],
-        [0.06, 1.25],
-        [0.2, 1.02],
-        [1, 0.92],
-      ]);
-      // not from 0: a tyre with no hold until it slips flips between spinning and gripping at every step
-      curve(w.mLateralFriction, [
-        [0, 0],
-        [4, 1.22],
-        [16, 1.04],
-        [60, 0.9],
-      ]);
+      curve(w.mLongitudinalFriction, K.tyre.along);
+      curve(w.mLateralFriction, K.tyre.side);
       vs.mWheels.push_back(w);
     }
     const cs = new J.WheeledVehicleControllerSettings(),
       e = cs.mEngine,
       t = cs.mTransmission;
-    e.mMaxTorque = 330;
-    e.mMinRPM = 850;
-    e.mMaxRPM = 6900;
-    e.mInertia = 0.28;
+    e.mMaxTorque = K.engine.torque;
+    e.mMinRPM = K.engine.idle;
+    e.mMaxRPM = K.engine.most;
+    e.mInertia = K.engine.inertia;
     e.mAngularDamping = 0.25;
-    curve(e.mNormalizedTorque, [
-      [0, 0.72],
-      [0.25, 0.92],
-      [0.5, 1],
-      [0.8, 0.94],
-      [1, 0.74],
-    ]);
+    curve(e.mNormalizedTorque, K.engine.curve);
     t.mGearRatios.clear();
-    for (const r of GEARS) t.mGearRatios.push_back(r);
+    for (const r of K.gears) t.mGearRatios.push_back(r);
     t.mReverseGearRatios.clear();
-    t.mReverseGearRatios.push_back(-3.3);
-    t.mShiftUpRPM = 5900;
-    t.mShiftDownRPM = 2300;
-    t.mSwitchTime = 0.16;
+    t.mReverseGearRatios.push_back(K.back);
+    t.mShiftUpRPM = K.up[0] + K.up[1];
+    t.mShiftDownRPM = K.down[0] + K.down[1];
+    t.mSwitchTime = K.change;
     t.mClutchReleaseTime = 0.12;
     t.mSwitchLatency = 0.35;
-    t.mClutchStrength = 12;
+    t.mClutchStrength = K.clutch;
     cs.mDifferentials.clear();
-    for (const [l, r, q] of [
-      [0, 1, 0.42],
-      [2, 3, 0.58],
-    ]) {
+    for (const [l, r, q] of K.drive) {
       const d = new J.VehicleDifferentialSettings();
       d.mLeftWheel = l;
       d.mRightWheel = r;
-      d.mDifferentialRatio = 3.75;
+      d.mDifferentialRatio = K.final;
       d.mEngineTorqueRatio = q;
       d.mLimitedSlipRatio = 1.4;
       cs.mDifferentials.push_back(d);
@@ -369,8 +333,8 @@ export function createPhysics(
     vs.mController = cs;
     vs.mAntiRollBars.clear();
     for (const [l, r, k] of [
-      [0, 1, 1500],
-      [2, 3, 1200],
+      [0, 1, K.bars[0]],
+      [2, 3, K.bars[1]],
     ]) {
       const a = new J.VehicleAntiRollBar();
       a.mLeftWheel = l;
@@ -426,7 +390,7 @@ export function createPhysics(
       now: mk(),
       speed: 0,
       fwd: 0,
-      rpm: 850,
+      rpm: K.engine.idle,
       gear: 1,
       load: 0,
       slip: [0, 0, 0, 0],
@@ -445,21 +409,21 @@ export function createPhysics(
     const id = P.car.body.GetID();
     BI.SetPositionRotationAndVelocity(
       id,
-      setR(x, heightAt(x, z) + 0.55, z),
+      setR(x, heightAt(x, z) + K.place, z),
       setQ(...facing(hx, hz)),
       setV(hx * v, 0, hz * v),
       size(0, 0, 0),
     );
     BI.ActivateBody(id);
-    const turn = v / CAR.wheelR,
-      shaft = ((turn * 60) / (2 * Math.PI)) * 3.75;
+    const turn = v / K.wheelR,
+      shaft = ((turn * 60) / (2 * Math.PI)) * K.final;
     let g = 0;
     if (v > 1) {
       g = 1;
-      while (g < 6 && shaft * GEARS[g - 1] > 3000) g++;
+      while (g < K.gears.length && shaft * K.gears[g - 1] > K.up[0] + 100) g++;
     }
     for (const w of P.car.wheels) w.SetAngularVelocity(turn);
-    P.car.eng.SetCurrentRPM(Math.max(850, g ? shaft * GEARS[g - 1] : 0));
+    P.car.eng.SetCurrentRPM(Math.max(K.engine.idle, g ? shaft * K.gears[g - 1] : 0));
     P.car.gb.Set(g, g ? 1 : 0);
     Object.assign(P.car, {
       dirn: 1,
@@ -682,9 +646,9 @@ export function createPhysics(
     c.lat = lat;
     c.g = [(fwd - was) / dt / G, 0];
     // steering: quick at walking pace, gentler and smaller at speed, as a driver's hands are
-    const top = 1 / (1 + (Math.abs(fwd) / 17) ** 1.7),
+    const top = 1 / (1 + (Math.abs(fwd) / K.calm) ** 1.7),
       want = Math.max(-1, Math.min(1, i.steer)) * Math.max(0.09, top),
-      rate = (Math.abs(want) < Math.abs(c.steer) ? 5.5 : 3.4) * dt;
+      rate = K.hands[Math.abs(want) < Math.abs(c.steer) ? 0 : 1] * dt;
     c.steer += Math.max(-rate, Math.min(rate, want - c.steer));
     // one pedal pair does everything: brake to a stop, then the same pedal reverses
     let f = 0,
@@ -705,26 +669,30 @@ export function createPhysics(
         f = -i.brake * 0.6;
       }
     }
-    if (!f && !br && !i.hand && Math.abs(fwd) < 0.5) br = 0.25; // it does not creep away on a slope
+    if (!f && !br && !i.hand && Math.abs(fwd) < K.hold[0]) br = K.hold[1]; // it does not creep away on a slope
+    if (f > 0) f *= clamp(K.limit - fwd, 0, 1);
     c.load = Math.abs(f);
     // a light foot changes up early
-    c.gb.mShiftUpRPM = 2900 + 3000 * c.load;
-    c.gb.mShiftDownRPM = 1300 + 900 * c.load;
+    c.gb.mShiftUpRPM = K.up[0] + K.up[1] * c.load;
+    c.gb.mShiftDownRPM = K.down[0] + K.down[1] * c.load;
     c.braking = br > 0.05 || i.hand > 0.1;
     c.ctl.SetDriverInput(f, c.steer, br, i.hand);
     // air drag, and the drag of soft ground
     const share = (k) => c.surf.filter((q, j) => c.touch[j] && q === k).length / 4,
-      D = 0.42 * c.speed * c.speed + (share('off') * 420 + share('wet') * 4200) * Math.min(1, c.speed),
+      D =
+        K.drag * c.speed * c.speed +
+        (share('off') * 420 + share('wet') * 4200) * Math.min(1, c.speed) * (K.mass / VEHICLES.car.mass),
       u = 1 / Math.max(0.1, c.speed);
     BI.AddForce(c.body.GetID(), setV(-vx * u * D, 0, -vz * u * D));
-    if (c.speed > 8) BI.AddForce(c.body.GetID(), setV(0, -0.9 * c.speed * c.speed, 0));
+    if (c.speed > 8 && K.press) BI.AddForce(c.body.GetID(), setV(0, -K.press * c.speed * c.speed, 0));
     if (P.rough) bumps(c, STEP);
   }
   /* Uneven ground, pressed into the springs: a wheel that is lifted by z pushes the body above it up by what spring and damper make of
      z, as if the ground were there. The ground of the physics itself is a height map with a point every 4 m. */
-  const SPRING = (CAR.mass / 4) * (2 * Math.PI * 1.8) ** 2,
-    DAMPER = 2 * 0.55 * (CAR.mass / 4) * (2 * Math.PI * 1.8),
-    MOST = (CAR.mass / 4) * 9.81 * 0.85; // a wheel that loses the ground pulls no harder than it weighed on it
+  const BEAT = Math.PI * (K.spring[0] + K.spring[1]),
+    SPRING = (K.mass / 4) * BEAT ** 2,
+    DAMPER = 2 * K.damping * (K.mass / 4) * BEAT,
+    MOST = (K.mass / 4) * 9.81 * 0.85; // a wheel that loses the ground pulls no harder than it weighed on it
   function bumps(c, h) {
     for (let k = 0; k < 4; k++) {
       const off = c.touch[k] && c.surf[k] === 'off';
@@ -752,7 +720,7 @@ export function createPhysics(
       c.touch[k] = w.HasContact() ? 1 : 0;
       on += c.touch[k];
       // how fast the tyre rubs, m/s; Jolt's own slip number is from before friction has acted
-      c.slip[k] = c.touch[k] ? Math.abs(w.GetAngularVelocity() * CAR.wheelR - c.fwd) : 0;
+      c.slip[k] = c.touch[k] ? Math.abs(w.GetAngularVelocity() * K.wheelR - c.fwd) : 0;
       c.side[k] = c.touch[k] ? Math.abs(w.mLateralSlip) : 0;
     }
     c.air = on ? 0 : c.air + STEP;
@@ -890,6 +858,7 @@ export function createPhysics(
   }
   return {
     P,
+    K,
     STEP,
     spawn,
     place,

@@ -360,59 +360,121 @@ def _():
     box(3.13, 3.2, 0.45, 0.75, -1.0, 1.0, TRIM)
 
 
-def bus(L, H, bands, W=2.5):
+def bus(L, H, axles, decks, doors, grille, rake=0.14, W=2.55):
+    """a town bus, shaped like the ones you can drive (buses/): upright sides, a leaning round nose, dark bands with the panes in them.
+    axles: metres behind the nose · decks: [(low, high, [pane edges])] · doors: [(from, to)] on the side away from the traffic, which is
+    the left here; the map mirrors it where traffic keeps to the right"""
     h, hw = L / 2, W / 2
-    loft(
-        [
-            section(-h, 0.40, H - 0.10, hw - 0.10, 0.16),
-            section(-h + 0.14, 0.32, H, hw, 0.18),
-            section(h - 0.22, 0.32, H, hw, 0.18),
-            section(h, 0.42, H - 0.14, hw - 0.10, 0.16),
-        ],
-        (1, 1, 1),
-        1,
+    lean = lambda y: rake * max(0, y - 1) / (H - 1)
+
+    def ring(y, pull):
+        pts = []
+        for sx, sz, r in ((1, 1, 0.26), (-1, 1, 0.14), (-1, -1, 0.14), (1, -1, 0.26)):
+            for k in range(3):
+                a = math.pi / 4 * (k if sx * sz > 0 else 2 - k)
+                x = h - pull - r + r * math.cos(a)
+                z = hw - pull * 0.7 - r + r * math.sin(a)
+                pts.append((x - lean(y) if sx > 0 else -x, y, sz * z))
+        return pts
+
+    levels = ((0.30, 0.05), (0.46, 0), (1.0, 0), (H - 0.30, 0.02), (H - 0.10, 0.08), (H, 0.28))
+    loft([ring(*q) for q in levels], (1, 1, 1), 1)
+    side = lambda s, x0, x1, y0, y1, out, col, code=0: emit(
+        [(h - x, y, s * (hw + out)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))],
+        [(0, 1, 2, 3)],
+        col,
+        code,
+        smooth=False,
     )
-    box(-h + 0.3, h - 0.3, 0.33, 0.62, -hw - 0.005, hw + 0.005, (0.86, 0.87, 0.88), 2)
-    for y0, y1 in bands:
-        for s in (-1, 1):
-            box(
-                -h + 0.35,
-                h - 0.45,
-                y0,
-                y1,
-                min(s * (hw - 0.02), s * (hw + 0.012)),
-                max(s * (hw - 0.02), s * (hw + 0.012)),
-                GLASS,
-                11,
-            )
-            [
-                box(
-                    x - 0.035,
-                    x + 0.035,
-                    y0,
-                    y1,
-                    min(s * hw, s * (hw + 0.02)),
-                    max(s * hw, s * (hw + 0.02)),
-                    TRIM,
-                )
-                for x in np.arange(-h + 1.7, h - 1.2, 1.55)
-            ]
-        box(h - 0.05, h + 0.012, y0 - 0.25 if y0 < 1.5 else y0, y1, -hw + 0.22, hw - 0.22, GLASS, 5)
-        box(-h - 0.012, -h + 0.05, y0 + 0.1, y1, -hw + 0.35, hw - 0.35, GLASS, 5)
-    box(h - 0.03, h + 0.02, bands[-1][1] + 0.06, bands[-1][1] + 0.30, -0.75, 0.75, (0.95, 0.55, 0.10), 6)
-    [wheel(x, s * (hw + 0.005), 0.48, 0.3) for x in (-h * 0.52, h * 0.56) for s in (-1, 1)]
-    lamps(h - 0.04, -h + 0.04, 0.82, hw - 0.14, 0.09, 0.20)
-    box(-h * 0.2, h * 0.1, H, H + 0.16, -0.8, 0.8, (0.80, 0.81, 0.82), 0, bevel=0.05)
+
+    def face(z0, z1, y0, y1, out, col, code=0, back=False):
+        x = lambda y: -h - out if back else h - lean(y) + out
+        emit(
+            [(x(y), y, z) for z, y in ((z0, y0), (z1, y0), (z1, y1), (z0, y1))],
+            [(0, 1, 2, 3)],
+            col,
+            code,
+            smooth=False,
+        )
+
+    for s in (-1, 1):
+        side(s, 0.35, L - 0.2, 0.33, 0.56, 0.004, (0.86, 0.87, 0.88), 2)  # the stripe along the foot
+        for y0, y1, edges in decks:
+            side(s, edges[0] - 0.10, edges[-1] + 0.10, y0 - 0.08, y1 + 0.10, 0.006, TRIM)
+            for x0, x1 in zip(edges, edges[1:]):
+                side(s, x0 + 0.04, x1 - 0.04, y0, y1, 0.012, GLASS, 11)
+        for x in axles:
+            rod((h - x, 0.50, s * (hw - 0.2)), (h - x, 0.50, s * (hw + 0.010)), 0.60, 0.60, TRIM, n=14)
+            wheel(h - x, s * (hw + 0.022), 0.48, 0.3)
+        box(
+            h - lean(2) - 0.02,
+            h - lean(2) + 0.10,
+            H * 0.25 + 1.0,
+            H * 0.25 + 1.38,
+            *sorted((s * (hw - 0.02), s * (hw + 0.20))),
+            TRIM,
+        )
+    for x0, x1 in doors:
+        side(-1, x0, x1, 0.36, 2.30, 0.016, TRIM)
+        m = (x0 + x1) / 2
+        for a, b in ((x0 + 0.07, m - 0.04), (m + 0.04, x1 - 0.07)):
+            side(-1, a, b, 0.48, 2.18, 0.022, GLASS, 11)
+    # the face: windscreen, the sign over it, above that the window of the upper deck
+    w = hw - 0.20
+    top = decks[-1][1] + 0.12 if len(decks) > 1 else H - 0.14
+    face(-w, w, 0.92, top, 0.010, TRIM)
+    face(-w + 0.06, w - 0.06, 1.0, 2.18, 0.018, GLASS, 5)
+    sign = 2.52 if len(decks) > 1 else 2.56
+    face(-0.72, 0.72, sign - 0.11, sign + 0.13, 0.020, (0.95, 0.55, 0.10), 6)
+    if len(decks) > 1:
+        face(-w + 0.06, w - 0.06, 2.86, top - 0.06, 0.018, GLASS, 5)
+    for s in (-1, 1):
+        face(*sorted((s * 0.62, s * 1.02)), 0.58, 0.74, 0.016, LAMP, 6)
+        face(*sorted((s * 1.02, s * 1.17)), 0.80, 1.16 if len(decks) > 1 else 1.55, 0.014, TAIL, 7, back=True)
+    y0, y1, _ = decks[-1]
+    face(-w + 0.15, w - 0.15, y0 - 0.05, y1 + 0.02, 0.010, TRIM, back=True)
+    face(-w + 0.24, w - 0.24, y0 + 0.04, y1 - 0.06, 0.016, GLASS, 5, back=True)
+    for y in np.arange(*grille, 0.13):
+        face(-w + 0.1, w - 0.1, y, y + 0.08, 0.012, TRIM, back=True)
+    return h
 
 
 @model('bus')
 def _():
-    bus(11.6, 3.05, [(1.35, 2.45)])
+    edges = [2.05, 3.45, 4.85, 6.25, 7.75, 9.25, 10.45, 11.35]
+    h = bus(
+        11.95, 3.05, (2.65, 8.5), [(1.35, 2.35, edges)], [(0.55, 1.85), (5.65, 6.95)], (0.98, 1.30), rake=0.12
+    )
+    loft(
+        [
+            [(h - x, y, -z), (h - x, y, z)]
+            for x, y, z in ((1.6, 3.03, 1.0), (1.9, 3.23, 0.86), (4.6, 3.23, 0.86), (4.9, 3.03, 1.0))
+        ],
+        (0.30, 0.31, 0.33),
+        caps=False,
+        smooth=False,
+    )
+    for s in (-1, 1):
+        emit(
+            [(h - 1.6, 3.03, s), (h - 1.9, 3.23, s * 0.86), (h - 4.6, 3.23, s * 0.86), (h - 4.9, 3.03, s)],
+            [(0, 1, 2, 3)],
+            (0.05, 0.05, 0.055),
+            smooth=False,
+        )
 
 
 @model('bus2')
 def _():
-    bus(11.4, 4.35, [(1.30, 2.10), (2.95, 3.75)])
+    low, high = [2.0, 3.4, 4.8, 6.3, 7.6, 8.9, 10.2, 11.4], [0.75, 2.1, 3.6, 5.1, 6.6, 8.1, 9.6, 11.4]
+    bus(
+        12.0,
+        4.39,
+        (2.45, 7.9, 9.4),
+        [(1.32, 2.12, low), (3.02, 3.86, high)],
+        [(0.55, 1.85), (5.05, 6.35)],
+        (1.75, 2.35),
+        rake=0.20,
+    )
 
 
 @model('motorbike')

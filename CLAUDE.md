@@ -47,6 +47,15 @@ cubes with window textures as final assets for buildings viewed at close range."
 - Effects draw in the car layer's turn; afterwards unbind the vertex array and call three's `resetState`. The map's camera hides its rotation in the projection matrix: `unturn()` splits it, or sprites lie flat.
 - People: `ROUND` in `lifesim.js` must match `stride` in `moves.bin` (tested). After a change to `bones.py` run `life.py`, `optimise.mjs life` and `retarget.py`; `retarget.py` needs the samples of `tools/people/sample.cpp`.
 
+### Buses, and the driver's seat (2027-01-01)
+
+- The owner sent ten photos of two model buses and asked for both in Blender, as a vehicle for Follow me, with a driver's seat view. **The photos are not in the repo and must not be:** they show a home. Signs say “WORLD 3D”, number plates are blank. The liveries carry real names and marks: see the credits in `README.md`.
+- `tools/blender/buses/` (`models.py` shapes, `body.py` the kit, `livery.py` the painted sheet) → `node tools/models/optimise.mjs bus OUT` → `assets/drive/bus.glb`, `bus2.glb`. Light indoors comes from its own rays (`light` in `__main__.py`): Blender's bake to vertex colours left whole walls black, reason never found.
+- `src/drive/vehicles.js` holds everything that differs between the car and the buses. Drawings of buses begin at the nose, the car's in the middle (`from`). Jolt: anti-roll bars above about 30,000 throw the vehicle into the air.
+- `src/drive/carview.js`: `choose(name)` fetches and swaps; `dash` turns the steering wheel (`steer_*` in the GLB) and the needles; the car's dials are a shader (`GAUGE`), a bus has a painted face. `SEAT` in `chase.js` is the fourth view.
+- Buses in the traffic come from `bus()` in `life.py`; `kerb` in `src/photo/life.js` mirrors them where people drive on the right, so their doors face the pavement. The ones you drive are not mirrored: the writing on them would be too.
+- Tests: “the buses” in `drive_check.mjs`, “bus” in `follow_check.mjs`, group `buses`.
+
 ### Known gaps of the close-up view
 
 - Measured only with software graphics: a rebuild takes 3–12 ms, a street 0.3–0.7 million triangles and 100–220 draw calls. The limits in `F` are guesses until someone tries a real graphics card and a phone.

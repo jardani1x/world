@@ -6,7 +6,8 @@ from groups.driving import DV, ROAD, begin, frames
 from harness import check, idle, mean_lum, new_net, node_checks, open_page, shot
 
 # 16 m from a wall, straight at it
-AT_WALL = "(() => { const d = __w.drive, st = d.D.streets, c = d.car.now, b = 16, near = st.cells(c.x, c.z, 90).map(st.solids).flatMap((s) => { const o = []; for (let i = 0; i < s.walls.length; i += 7) o.push(s.walls.slice(i, i + 7)); return o; }).filter((w) => Math.hypot(w[2] - w[0], w[3] - w[1]) > 7).map((w) => ({ x: (w[0] + w[2]) / 2, z: (w[1] + w[3]) / 2, nx: w[4], nz: w[5] })).filter((w) => d.D.ph.clear(w.x + w.nx * b, d.heightAt(w.x, w.z) + 1, w.z + w.nz * b, -w.nx * (b - 0.5), 0, -w.nz * (b - 0.5)) > 0.99); const w = near[0]; d.D.ph.place(w.x + w.nx * b, w.z + w.nz * b, -w.nx, -w.nz, 19); return near.length; })()"
+# towards a wall 16 m away, from a place with room around it, also for the camera behind
+AT_WALL = "(() => { const d = __w.drive, st = d.D.streets, c = d.car.now, b = 16, near = st.cells(c.x, c.z, 90).map(st.solids).flatMap((s) => { const o = []; for (let i = 0; i < s.walls.length; i += 7) o.push(s.walls.slice(i, i + 7)); return o; }).filter((w) => Math.hypot(w[2] - w[0], w[3] - w[1]) > 7).map((w) => ({ x: (w[0] + w[2]) / 2, z: (w[1] + w[3]) / 2, nx: w[4], nz: w[5] })).filter((w) => d.D.ph.clear(w.x + w.nx * b, d.heightAt(w.x, w.z) + 1, w.z + w.nz * b, -w.nx * (b - 0.5), 0, -w.nz * (b - 0.5)) > 0.99 && st.room(w.x + w.nx * b, w.z + w.nz * b, -w.nx, -w.nz, 3.5, 2) && d.D.ph.clear(w.x + w.nx * b, d.heightAt(w.x, w.z) + 2, w.z + w.nz * b, w.nx * 8, 3, w.nz * 8) > 0.99); const w = near[0]; d.D.ph.place(w.x + w.nx * b, w.z + w.nz * b, -w.nx, -w.nz, 19); return near.length; })()"
 
 
 def run(browser):
@@ -176,13 +177,13 @@ def run(browser):
     page.keyboard.up('a')
     check('drive: touching the wheel gives it back to you', not ev('__w.drive.D.auto'))
     cams = []
-    for _ in range(3):
+    for _ in range(4):
         page.keyboard.press('c')
         frames(page, 2)
         cams.append(ev("__w.photo.city.C.drive.cam.y - __w.drive.car.now.y"))
     check(
-        'drive: C goes through three views: high, bonnet, behind',
-        cams[0] > 3 and cams[1] < 1.2 and 0.8 < cams[2] < 3.2,
+        'drive: C goes through four views: high, bonnet, driver’s seat, behind',
+        cams[0] > 3 and cams[1] < 1.2 and 0.4 < cams[2] < 0.7 and 0.8 < cams[3] < 3.2,
         [round(v, 2) for v in cams],
     )
     walls = []
@@ -237,8 +238,8 @@ def run(browser):
         and all(q[2] == 255 and q[3] == 0 for q in fx1['px']),
         (fx0, fx1),
     )
-    page.keyboard.press('c')
-    page.keyboard.press('c')
+    for _ in range(3):  # round to the view from behind
+        page.keyboard.press('c')
     page.keyboard.press('r')
     ev('__w.drive.D.manualDt = 0.25')
     frames(page, 14)

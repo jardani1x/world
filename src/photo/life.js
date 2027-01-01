@@ -222,7 +222,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
     if (!sets[name] || fade < 0.12) return;
     const all = sets[name],
       far = Math.hypot(x - V.eye[0], y - V.eye[1], z - V.eye[2]),
-      s = all[lodFor((2 * size * all[0].scale * fpx * dots) / Math.max(far, 1), all.fine)];
+      s = all[lodFor((2 * Math.abs(size) * all[0].scale * fpx * dots) / Math.max(far, 1), all.fine)];
     if (s.n >= s.cap) return;
     const d = s.data,
       i = s.n++ * STRIDE;
@@ -245,6 +245,8 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
     d[i + 16] = b[1];
     d[i + 17] = b[2];
   }
+  /** the doors of a bus are on the side of the pavement: where traffic keeps to the right it is drawn mirrored */
+  const kerb = (c) => (/^bus/.test(c.type) && c.T && !c.T.net.left ? -1 : 1);
   /** while driving: a vehicle between the camera and your car is left out, so it never hides the road */
   function veil(x, z, L) {
     const y = sim.S.player;
@@ -276,7 +278,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
         0,
         z,
         Math.atan2(o1.z - o2.z, o1.x - o2.x),
-        1,
+        kerb(c),
         0,
         c.brake ? 1 : 0,
         0,
@@ -295,7 +297,7 @@ export function createLife({ map, phone, base = 'assets/photo', city, onState = 
         c.y || 0.01,
         c.z,
         c.h,
-        1,
+        kerb(c),
         0,
         0,
         0,

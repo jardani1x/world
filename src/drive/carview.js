@@ -1,15 +1,15 @@
-/* What driving adds to the picture: the car, its shadow, tyre marks, smoke and dust, and the line to follow.
-   Physically based materials with procedural surfaces (metal flake paint, tyre tread, brushed rims, grained seats: all worked out in the
-   shader, no pictures), lit by a key light (the sun, or the moon and passing street lamps), a soft fill from the sky and a rim light.
+/* What driving adds to the picture: the car or bus, its shadow, tyre marks, smoke and dust, and the line to follow.
+   Physically based materials. The car's surfaces are procedural (metal flake paint, tyre tread, brushed rims, grained seats: all worked
+   out in the shader, no pictures); a bus has a painted sheet, and light indoors that was worked out beforehand (tools/blender/buses).
+   Lit by a key light (the sun, or the moon and passing street lamps), a soft fill from the sky and a rim light.
    Drawn after the street life in the same camera, shadow map and sky as the streets. World frame of the parts: the drive's own metres. */
 import { addLayer3d, loadThree, removeLayer, sharedRenderer, takeOver } from '../gl.js';
 import { loadOnce } from '../util.js';
 import { HILLS, COMMON } from '../photo/shaders.js';
 import { SHADE } from '../photo/lifeshaders.js';
-import { CAR } from './physics.js';
+import { VEHICLES, vehicleOf } from './vehicles.js';
 import { litWhite } from './fx.js';
-export const CAR_LAYER = 'drive-car',
-  REST = 0.58; // the physics body's middle rests this far above the road
+export const CAR_LAYER = 'drive-car';
 const V = new URL(import.meta.url).search,
   MARKS = 900,
   PUFFS = 90;
@@ -38,20 +38,24 @@ const SURFACE = {
     normal=normalize(normal+j*.42*keep*step(.35,f1)); float orange=ns3(vO*150.)*.5+ns3(vO*310.)*.5; kCoatN=bumped(nonPerturbedNormal,-vViewPosition,orange,.00006*(1.-smoothstep(.001,.006,fw)));
     diffuseColor.rgb*=mix(.42,1.22,pow(nv,1.35)); diffuseColor.rgb+=uFlake*step(.82,f1)*keep*.35*nv; roughnessFactor=mix(.42,.30,keep*f1);
     float low=smoothstep(.62,.22,vO.y)+smoothstep(.55,.15,length(vec2(vO.y-.33,abs(vO.z)-1.3)))*.8, dust=saturate((low*.9+uDirt*.55)*(.35+.9*fb3(vO*vec3(7.,11.,5.)))-(.72-uDirt*.8)); // road film first, mud after a drive over grass
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.085,.062),dust*.85); roughnessFactor=mix(roughnessFactor,.92,dust); metalnessFactor*=1.-dust; kCoat=1.-dust*.96;`,
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.085,.062),dust*.85); roughnessFactor=mix(roughnessFactor,.92,dust); metalnessFactor*=1.-dust; kCoat=1.-dust*.96;
+    if(!gl_FrontFacing){ diffuseColor.rgb=vec3(.02); metalnessFactor=0.; roughnessFactor=.9; kCoat=0.; } /* from the driver's seat: the lining */`,
   tyre: /* glsl */ `
-    float r=length(vO.yz), an=atan(vO.z,vO.y), x=vO.x, face=smoothstep(.318,.328,r), blur=1.-uSpin;
+    vec3 w=vO*uWheel; float r=length(w.yz), an=atan(w.z,w.y), x=w.x, face=smoothstep(.318,.328,r), blur=1.-uSpin;
     float ribs=smoothstep(.010,.006,abs(abs(x)-.028))+smoothstep(.010,.006,abs(abs(x)-.066)); // two pairs of rain grooves, then slanted blocks between them
     float sl=fract(an*11.5+sign(x)*abs(x)*13.+step(.047,abs(x))*.5), cut=smoothstep(.10,.05,abs(sl-.5))*smoothstep(.030,.036,abs(x)); float tread=face*max(ribs,cut*blur);
     float ring=(1.-face)*(smoothstep(.0022,.0008,abs(r-.292))+smoothstep(.0022,.0008,abs(r-.262))), let=(1.-face)*blur*smoothstep(.012,.010,abs(r-.277))*step(.55,hs3(vec3(floor(an*26.),2.,1.)))*step(.35,fract(an*2.4)); // moulded lines and marks on the side wall
     normal=bumped(normal,-vViewPosition,ring*.0011+let*.0007-tread*.004,1.); diffuseColor.rgb=mix(vec3(.030),vec3(.0042),tread); diffuseColor.rgb+=face*(1.-tread)*.012*ns3(vO*90.); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.085,.065),uDirt*(.35+.4*(1.-tread))*fb3(vO*30.)); roughnessFactor=mix(.80,.96,face);`,
   rim: /* glsl */ `
-    float r=length(vO.yz), an=atan(vO.z,vO.y), line=ns3(vec3(r*900.,an*3.,vO.x*30.)); roughnessFactor=mix(.20,.38,line*(1.-smoothstep(.0008,.004,length(fwidth(vO))))); diffuseColor.rgb*=mix(.86,1.05,line)*mix(.35,1.,smoothstep(-.02,.07,vO.x)); // turned on a lathe: fine rings; darker deep inside
+    vec3 w=vO*uWheel; float r=length(w.yz), an=atan(w.z,w.y), line=ns3(vec3(r*900.,an*3.,w.x*30.)); roughnessFactor=mix(.20,.38,line*(1.-smoothstep(.0008,.004,length(fwidth(vO))))); diffuseColor.rgb*=mix(.86,1.05,line)*mix(.35,1.,smoothstep(-.02,.07,w.x)); // turned on a lathe: fine rings; darker deep inside
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.05,.042,.034),saturate(uDirt*.6+.22)*fb3(vO*24.)*.8);`,
   disc: /* glsl */ `float r=length(vO.yz); float g=ns3(vec3(r*1500.,3.,1.)); roughnessFactor=mix(.25,.5,g); diffuseColor.rgb*=.75+.5*g; totalEmissiveRadiance+=vec3(1.,.16,.02)*uHeat*uHeat*smoothstep(.06,.15,r)*2.2;`,
   seat: /* glsl */ `float g=1.-abs(ns3(vO*260.)-.5)*2.; g=g*.6+(1.-abs(ns3(vO*520.)-.5)*2.)*.4; float st=smoothstep(.0025,.001,abs(abs(abs(vO.x)-.36)-.13))*step(.45,fract(vO.y*90.+vO.z*90.)); normal=bumped(normal,-vViewPosition,g,.0006); diffuseColor.rgb=mix(diffuseColor.rgb*(.75+.35*g),vec3(.45,.05,.03),st); roughnessFactor=.62;`,
   trim: /* glsl */ `float g=ns3(vO*420.)*.6+ns3(vO*900.)*.4; normal=bumped(normal,-vViewPosition,g,.0004*(1.-smoothstep(.001,.004,length(fwidth(vO))))); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.075,.055),saturate(uDirt*.9+.12)*smoothstep(.75,.2,vO.y)*fb3(vO*14.)); roughnessFactor=.72;`,
   lamp: /* glsl */ `vec2 q=vO.xy*vec2(70.,70.); float ribs=.5+.5*cos(vO.x*420.); normal=bumped(normal,-vViewPosition,ribs*.0006,1.); totalEmissiveRadiance+=uGlow*(.55+.45*ribs);`,
+  livery: /* glsl */ `
+    float low=smoothstep(.95,.25,vO.y), dust=saturate((low*.55+uDirt*.5)*(.35+.9*fb3(vO*vec3(3.,5.,3.)))-(.62-uDirt*.7)); // road film along the skirts, mud after a drive over grass
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.105,.085,.062),dust*.8); roughnessFactor=mix(roughnessFactor,.92,dust); metalnessFactor*=1.-dust; kCoat=1.-dust*.95;`,
   plain: '',
 };
 /** three.js' own physical material, with one of the surfaces above, the streets' shadows on the key light, and shade under the car */
@@ -71,7 +75,7 @@ function patch(T, m, kind, U, own = {}) {
     s.fragmentShader = s.fragmentShader
       .replace(
         '#include <clipping_planes_pars_fragment>',
-        `#include <clipping_planes_pars_fragment>\n varying vec3 vO, vWo; uniform float uDirt,uSpin,uHeat,uFloor; uniform vec3 uFlake,uGlow; ${SHADE.replace('#include <packing>', '')} ${NOISE} float kCoat, kSh; vec3 kCoatN;`,
+        `#include <clipping_planes_pars_fragment>\n varying vec3 vO, vWo; uniform float uDirt,uSpin,uHeat,uFloor,uWheel; uniform vec3 uFlake,uGlow; ${SHADE.replace('#include <packing>', '')} ${NOISE} float kCoat, kSh; vec3 kCoatN;`,
       )
       .replace(
         '#include <clearcoat_normal_fragment_begin>',
@@ -90,33 +94,64 @@ function patch(T, m, kind, U, own = {}) {
   m.customProgramCacheKey = () => 'drive-' + kind + (m.clearcoat ? 'c' : '');
   return m;
 }
+/** things that shine by themselves or whose light was worked out beforehand: no lamps, no shadows, only the same exposure */
+const INDOORS = /* glsl */ `varying vec3 vO, vC; uniform vec3 uDay, uLamps; void main(){ float back=smoothstep(-1.9,-3.4,vO.z); vec3 c=vC*vC; gl_FragColor=vec4(c*(uDay+uLamps*mix(.07,1.,back)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`,
+  LIT = /* glsl */ `varying vec2 vU; uniform sampler2D tS; uniform float uK; void main(){ gl_FragColor=vec4(texture2D(tS,vU).rgb*uK,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`,
+  // the car's dials: two arcs with ticks and needles, and the speed in figures of seven strokes between them
+  GAUGE = /* glsl */ `varying vec2 vP; uniform vec3 uV; uniform float uK;
+    float ink(float d, float w){ float f=fwidth(d)*.9; return 1.-smoothstep(w-f,w+f,d); }
+    float bar(vec2 p, vec2 a, vec2 b, float w){ vec2 d=b-a; return ink(length(p-a-d*clamp(dot(p-a,d)/dot(d,d),0.,1.)),w); }
+    float digit(vec2 p, int n){ p.x-=p.y*.12; int k[10]=int[10](63,6,91,79,102,109,125,7,127,111), m=k[n]; float s=0.;
+      vec2 v[7]=vec2[7](vec2(0,1),vec2(1,.5),vec2(1,-.5),vec2(0,-1),vec2(-1,-.5),vec2(-1,.5),vec2(0,0));
+      for(int i=0;i<7;i++) if((m>>i&1)==1){ vec2 c=v[i]*vec2(.5,1.), h=i%3==0?vec2(.4,0.):vec2(0.,.4); s=max(s,bar(p,c-h,c+h,.085)); } return s; }
+    vec3 dial(vec2 p, float k, float red, float ticks){ float r=length(p), a=(atan(p.x,-p.y)/6.2832+.5), t=(a-.125)/.75; a=clamp(t,0.,1.); vec3 c=vec3(0);
+      float on=step(0.,t)*step(t,1.), q=a*ticks, d=abs(q-floor(q+.5))/ticks*.75*6.2832*r, big=mod(floor(q+.5),2.);
+      c+=on*ink(abs(r-.385),.016)*mix(vec3(.05,.07,.1),a>red?vec3(1.,.05,.02):vec3(.1,.55,1.),step(a,k));
+      c+=on*ink(d,.006)*step(r,.36)*step(mix(.3,.33,big),r)*(a>red?vec3(1.,.16,.1):vec3(.75,.8,.85));
+      float z=(.125+.75*k)*6.2832; vec2 n=vec2(-sin(z),-cos(z)); c=mix(c,vec3(1.,.28,.06),bar(p,n*.05,n*.34,.009)); return mix(c,vec3(.05,.055,.06),ink(r,.055)); }
+    void main(){ vec2 p=vP; vec3 c=vec3(.006,.007,.011);
+      c+=dial(p-vec2(-1.,-.02),clamp(uV.x/260.,0.,1.),2.,13.)+dial(p-vec2(1.,-.02),clamp(uV.y,0.,1.),.86,7.);
+      int n=int(uV.x+.5); vec2 q=p/.155-vec2(n>99?0.:n>9?-.775:-1.55,.35); float s=digit(q-vec2(1.55,0.),n%10)+(n>9?digit(q,n/10%10):0.)+(n>99?digit(q+vec2(1.55,0.),n/100%10):0.); c+=s*vec3(.85,.9,.95);
+      for(int i=0;i<6;i++) c+=ink(length((p-vec2(-.2+.08*float(i),-.33))),i==int(uV.z)-1?.026:.011)*(i==int(uV.z)-1?vec3(.15,.6,1.):vec3(.2,.22,.25));
+      gl_FragColor=vec4(c*uK,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`,
+  GLOWS = /* glsl */ `uniform vec3 uC; void main(){ gl_FragColor=vec4(uC,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`;
 
 /** fx: what flies off the car (fx.js); it draws in this layer's turn */
 export function createCarView({ map, city, phone, fx = null, base = 'assets/drive' }) {
-  const D = { state: 'idle', error: '', on: false, frames: 0, dirt: 0, shade: 1, paint: 'red' };
+  const D = {
+    state: 'idle',
+    error: '',
+    on: false,
+    frames: 0,
+    dirt: 0,
+    shade: 1,
+    paint: 'red',
+    vehicle: 'car',
+  };
   let T,
     scene,
     root,
-    body,
+    rig, // what is drawn: the car or a bus
+    loader,
+    keep,
     U,
     key,
     fill,
     rim,
     lamp,
-    calipers,
-    blurs,
+    mCast,
+    mBlur,
     marks,
     puffs,
     line,
     glow,
-    blob,
     M4,
     Mq,
     Mv,
     Ms,
     frame = null;
   const mats = {},
-    wheels = {};
+    rigs = {};
   const load = loadOnce(
     async () => {
       D.state = 'loading';
@@ -125,9 +160,8 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
         import('three/addons/loaders/GLTFLoader.js'),
         import('three/addons/libs/meshopt_decoder.module.js'),
       ]);
-      const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${base}/car.glb${V}`),
-        cu = city.U();
-      gltf.scene.updateMatrixWorld(true);
+      loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+      const cu = city.U();
       M4 = new T.Matrix4();
       Mq = new T.Quaternion();
       Mv = new T.Vector3();
@@ -155,22 +189,43 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
         uSpin: { value: 0 },
         uHeat: { value: 0 },
         uFloor: { value: 0 },
+        uWheel: { value: 1 }, // the car's wheel ÷ this one: the tread is written for the car's
+        uDay: { value: new T.Vector3() }, // daylight in a bus, and its lamps
+        uLamps: { value: new T.Vector3() },
         uFlake: { value: new T.Vector3(1, 1, 1) },
       };
+      keep = {
+        blending: T.CustomBlending,
+        blendSrc: T.SrcAlphaFactor,
+        blendDst: T.OneMinusSrcAlphaFactor,
+        blendSrcAlpha: T.ZeroFactor,
+        blendDstAlpha: T.OneFactor,
+      };
       const none = { uGlow: { value: new T.Vector3() } },
-        keep = {
-          blending: T.CustomBlending,
-          blendSrc: T.SrcAlphaFactor,
-          blendDst: T.OneMinusSrcAlphaFactor,
-          blendSrcAlpha: T.ZeroFactor,
-          blendDstAlpha: T.OneFactor,
-        },
         phys = (o, kind = 'plain', own = none) => patch(T, new T.MeshPhysicalMaterial(o), kind, U, own);
       const G = (n) => {
           D[n] = { uGlow: { value: new T.Vector3() } };
           return D[n];
         },
-        col = (r, g, b) => new T.Color().setRGB(r, g, b);
+        col = (r, g, b) => new T.Color().setRGB(r, g, b),
+        pane = {
+          color: col(0.012, 0.016, 0.018),
+          metalness: 0,
+          roughness: 0.02,
+          transparent: true,
+          depthWrite: false,
+          ior: 1.5,
+          side: T.DoubleSide,
+          ...keep,
+          blendSrc: T.OneFactor,
+        },
+        glowing = (r, g, b) =>
+          new T.ShaderMaterial({
+            uniforms: { uC: { value: new T.Vector3(r, g, b) } },
+            side: T.DoubleSide,
+            vertexShader: 'void main(){ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+            fragmentShader: GLOWS,
+          });
       Object.assign(mats, {
         paint: phys(
           { metalness: 0.62, roughness: 0.36, clearcoat: 1, clearcoatRoughness: 0.035, side: T.DoubleSide },
@@ -223,81 +278,45 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
           'disc',
         ),
         caliper: phys({ color: col(0.5, 0.035, 0.02), roughness: 0.35, clearcoat: 0.8, side: T.DoubleSide }),
+        // a bus: lighter glass, whose reflections do not fade with it (they are added, not mixed in)
+        window: phys({ ...pane, opacity: 0.44 }),
+        screen: phys({ ...pane, opacity: 0.16 }),
+        mirror: phys({ color: col(0.9, 0.91, 0.92), metalness: 1, roughness: 0.03, side: T.DoubleSide }),
+        metal: phys({ color: col(0.5, 0.51, 0.53), metalness: 0.9, roughness: 0.36, side: T.DoubleSide }),
+        inside: new T.ShaderMaterial({
+          uniforms: U,
+          side: T.DoubleSide,
+          vertexShader:
+            'attribute vec3 color; varying vec3 vO, vC; void main(){ vO=position; vC=color; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+          fragmentShader: INDOORS,
+        }),
+        strip: glowing(0.9, 0.92, 0.9),
+        needle: glowing(0.9, 0.12, 0.04),
+        gauge: new T.ShaderMaterial({
+          uniforms: { uV: { value: new T.Vector3() }, uK: { value: 1 } }, // km/h, revs 0…1, gear
+          side: T.DoubleSide,
+          vertexShader:
+            'varying vec2 vP; void main(){ vec3 q=position-vec3(.36,.935,.2); vP=vec2(-q.x,dot(q.yz,vec2(.9553,.2955)))/.108; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', // DIAL and UP in tools/blender/drivecar.py
+          fragmentShader: GAUGE,
+        }),
       });
       scene = new T.Scene();
       root = new T.Group();
       scene.add(root);
-      body = new T.Group();
-      root.add(body);
-      const castable = [];
-      const metres = (o) => {
-        const g = o.geometry,
-          n = new T.BufferGeometry();
-        n.setIndex(g.index);
-        for (const k of ['position', 'normal']) {
-          const a = g.attributes[k];
-          if (!a) continue;
-          const f = new Float32Array(a.count * 3);
-          for (let i = 0; i < a.count; i++) {
-            f[3 * i] = a.getX(i);
-            f[3 * i + 1] = a.getY(i);
-            f[3 * i + 2] = a.getZ(i);
-          }
-          n.setAttribute(k, new T.BufferAttribute(f, 3));
-        }
-        n.applyMatrix4(o.matrixWorld);
-        return n;
-      }; // the file is packed small: unpack to plain metres so the surfaces can be written in metres
-      gltf.scene.traverse((o) => {
-        if (!o.isMesh) return;
-        const [part, ...rest] = o.name.split('_'),
-          name = rest.join('_').replace(/\d+$/, ''),
-          g = metres(o),
-          m = mats[name] || mats.trim;
-        if (part === 'cast') {
-          castable.push([g, name === 'tyre']); // rough copies, only for the shadow
-        } else if (part === 'body') {
-          const q = new T.Mesh(g, m);
-          q.frustumCulled = false;
-          q.renderOrder = name === 'glass' ? 6 : 2;
-          body.add(q);
-          if (/head|tail/.test(name)) {
-            g.computeBoundingBox();
-            D[name + 'Box'] = g.boundingBox.clone();
-          }
-        } else {
-          const q = new T.InstancedMesh(g, m, 4);
-          q.frustumCulled = false;
-          q.renderOrder = 1;
-          q.instanceMatrix.setUsage(T.DynamicDrawUsage);
-          root.add(q);
-          if (part === 'caliper') calipers = q;
-          else {
-            wheels[name] = q;
-          }
-        }
-      });
       // when the wheels turn fast, a veil over the spokes: what an eye or a camera sees
-      blurs = new T.InstancedMesh(
-        new T.CircleGeometry(0.236, 40).rotateY(Math.PI / 2),
-        new T.ShaderMaterial({
-          uniforms: U,
-          vertexShader:
-            'varying float vR; void main(){ vR=length(position.yz)/.236; gl_Position=projectionMatrix*viewMatrix*modelMatrix*instanceMatrix*vec4(position,1.); }',
-          fragmentShader:
-            'varying float vR; uniform float uSpin,uNight; uniform vec3 uSky,uSunC; void main(){ float a=uSpin*.80*smoothstep(.16,.30,vR); vec3 c=mix(vec3(.05),vec3(.17,.175,.185),smoothstep(.25,.95,vR))*(uSky*1.3+uSunC*.35); gl_FragColor=vec4(c,a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
-          transparent: true,
-          depthWrite: false,
-          side: T.DoubleSide,
-          ...keep,
-        }),
-        4,
-      );
-      blurs.frustumCulled = false;
-      blurs.renderOrder = 3;
-      root.add(blurs);
-      // the sun's shadow of the car, pressed onto the road, and the soft dark patch right under it
-      const mCast = new T.ShaderMaterial({
+      mBlur = new T.ShaderMaterial({
+        uniforms: U,
+        vertexShader:
+          'varying float vR; void main(){ vR=length(position.yz)/.236; gl_Position=projectionMatrix*viewMatrix*modelMatrix*instanceMatrix*vec4(position,1.); }',
+        fragmentShader:
+          'varying float vR; uniform float uSpin,uNight; uniform vec3 uSky,uSunC; void main(){ float a=uSpin*.80*smoothstep(.16,.30,vR); vec3 c=mix(vec3(.05),vec3(.17,.175,.185),smoothstep(.25,.95,vR))*(uSky*1.3+uSunC*.35); gl_FragColor=vec4(c,a);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
+        transparent: true,
+        depthWrite: false,
+        side: T.DoubleSide,
+        ...keep,
+      });
+      // the sun's shadow of the vehicle, pressed onto the road
+      mCast = new T.ShaderMaterial({
         uniforms: U,
         side: T.DoubleSide,
         transparent: true,
@@ -314,34 +333,7 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
         fragmentShader:
           'uniform float uNight; varying float vS; void main(){ gl_FragColor=vec4(.02,.023,.03,mix(.62,.40,uNight)*vS); }',
       });
-      for (const [g, wheel] of castable) {
-        const inst = wheel && wheels.tyre;
-        const q = inst ? new T.InstancedMesh(g, mCast, 4) : new T.Mesh(g, mCast);
-        if (inst) q.instanceMatrix = inst.instanceMatrix;
-        q.frustumCulled = false;
-        q.renderOrder = 0;
-        (inst ? root : body).add(q);
-      }
-      blob = new T.Mesh(
-        new T.PlaneGeometry(2.9, 5.6, 6, 10).rotateX(-Math.PI / 2),
-        new T.ShaderMaterial({
-          uniforms: U,
-          transparent: true,
-          depthWrite: false,
-          ...keep,
-          polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -4,
-          vertexShader: `varying vec2 vQ; ${HILLS} void main(){ vQ=position.xz/vec2(1.45,2.8); vec4 w=modelMatrix*vec4(position,1.); w.y=hgt(w.xz)+.03; gl_Position=lift(projectionMatrix*viewMatrix*w); }`,
-          fragmentShader:
-            'varying vec2 vQ; uniform float uNight; void main(){ vec2 d=smoothstep(vec2(1.),vec2(.45,.62),abs(vQ)); gl_FragColor=vec4(.012,.013,.016,d.x*d.y*.66); }',
-        }),
-      );
-      blob.frustumCulled = false;
-      blob.renderOrder = -1;
-      root.add(blob);
-      make(keep);
-      D.state = 'ready';
+      make();
       key = new T.DirectionalLight(0xffffff, 1);
       key.target.position.set(0, 0, 0);
       fill = new T.HemisphereLight(0xffffff, 0x222222, 1);
@@ -350,6 +342,8 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
       scene.add(key, key.target, fill, rim, rim.target);
       root.add(lamp);
       setPaint(D.paint);
+      if (!(await choose(D.vehicle)) && !(await choose('car'))) throw new Error(D.error);
+      D.state = 'ready';
     },
     (why) => {
       D.state = 'failed';
@@ -367,13 +361,225 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
     U.uFlake.value.set(...c.map((v) => (v / m) * 0.7 + 0.3));
   }
 
+  /* ---------------- what is drawn: the car or a bus, each from its own file, fetched when it is first wanted ---------------- */
+  /** the files are packed small: unpacked to plain metres, so that the surfaces can be written in metres */
+  function metres(o) {
+    const g = o.geometry,
+      n = new T.BufferGeometry();
+    n.setIndex(g.index);
+    for (const [k, size] of [
+      ['position', 3],
+      ['normal', 3],
+      ['uv', 2],
+      ['color', 3],
+    ]) {
+      const a = g.attributes[k];
+      if (!a) continue;
+      const f = new Float32Array(a.count * size);
+      for (let i = 0; i < a.count; i++) {
+        f[size * i] = a.getX(i);
+        f[size * i + 1] = a.getY(i);
+        if (size > 2) f[size * i + 2] = a.getZ(i);
+      }
+      n.setAttribute(k, new T.BufferAttribute(f, size));
+    }
+    return n.applyMatrix4(o.matrixWorld);
+  }
+  /** relief and roughness at half the size: on a phone nobody sees it, and it saves 30 MB of graphics memory */
+  function halve(t) {
+    const c = document.createElement('canvas');
+    c.width = t.image.width >> 1;
+    c.height = t.image.height >> 1;
+    c.getContext('2d').drawImage(t.image, 0, 0, c.width, c.height);
+    t.image = c;
+    t.needsUpdate = true;
+  }
+  async function build(name) {
+    const K = vehicleOf(name),
+      gltf = await loader.loadAsync(`${base}/${K.file}.glb${V}`),
+      R = {
+        name,
+        K,
+        body: new T.Group(),
+        rest: new T.Group(), // wheels and the dark patch: they do not lean with the body
+        sets: { wheel: { at: [0, 1, 2, 3].map((w) => ({ w })), list: [] } }, // which wheels a mesh is drawn for
+        own: {},
+        box: {},
+        needles: {},
+        sheets: new Set(), // its pictures
+      };
+    R.sets.front = { at: [{ w: 0 }, { w: 1 }], list: [] };
+    R.sets.rear = {
+      at: K.axles.slice(1).flatMap((z) => [
+        { w: 2, z },
+        { w: 3, z },
+      ]),
+      list: [],
+    };
+    R.sets.caliper = { at: R.sets.wheel.at, list: [] };
+    gltf.scene.updateMatrixWorld(true);
+    const rough = [],
+      instanced = (set, g, m, order) => {
+        const q = new T.InstancedMesh(g, m, set.at.length);
+        if (set.matrix) q.instanceMatrix = set.matrix;
+        else (set.matrix = q.instanceMatrix).setUsage(T.DynamicDrawUsage);
+        q.frustumCulled = false;
+        q.renderOrder = order;
+        set.list.push(q);
+        R.rest.add(q);
+      },
+      plain = (to, g, m, order) => {
+        const q = new T.Mesh(g, m);
+        q.frustumCulled = false;
+        q.renderOrder = order;
+        to.add(q);
+        return q;
+      },
+      lit = (o, k) => {
+        R.own[k] ||= new T.ShaderMaterial({
+          uniforms: { tS: { value: o.material.map }, uK: { value: 1 } },
+          side: T.DoubleSide,
+          vertexShader:
+            'varying vec2 vU; void main(){ vU=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+          fragmentShader: LIT,
+        });
+        return R.own[k];
+      },
+      painted = (o) => {
+        const q = o.material;
+        for (const t of [q.map, q.normalMap, q.roughnessMap]) {
+          if (!t) continue;
+          t.anisotropy = phone ? 2 : 8;
+          if (phone && t !== q.map) halve(t);
+          R.sheets.add(t);
+        }
+        return (R.own.livery ||= patch(
+          T,
+          new T.MeshPhysicalMaterial({
+            map: q.map,
+            normalMap: q.normalMap,
+            roughnessMap: q.roughnessMap,
+            metalnessMap: q.metalnessMap,
+            roughness: 1,
+            metalness: 1,
+            clearcoat: 1,
+            clearcoatRoughness: 0.05,
+            side: T.DoubleSide,
+          }),
+          'livery',
+          U,
+          { uGlow: { value: new T.Vector3() } },
+        ));
+      };
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const [part, ...more] = o.name.split('_'),
+        kind = more.join('_').replace(/\d+$/, ''),
+        g = metres(o),
+        m =
+          kind === 'livery'
+            ? painted(o)
+            : /^(led|dial|screenlit)$/.test(kind)
+              ? lit(o, kind)
+              : (K.noun === 'bus' && kind === 'glass' && mats.window) || mats[kind] || mats.trim;
+      if (part === 'cast')
+        rough.push([g, kind]); // rough copies, only for the shadow
+      else if (part === 'body') {
+        plain(R.body, g, m, /^(glass|screen)$/.test(kind) ? 6 : 2);
+        if (/head|tail/.test(kind)) {
+          g.computeBoundingBox();
+          R.box[kind] = g.boundingBox.clone();
+        }
+      } else if (part === 'steer') {
+        // the steering wheel: its hub points along +Y in the file
+        const [, ay, az] = K.steer.axis;
+        if (!R.wheel) R.body.add((R.wheel = new T.Group()));
+        plain(R.wheel, g, m, 2);
+        R.wheel.position.set(...K.steer.at);
+        R.wheel.position.z -= K.from;
+        R.hub = new T.Quaternion().setFromRotationMatrix(
+          new T.Matrix4().makeBasis(
+            new T.Vector3(-1, 0, 0),
+            new T.Vector3(0, ay, az),
+            new T.Vector3(0, az, -ay),
+          ),
+        );
+      } else if (kind === 'needle') {
+        const q = plain(R.body, g, mats.needle, 2),
+          { up, out } = K.dials;
+        q.position.set(...K.needles[part === 'speed' ? 0 : 1]);
+        q.position.z -= K.from;
+        R.face = new T.Quaternion().setFromRotationMatrix(
+          new T.Matrix4().makeBasis(
+            new T.Vector3(-1, 0, 0),
+            new T.Vector3(...out),
+            new T.Vector3(...up.map((v) => -v)),
+          ),
+        );
+        R.needles[part] = q;
+      } else if (R.sets[part]) instanced(R.sets[part], g, m, 1);
+    });
+    for (const [g, kind] of rough) {
+      const set = { tyre: R.sets.wheel, front: R.sets.front, rear: R.sets.rear }[kind];
+      if (set) instanced(set, g, mCast, 0);
+      else plain(R.body, g, mCast, 0);
+    }
+    if (R.sets.wheel.list.length) {
+      R.blurs = { at: R.sets.wheel.at, list: [] };
+      instanced(R.blurs, new T.CircleGeometry(0.236, 40).rotateY(Math.PI / 2), mBlur, 3);
+    }
+    // the soft dark patch right under it
+    const hw = K.W / 2 + 0.525,
+      hl = K.L / 2 + 0.65,
+      n = (v) => v.toFixed(3);
+    R.blob = plain(
+      R.rest,
+      new T.PlaneGeometry(2 * hw, 2 * hl, 6, Math.round(hl * 3.6)).rotateX(-Math.PI / 2),
+      new T.ShaderMaterial({
+        uniforms: U,
+        transparent: true,
+        depthWrite: false,
+        ...keep,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -4,
+        vertexShader: `varying vec2 vQ; ${HILLS} void main(){ vQ=position.xz/vec2(${n(hw)},${n(hl)}); vec4 w=modelMatrix*vec4(position,1.); w.y=hgt(w.xz)+.03; gl_Position=lift(projectionMatrix*viewMatrix*w); }`,
+        fragmentShader: `varying vec2 vQ; uniform float uNight; void main(){ vec2 d=smoothstep(vec2(1.),vec2(${n(1 - 0.7975 / hw)},${n(1 - 1.064 / hl)}),abs(vQ)); gl_FragColor=vec4(.012,.013,.016,d.x*d.y*.66); }`,
+      }),
+      -1,
+    );
+    return R;
+  }
+  /** draws another vehicle. False when its file does not come: then it goes on drawing what it drew */
+  async function choose(name) {
+    try {
+      rigs[name] ||= await build(name);
+    } catch (e) {
+      D.error = String((e && e.message) || e);
+      console.warn(`[world] the ${vehicleOf(name).noun} cannot be drawn:`, D.error);
+      return false;
+    }
+    if (rig) {
+      root.remove(rig.body, rig.rest);
+      if (rig !== rigs[name]) for (const t of rig.sheets) t.dispose(); // off the graphics card; they come back by themselves
+    }
+    rig = rigs[name];
+    root.add(rig.body, rig.rest);
+    rig.body.add(glow);
+    U.uWheel.value = VEHICLES.car.wheelR / rig.K.wheelR;
+    D.vehicle = name;
+    D.rig = rig;
+    last = [null, null, null, null];
+    return true;
+  }
+
   /* ---------------- tyre marks, smoke, the line to follow, lamp glare ---------------- */
   let markAt = 0,
     markN = 0,
     last = [null, null, null, null],
     puffAt = 0;
   const pool = [];
-  function make(keep) {
+  function make() {
     const g = new T.BufferGeometry(),
       p = new T.BufferAttribute(new Float32Array(MARKS * 12), 3),
       a = new T.BufferAttribute(new Float32Array(MARKS * 8), 2),
@@ -486,7 +692,6 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
     );
     glow.frustumCulled = false;
     glow.renderOrder = 8;
-    body.add(glow);
   }
   /** wheel i leaves a mark of this strength (0…1) at a point on the ground, in the drive's metres */
   function mark(i, x, y, z, rx, rz, k) {
@@ -504,7 +709,7 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
       last[i] = null;
       return;
     }
-    const w = CAR.wheelW * 0.46,
+    const w = rig.K.wheelW * (i > 1 && rig.K.noun === 'bus' ? 1.06 /* twin tyres */ : 0.46),
       p = marks.geometry.attributes.position.array,
       a = marks.geometry.attributes.aS.array,
       o = markAt * 12,
@@ -605,63 +810,81 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
   }
 
   /* ---------------- one frame ---------------- */
-  /** f: { pose, car, mx, my (the drive's anchor, mercator), lights, brake, dt, lampK, lampAt, steer } */
+  /** f: { pose, car, mx, my (the drive's anchor, mercator), lights, brake, dt, lampK, lampAt, seat (seen from the driver's seat) } */
   function set(f) {
     frame = f;
   }
-  const left = [],
-    B = {};
+  const B = {};
   function placeWheels(f) {
     B.l ||= new T.Quaternion(0, 0, -Math.SQRT1_2, Math.SQRT1_2);
     B.r ||= B.l.clone().multiply(new T.Quaternion(0, 1, 0, 0));
-    const p = f.pose,
-      qb = body.quaternion;
-    for (let i = 0; i < 4; i++) {
-      const w = p.w[i],
-        L = i % 2 === 0;
-      Mv.fromArray(w.p).applyQuaternion(qb).add(B.o);
-      Mq.fromArray(w.q);
-      // axle, to the right, in the car's frame
-      const ax = (B.ax ||= new T.Vector3());
-      ax.set(0, 1, 0).applyQuaternion(Mq);
-      Mq.multiply(L ? B.l : B.r).premultiply(qb);
-      M4.compose(Mv, Mq, Ms);
-      for (const k in wheels) wheels[k].setMatrixAt(i, M4);
-      const st = Math.atan2(ax.z, -ax.x),
-        q2 = (B.q2 ||= new T.Quaternion()),
-        q3 = (B.q3 ||= new T.Quaternion());
-      q2.setFromAxisAngle((B.up ||= new T.Vector3(0, 1, 0)), st + (L ? 0 : Math.PI)).premultiply(qb);
-      M4.compose(Mv, q2, Ms);
-      calipers.setMatrixAt(i, M4);
-      q3.copy(q2);
-      left[i] = L;
-      Mv.add((B.off ||= new T.Vector3()).set(0.105, 0, 0).applyQuaternion(q3));
-      M4.compose(Mv, q3, Ms);
-      blurs.setMatrixAt(i, M4);
-    }
-    for (const k in wheels) wheels[k].instanceMatrix.needsUpdate = true;
-    calipers.instanceMatrix.needsUpdate = blurs.instanceMatrix.needsUpdate = true;
+    B.ax ||= new T.Vector3();
+    B.off ||= new T.Vector3();
+    B.up ||= new T.Vector3(0, 1, 0);
+    B.q2 ||= new T.Quaternion();
+    const qb = rig.body.quaternion,
+      where = (at, out) => {
+        const w = f.pose.w[at.w];
+        Mv.fromArray(w.p);
+        if (at.z !== undefined) Mv.z = at.z; // one axle in the physics, two in the picture
+        Mv.applyQuaternion(qb).add(B.o);
+        Mq.fromArray(w.q);
+        B.ax.set(0, 1, 0).applyQuaternion(Mq); // the axle, to the right, in the vehicle's frame
+        // upright: turned with the steering, but not rolling
+        B.q2.setFromAxisAngle(B.up, Math.atan2(B.ax.z, -B.ax.x) + (at.w % 2 ? Math.PI : 0)).premultiply(qb);
+        if (out) Mv.add(B.off.set(out, 0, 0).applyQuaternion(B.q2));
+        Mq.multiply(at.w % 2 ? B.r : B.l).premultiply(qb);
+      },
+      put = (set, still, out = 0) => {
+        if (!set || !set.list.length) return;
+        set.at.forEach((at, k) => {
+          where(at, out);
+          set.list[0].setMatrixAt(k, M4.compose(Mv, still ? B.q2 : Mq, Ms));
+        });
+        set.matrix.needsUpdate = true;
+      };
+    for (const k of ['wheel', 'front', 'rear']) put(rig.sets[k]);
+    put(rig.sets.caliper, true);
+    put(rig.blurs, true, 0.105);
+  }
+  /** the driver's place: the steering wheel turns, the needles show speed and revs */
+  function dash(c) {
+    B.y ||= new T.Vector3(0, 1, 0);
+    const turn = (o, base, a) => o.quaternion.copy(base).multiply(B.q2.setFromAxisAngle(B.y, a)),
+      K = rig.K;
+    if (rig.wheel) turn(rig.wheel, rig.hub, -c.steer * K.steer.turns);
+    if (K.noun === 'car')
+      mats.gauge.uniforms.uV.value.set(Math.abs(c.fwd) * 3.6, c.rpm / K.revs, c.gear || 0);
+    for (const [k, v] of [
+      ['speed', (Math.abs(c.fwd) * 3.6) / 100],
+      ['revs', c.rpm / 3000],
+    ])
+      if (rig.needles[k])
+        turn(rig.needles[k], rig.face, ((225 - 270 * Math.min(1.04, Math.max(0, v))) * Math.PI) / 180);
   }
   function render(gl) {
     const v = city.C.view,
       f = frame;
-    if (!D.on || !v || !f || D.state !== 'ready') return;
+    if (!D.on || !v || !f || !rig || D.state !== 'ready') return;
     const c = f.car,
       dt = f.dt || 0.016,
       night = v.night,
       look = city.C.light;
     root.position.set((f.mx - v.origin.x) / v.s, 0, (f.my - v.origin.y) / v.s);
+    const { K, body, blob } = rig;
     body.quaternion.fromArray(f.pose.q);
     B.o ||= new T.Vector3();
     B.o.set(f.pose.x, f.pose.y, f.pose.z);
-    body.position.set(0, -REST, 0).applyQuaternion(body.quaternion).add(B.o);
+    body.position.set(0, -K.rest, K.from).applyQuaternion(body.quaternion).add(B.o);
     placeWheels(f);
+    dash(c);
     const g = f.ground,
       up = Math.abs(1 - 2 * (f.pose.q[0] ** 2 + f.pose.q[2] ** 2)),
       yaw = Math.atan2(c.f ? c.f[0] : 0, c.f ? c.f[2] : 1);
-    blob.position.set(f.pose.x, 0, f.pose.z);
+    const mid = (K.nose + K.tail) / 2;
+    blob.position.set(f.pose.x + Math.sin(yaw) * mid, 0, f.pose.z + Math.cos(yaw) * mid);
     blob.rotation.set(0, yaw, 0);
-    blob.visible = up > 0.7 && f.pose.y - g < 1.1;
+    blob.visible = up > 0.7 && f.pose.y - g < K.rest + 0.52;
     U.uFloor.value = g;
     U.uSpin.value = Math.min(1, Math.max(0, (Math.abs(c.fwd) - 5) / 11));
     const off = c.surf.filter((s, i) => c.touch[i] && s === 'off').length / 4,
@@ -697,34 +920,61 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
     scene.environment = city.env();
     const ei = night ? 1.5 : 0.95;
     for (const k in mats) mats[k].envMapIntensity = ei * (k === 'cabin' || k === 'seat' ? 0.5 : 1);
+    if (rig.own.livery) rig.own.livery.envMapIntensity = ei;
+    // from the driver's seat the panes are clear: what they mirror there is the dark inside
+    for (const [k, out, seat] of [
+      ['glass', 0.62, 0.06],
+      ['window', 0.44, 0.1],
+      ['screen', 0.16, 0.03],
+    ]) {
+      mats[k].opacity = f.seat ? seat : out;
+      if (f.seat) mats[k].envMapIntensity *= 0.1;
+      mats[k].specularIntensity = f.seat ? 0.15 : 1;
+    }
     const on = f.lights ? 1 : 0,
       blink = f.turn && (U.uT.value * 1.5) % 1 < 0.55 ? 1 : 0;
     D.head.uGlow.value.set(1, 0.97, 0.9).multiplyScalar(on ? (night ? 5 : 2.6) : 0.55);
     D.tail.uGlow.value.set(1, 0.035, 0.02).multiplyScalar(f.brake ? 4.2 : on ? 0.9 : 0.05);
     D.turn.uGlow.value.set(1, 0.36, 0.02).multiplyScalar(blink * 3);
+    mats.gauge.uniforms.uK.value = 1.1 - 0.7 * night;
+    if (K.noun === 'bus') {
+      const lamps = on * night;
+      U.uDay.value.copy(U.uSky.value).multiplyScalar(1.15).addScaledVector(U.uSunC.value, 0.14);
+      U.uLamps.value.set(1, 0.95, 0.86).multiplyScalar(0.62 * lamps);
+      mats.strip.uniforms.uC.value
+        .set(1, 0.97, 0.9)
+        .multiplyScalar(0.55 * (1 - night) * Math.min(1, U.uSky.value.y * 1.6) + 2.2 * lamps + 0.03);
+      const k = (1 - night) * 1 + night * 0.3;
+      mats.needle.uniforms.uC.value.set(0.9, 0.12, 0.04).multiplyScalar(k);
+      rig.own.led.uniforms.uK.value = 3.2 - 1.6 * night;
+      rig.own.dial.uniforms.uK.value = k;
+      rig.own.screenlit.uniforms.uK.value = k * 1.3;
+    }
     {
       const a = glow.geometry.attributes,
-        h = D.headBox,
-        t = D.tailBox,
+        h = rig.box.head,
+        t = rig.box.tail,
+        hy = K.glare ? K.glare[0] : (h.min.y + h.max.y) / 2,
+        ty = K.glare ? K.glare[1] : 1.1,
         hx = h.max.x * 0.82,
         tx = t.max.x * 0.72,
         s = on * (night ? 0.55 : 0.1),
         k = f.brake ? 0.42 + 0.2 * night : on * 0.22 * night;
       a.iP.array.set([
         hx,
-        0.63,
+        hy,
         h.max.z,
         0.55,
         -hx,
-        0.63,
+        hy,
         h.max.z,
         0.55,
         tx,
-        0.8,
+        ty,
         t.min.z,
         0.42,
         -tx,
-        0.8,
+        ty,
         t.min.z,
         0.42,
       ]);
@@ -809,6 +1059,7 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
     shift,
     clear,
     setPaint,
+    choose,
     setOn(v) {
       D.on = v;
       if (v) attach();

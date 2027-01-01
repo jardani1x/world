@@ -1,13 +1,13 @@
-/* The camera of a drive: behind the car, high and wide, or on the bonnet. It swings round with the way the car moves, keeps
-   out of walls, shakes with a knock and widens with speed. Positions in drive metres (x east, y up, z south). */
+/* The camera of a drive: behind the car, high and wide, on the bonnet, or in the driver's seat. It swings round with the way the car
+   moves, keeps out of walls, shakes with a knock and widens with speed. Positions in drive metres (x east, y up, z south). */
 import { clamp, RAD, reducedMotion, smooth } from '../util.js';
-import { REST } from './carview.js';
 import { cross, mix3, rot, sub, unit } from './vec.js';
 
-/** heightAt(x, z): the ground; clear(x, y, z, dx, dy, dz): how much of that line is free, 0…1 */
-export function createChase({ map, heightAt, clear }) {
+export const SEAT = 3; // the view from the driver's seat
+/** heightAt(x, z): the ground; clear(x, y, z, dx, dy, dz): how much of that line is free, 0…1; vehicle(): what is driven (vehicles.js) */
+export function createChase({ map, heightAt, clear, vehicle }) {
   let C = null; // what it remembers from one frame to the next
-  /** p: the pose to draw, c: the car, mode: 0 behind, 1 high and wide, 2 on the bonnet; from and t0: where a drive's first
+  /** p: the pose to draw, c: the car, mode: 0 behind, 1 high and wide, 2 on the bonnet, 3 in the driver's seat; from and t0: where a drive's first
       moments glide in from, and since when. Gives { eye, z (the way it looks), axes, fov (radians) } */
   function place(p, c, { mode, from, t0 }, dt, now) {
     const el = map.getContainer(),
@@ -16,7 +16,8 @@ export function createChase({ map, heightAt, clear }) {
       tall = H > W,
       f = rot(p.q, 0, 0, 1),
       sp = c.speed,
-      fov0 = tall ? 64 : 50;
+      { rest, camera: V } = vehicle(),
+      fov0 = mode === SEAT ? (tall ? 78 : 59) : tall ? 64 : 50;
     let eye, look;
     C ||= { yaw: Math.atan2(f[0], f[2]), y: p.y, fov: fov0, arm: 1, cut: true, lean: 0 };
     if (Math.hypot(f[0], f[2]) > 0.3) {
@@ -31,15 +32,25 @@ export function createChase({ map, heightAt, clear }) {
     const sx = Math.sin(C.yaw),
       cz = Math.cos(C.yaw);
     if (mode === 2) {
-      const e = rot(p.q, 0, (tall ? 1.2 : 1.12) - REST, tall ? 0.95 : 0.62),
-        t = rot(p.q, 0, (tall ? 0.35 : 0.75) - REST, 12);
+      const [h, z, a] = V.nose.slice(tall ? 3 : 0),
+        e = rot(p.q, 0, h - rest, z),
+        t = rot(p.q, 0, a - rest, 12);
       eye = [p.x + e[0], p.y + e[1], p.z + e[2]];
       look = [p.x + t[0], p.y + t[1], p.z + t[2]];
+    } else if (mode === SEAT) {
+      // the head turns a little into the bend
+      C.turn = (C.turn || 0) + (c.steer * 0.3 - (C.turn || 0)) * (C.cut ? 1 : 1 - Math.exp(-dt * 4));
+      const [x, h, z] = V.seat,
+        e = rot(p.q, x, h - rest, z),
+        d = rot(p.q, -Math.sin(C.turn) * 10, -(V.down + (tall ? 0.06 : 0)) * 10, Math.cos(C.turn) * 10);
+      eye = [p.x + e[0], p.y + e[1], p.z + e[2]];
+      look = [eye[0] + d[0], eye[1] + d[1], eye[2] + d[2]];
     } else {
-      const back = mode ? (tall ? 15 : 12) : (tall ? 7.7 : 5.9) + sp * 0.022,
-        up = mode ? 6.2 : tall ? 2.55 : 2.0,
-        top = [p.x, C.y + 0.75, p.z],
-        want = [p.x - sx * back, C.y - REST + up, p.z - cz * back],
+      const from = mode ? V.wide : V.behind,
+        back = from[tall ? 1 : 0] + (mode ? 0 : sp * 0.022),
+        up = from[tall ? 3 : 2],
+        top = [p.x, C.y + V.top, p.z],
+        want = [p.x - sx * back, C.y - rest + up, p.z - cz * back],
         g = heightAt(want[0], want[2]) + 0.6;
       want[1] = Math.max(want[1], g); // a wall behind: try a higher seat first, and in any case stop in front of the wall
       let pick = null;
@@ -65,14 +76,15 @@ export function createChase({ map, heightAt, clear }) {
       look = [
         p.x + sx * a,
         C.y -
-          REST +
-          (mode ? 0.4 : tall ? 1.45 : 1.1) +
+          rest +
+          V.aim[mode ? 2 : tall ? 1 : 0] +
           (heightAt(p.x + sx * a, p.z + cz * a) - heightAt(p.x, p.z)) * 0.8,
         p.z + cz * a,
       ];
     }
     if (K.shake > 0.002 && !reducedMotion()) {
       const q = now / 1000;
+      if (mode === SEAT) K.shake = Math.min(K.shake, 0.15);
       eye = [
         eye[0] + Math.sin(q * 61) * K.shake * 0.25,
         eye[1] + Math.sin(q * 73 + 1) * K.shake * 0.3,
@@ -80,7 +92,7 @@ export function createChase({ map, heightAt, clear }) {
       ];
     }
     K.shake *= Math.exp(-dt * 6);
-    const fov = fov0 + (mode === 2 ? 4 : 0) + smooth(12, 50, sp) * (reducedMotion() ? 0 : 9);
+    const fov = fov0 + (mode === 2 ? 4 : 0) + smooth(12, 50, sp) * (reducedMotion() || mode === SEAT ? 0 : 9);
     C.fov += (fov - C.fov) * (C.cut ? 1 : 1 - Math.exp(-dt * 3));
     const intro = from ? clamp((now - t0) / (reducedMotion() ? 1 : 1700), 0, 1) : 1;
     if (intro < 1) {

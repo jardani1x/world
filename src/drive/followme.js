@@ -5,9 +5,9 @@
      follower  where the car should be on that road (a little behind you), and how to drive there: the self-driver does the steering
    Nothing in here sends your position anywhere. Positions: drive metres, x east, z south. */
 import { clamp } from '../util.js';
+import { VEHICLES } from './vehicles.js';
 
 const RIDE = 3.4; // m/s: faster than this is not walking
-const BEND = 5.2; // m/s² sideways: brisk, so that it can catch up after a bend
 const TOPV = [5, 5, 9, 12.5, 14, 16, 21, 27]; // the usual speed on each class of road
 
 export function createTracker({ streets }) {
@@ -190,9 +190,10 @@ export function createTracker({ streets }) {
   };
 }
 
-/** pilot: createPilot(); mesh: createMesh() or null */
-export function createFollower({ streets, pilot, mesh = null }) {
-  const T = createTracker({ streets }),
+/** pilot: createPilot(); mesh: createMesh() or null; vehicle: what follows you (vehicles.js) */
+export function createFollower({ streets, pilot, mesh = null, vehicle = VEHICLES.car }) {
+  const BEND = vehicle.bend[1] /* brisk, so that it can catch up after a bend */,
+    T = createTracker({ streets }),
     M = T.M,
     F = { state: 'wait', gap: null, line: null, end: 0, v: 0, hops: 0, plans: 0, turns: 0, why: '' };
   let heard = -1e9,
@@ -345,8 +346,8 @@ export function createFollower({ streets, pilot, mesh = null }) {
       F.turns++;
       turning = 9;
     }
-    // turning round in traffic takes too long
-    jump = astray;
+    // turning round in traffic takes too long, and a bus cannot do it in a street at all: it is put down the other way
+    jump = astray || (best.flip && !vehicle.wild);
     draw(line);
     const i = find(at, 0, best.len);
     F.end = (i >= 0 ? line[i].s : best.len) + lead;
@@ -363,7 +364,7 @@ export function createFollower({ streets, pilot, mesh = null }) {
   /** away from the roads, on foot: straight over open ground, round buildings and trees */
   function planFree(car, at) {
     F.free = true;
-    if (!M.foot || !mesh) {
+    if (!M.foot || !mesh || !vehicle.wild) {
       blind++;
       F.why = 'off the roads';
       return;
@@ -428,7 +429,7 @@ export function createFollower({ streets, pilot, mesh = null }) {
       quiet > (M.still ? 60 : 12) /* a phone lying still has little to report */
         ? 'silent'
         : M.at.free
-          ? M.foot
+          ? M.foot && vehicle.wild
             ? 'open'
             : 'rail'
           : v < 0.3
@@ -474,8 +475,11 @@ export function createFollower({ streets, pilot, mesh = null }) {
     // when driving there takes too long, it is simply put down where you are
     const away = Math.hypot(M.at.x - car.x, M.at.z - car.z);
     late = g > Math.max(F.free ? 40 : 75, v * 8) && quiet < 6 ? late + dt : 0;
-    stuck = quiet < 12 && top > 1.2 && Math.abs(car.v) < 0.3 ? stuck + dt : Math.max(0, stuck - dt * 2);
-    const lost = blind >= 3 && away > (F.free && !M.foot ? 260 : 45);
+    stuck =
+      pilot.P.line && quiet < 12 && top > 1.2 && Math.abs(car.v) < 0.3
+        ? stuck + dt
+        : Math.max(0, stuck - dt * 2);
+    const lost = blind >= 3 && away > (F.free && !(M.foot && vehicle.wild) ? 260 : 45);
     calm -= dt;
     if (
       (jump && calm < 0) ||
@@ -486,7 +490,11 @@ export function createFollower({ streets, pilot, mesh = null }) {
     ) {
       const only = lost && !jump && late < 1 && stuck < 7 && !pilot.P.stuck,
         h = spot();
-      if (h && only && Math.hypot(h.x - car.x, h.z - car.z) < 25) {
+      if (
+        h &&
+        only &&
+        (Math.hypot(h.x - car.x, h.z - car.z) < 25 || Math.hypot(h.x - M.at.x, h.z - M.at.z) > away - 10)
+      ) {
         // it already waits at the nearest road
         F.hops--;
         return { inp: rest, hop: null };
@@ -509,13 +517,7 @@ export function createFollower({ streets, pilot, mesh = null }) {
       r = { ...r, dir: 0, ux: r.hx, uz: r.hz };
       d = 0;
     }
-    const L = r.T.net.len[r.e],
-      p = streets.along(r.T, r.e, clamp(r.d + (r.dir ? d : -d), Math.min(3, L / 2), Math.max(L - 3, L / 2))),
-      s = r.dir ? -1 : 1,
-      hx = p.hx * s,
-      hz = p.hz * s,
-      one = p.flags & 1,
-      side = one ? 0 : (p.w / 4) * (p.T.net.left ? 1 : -1);
+    const p = streets.berth(r, r.d + (r.dir ? d : -d), r.dir ? -1 : 1, vehicle);
     late = stuck = blind = turning = 0;
     jump = false;
     calm = 6;
@@ -524,7 +526,7 @@ export function createFollower({ streets, pilot, mesh = null }) {
     F.line = null;
     F.gap = null;
     F.hops++;
-    return { x: p.x + hz * side, z: p.z - hx * side, hx, hz, v: at.free || M.still ? 0 : M.v };
+    return { ...p, v: at.free || M.still ? 0 : M.v };
   }
   /** after the car was put down */
   function landed(car, now) {

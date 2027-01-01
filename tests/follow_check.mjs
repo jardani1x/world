@@ -14,9 +14,11 @@ import { createPhysics, loadJolt } from '../src/drive/physics.js';
 import { createStreets, frameAt } from '../src/drive/streets.js';
 import { createMesh, createPilot } from '../src/drive/nav.js';
 import { createTracker, createFollower } from '../src/drive/followme.js';
+import { VEHICLES } from '../src/drive/vehicles.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url)),
   V = path.join(HERE, '..', 'vendor'),
   loud = process.argv.includes('-v'),
+  kind = (process.argv.find((a) => a.startsWith('with=')) || 'with=car').slice(5), // with=bus2: the same trips in a bus
   say = (n, ok, d = '') => console.log(JSON.stringify([`follow: ${n}`, !!ok, d])),
   f1 = (v) => +(+v).toFixed(1);
 const J = await loadJolt(
@@ -141,15 +143,19 @@ const offLine = (line, x, z) => {
 };
 
 /** plays one trip and returns how well the car kept up */
-function trip(who, { sense = gps(), T = 240, after = 8, mute = () => false, walls = true } = {}) {
+function trip(
+  who,
+  { sense = gps(), T = 240, after = 8, mute = () => false, walls = true, vehicle = VEHICLES[kind] } = {},
+) {
   const hits = [],
     ph = createPhysics(J, {
+      vehicle,
       surfaceAt: st.surface,
       onHit: (h) => h.kind === 'wall' && h.speed > 0.8 && hits.push(+h.speed.toFixed(1)),
     }),
     mesh = createMesh(R, st),
-    pilot = createPilot({ mesh }),
-    me = createFollower({ streets: st, pilot, mesh });
+    pilot = createPilot({ mesh, vehicle }),
+    me = createFollower({ streets: st, pilot, mesh, vehicle });
   let p = who.step(0);
   const r0 = st.spot(p.x, p.z, 200) || st.road(p.x, p.z, 300);
   ph.ground(r0.x, r0.z);
@@ -501,6 +507,46 @@ if (want('sit')) {
   say(
     'while you sit still the car stays parked, however much the GPS wanders',
     r['car m'] < 25 && r.hops === 1,
+    brief(r),
+  );
+}
+
+/* ---------------- and with a bus: slower, longer, and never off the road ---------------- */
+if (want('bus') && kind === 'car') {
+  for (const [k, seed, a, b, c, d] of [
+    ['bus2', 2, 100, 700, -300, -380],
+    ['bus', 1, 0, 0, 520, 420],
+  ]) {
+    const line = route(a, b, c, d),
+      name = VEHICLES[k].name.toLowerCase(),
+      L = line[line.length - 1].s,
+      r = trip(halts(mover(line, pace(line, 12)), [L * 0.2, L * 0.55]), {
+        sense: gps({ seed }),
+        T: 500,
+        vehicle: VEHICLES[k],
+      });
+    say(
+      `the ${name} comes along on a ride through town`,
+      r['on it'] > 0.9 &&
+        r['apart: usual'] < 45 &&
+        r['worst 5%'] < 75 &&
+        r.hops <= 4 &&
+        r.end < 45 &&
+        r.hits <= 1,
+      brief(r),
+    );
+  }
+  const line = route(0, 0, 300, 260),
+    r = trip(
+      mover(measureOf(line.filter((q) => q.s < 250).map((q) => ({ ...q }))), () => 1.4, {
+        side: 5,
+        acc: 0.8,
+      }),
+      { sense: gps({ seed: 11 }), T: 260, vehicle: VEHICLES.bus2 },
+    );
+  say(
+    'the double-decker creeps along beside someone who walks',
+    r['on it'] > 0.9 && r['apart: usual'] < 20 && r['worst 5%'] < 45 && r.hops <= 3 && r.hits <= 1,
     brief(r),
   );
 }

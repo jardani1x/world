@@ -7,8 +7,10 @@ import math
 import os
 import sys
 
+import bpy  # before bmesh, which comes with it
+
+# isort: split
 import bmesh
-import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -41,6 +43,7 @@ M = {
         glass=((0.02, 0.025, 0.03), 0.0, 0.05, 0.55),
         trim=((0.018, 0.018, 0.02), 0.0, 0.55),
         gloss=((0.01, 0.01, 0.012), 0.0, 0.12),
+        gauge=((0.02, 0.05, 0.09), 0.0, 0.3),
         chrome=((0.75, 0.76, 0.78), 1.0, 0.16),
         seam=((0.006, 0.006, 0.007), 0.0, 0.8),
         cabin=((0.03, 0.03, 0.033), 0.0, 0.75),
@@ -632,7 +635,7 @@ def box(c, s, m, name='cabin', tilt=0.0, bevel=0.0):
 
 
 def mirror(s):
-    ball((s * 0.955, -0.40, 0.935), (0.105, 0.062, 0.072), M['paint'], name='paint')
+    ball((s * 0.955, -0.412, 0.935), (0.105, 0.056, 0.072), M['paint'], name='paint')
     box((s * 0.955, -0.352, 0.935), (0.165, 0.012, 0.105), M['chrome'], 'chrome', 0, 0.005)
     tube((s * 0.80, -0.42, 0.875), (s * 0.92, -0.405, 0.905), 0.020, M['trim'])
     tube((s * 0.44, 2.02, 0.330), (s * 0.44, 2.135, 0.330), 0.046, M['chrome'], 20, 'chrome')
@@ -646,34 +649,63 @@ box((0, 0.35, 0.40), (1.36, 2.1, 0.06), M['cabin'])
 box((0, -0.36, 0.80), (1.42, 0.34, 0.20), M['cabin'], bevel=0.05)
 box((0, 0.28, 0.56), (0.22, 1.0, 0.24), M['cabin'], bevel=0.03)
 box((0, 1.38, 0.72), (1.30, 0.5, 0.36), M['cabin'], bevel=0.05)
-box((0.36, -0.185, 0.935), (0.30, 0.02, 0.10), M['gloss'], 'gloss', 0.35)
-k = 28
-R = 0.18
-ring = [
-    (
-        0.36 + (R + 0.016 * math.cos(b)) * math.cos(a),
-        0.02,
-        (R + 0.016 * math.cos(b)) * math.sin(a),
-        0.016 * math.sin(b),
-    )
-    for a in [math.tau * i / k for i in range(k)]
-    for b in [math.tau * j / 8 for j in range(8)]
-]
-tl = 0.42
+# the dials: a screen under a hood, looking up at the driver; the site draws on it (GAUGE in src/drive/carview.js)
+DIAL, UP = Vector((0.36, -0.20, 0.935)), Vector((0, -math.sin(0.3), math.cos(0.3)))
 obj(
-    'cabin',
-    [
-        (x, -0.02 + z * math.sin(tl) + t * math.cos(tl), 0.875 + z * math.cos(tl) - t * math.sin(tl))
-        for x, _, z, t in ring
-    ],
-    [
-        (i * 8 + j, ((i + 1) % k) * 8 + j, ((i + 1) % k) * 8 + (j + 1) % 8, i * 8 + (j + 1) % 8)
-        for i in range(k)
-        for j in range(8)
-    ],
-    M['cabin'],
+    'gauge',
+    [DIAL + Vector((-u * 0.16, 0, 0)) + UP * (v * 0.054) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
+    [(1, 0, 3, 2)],
+    M['gauge'],
 )
-box((0.36, -0.03, 0.87), (0.30, 0.02, 0.05), M['cabin'], tilt=tl)
+box(DIAL + Vector((0, -0.045, 0.066)), (0.37, 0.15, 0.014), M['cabin'], bevel=0.006)
+for sx in (-1, 1):
+    box(DIAL + Vector((sx * 0.178, -0.03, 0.004)), (0.014, 0.11, 0.125), M['cabin'], bevel=0.005)
+box((0, -0.19, 0.90), (0.26, 0.03, 0.15), M['gloss'], 'gloss', -0.25, 0.006)  # the big screen in the middle
+for x in (0.64, -0.64, -0.36):
+    box((x, -0.185, 0.875), (0.12, 0.02, 0.045), M['trim'], 'vent', -0.2, 0.008)
+    [box((x, -0.172, 0.862 + 0.013 * i), (0.105, 0.012, 0.003), M['chrome'], 'vent') for i in range(3)]
+
+
+# the steering wheel lies about the origin with its hub along +Z: the site tilts it (src/drive/vehicles.js) and turns it
+def grip(a, r=0.182, t=0.0155):
+    """the rim, a little flat at the bottom; thicker where the hands lie"""
+    r = min(r, 0.166 / max(1e-6, -math.sin(a))) if math.sin(a) < 0 else r
+    return r, t * (1 + 0.16 * math.exp(-(((abs(math.cos(a)) - 0.97) / 0.06) ** 2)))
+
+
+k, n = 56, 10
+ring = []
+for i in range(k):
+    r, t = grip(math.tau * i / k)
+    for j in range(n):
+        b = math.tau * j / n
+        ring.append(
+            (
+                (r + t * math.cos(b)) * math.cos(math.tau * i / k),
+                (r + t * math.cos(b)) * math.sin(math.tau * i / k),
+                t * math.sin(b),
+            )
+        )
+STEER = [
+    obj(
+        'grip',
+        ring,
+        [
+            (i * n + j, ((i + 1) % k) * n + j, ((i + 1) % k) * n + (j + 1) % n, i * n + (j + 1) % n)
+            for i in range(k)
+            for j in range(n)
+        ],
+        M['cabin'],
+    ),
+    box((0, -0.002, -0.022), (0.125, 0.092, 0.036), M['cabin'], bevel=0.016),
+    box((0, -0.106, -0.014), (0.036, 0.13, 0.010), M['chrome'], bevel=0.004),
+    tube((0, 0, -0.05), (0, 0, -0.17), 0.030, M['trim']),
+]
+for s in (-1, 1):
+    STEER += [
+        box((s * 0.112, 0.004, -0.014), (0.135, 0.034, 0.012), M['trim'], bevel=0.005),
+        box((s * 0.088, 0.004, -0.007), (0.046, 0.022, 0.006), M['gloss'], bevel=0.002),
+    ]
 for sx in (0.36, -0.36):
     box((sx, 0.32, 0.545), (0.50, 0.52, 0.15), M['seat'], 'seat', -0.12, 0.05)
     box((sx, 0.64, 0.82), (0.48, 0.13, 0.62), M['seat'], 'seat', -0.26, 0.05)
@@ -888,15 +920,16 @@ def join(objs, name, parent):
         print(f'[car] {name}_{mn}: {len(me.polygons)} triangles', flush=True)
 
 
-wheelset, rest = set(wheel), [o for o in COL.objects if o not in set(wheel) and o is not cal]
+wheelset, rest = set(wheel), [o for o in COL.objects if o not in {*wheel, *STEER, cal}]
 E = {}
-for k in ('body', 'wheel', 'caliper'):
+for k in ('body', 'wheel', 'caliper', 'steer'):
     E[k] = bpy.data.objects.new(k, None)
     COL.objects.link(E[k])
 join(rest, 'body', E['body'])
 join(wheel, 'wheel', E['wheel'])
 join([cal], 'caliper', E['caliper'])
-old = rest + wheel + [cal]
+join(STEER, 'steer', E['steer'])
+old = rest + wheel + STEER + [cal]
 [bpy.data.objects.remove(o) for o in old]
 bpy.ops.export_scene.gltf(
     filepath=os.path.join(OUT, 'car_raw.glb'),

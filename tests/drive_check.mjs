@@ -10,7 +10,8 @@ import * as C from '../src/photo/citygen.js';
 import { decodeTile } from '../src/photo/vt.js';
 import * as life from '../src/photo/lifenet.js';
 import { createSim } from '../src/photo/lifesim.js';
-import { createPhysics, loadJolt, CAR } from '../src/drive/physics.js';
+import { createPhysics, loadJolt } from '../src/drive/physics.js';
+import { VEHICLES } from '../src/drive/vehicles.js';
 import { createStreets, frameAt } from '../src/drive/streets.js';
 import { createMesh, createPilot } from '../src/drive/nav.js';
 import { plan, relief, GRID, CELL } from '../src/drive/relief.js';
@@ -18,7 +19,8 @@ import { createSound } from '../src/drive/sound.js';
 import { EFFECTS, PICTURES, litWhite, unturn } from '../src/drive/fx.js';
 import { clamp } from '../src/util.js';
 import { createRough, HUMP } from '../src/drive/rough.js';
-const HERE = path.dirname(fileURLToPath(import.meta.url)),
+const CAR = VEHICLES.car,
+  HERE = path.dirname(fileURLToPath(import.meta.url)),
   V = path.join(HERE, '..', 'vendor'),
   say = (n, ok, d = '') => console.log(JSON.stringify([`drive: ${n}`, !!ok, d])),
   f1 = (v) => +v.toFixed(1),
@@ -212,6 +214,103 @@ const runner =
 }
 function P0(p) {
   return p.P.still.size;
+}
+
+/* ---------------- the buses ---------------- */
+{
+  const bad = [];
+  for (const [k, K] of Object.entries(VEHICLES)) {
+    for (const q in VEHICLES.car) if (!(q in K)) bad.push(`${k}: no ${q}`);
+    if (Math.abs(K.nose - K.tail - K.L) > 0.15) bad.push(`${k}: its ends are not its length apart`);
+    if (!fs.existsSync(path.join(HERE, `../assets/drive/${K.file}.glb`))) bad.push(`${k}: no drawing`);
+    const [x, y, z] = K.camera.seat;
+    if (Math.abs(x) > K.halfW || y < 0.9 || y > K.H || z > K.nose || z < K.tail)
+      bad.push(`${k}: nobody sits there`);
+    if (K.hull.some(([, y, , , h, , r]) => y - h + K.rest < 0.25 || r > h))
+      bad.push(`${k}: it scrapes the road`);
+  }
+  say('the car and the buses: whatever one of them tells, the others tell too', !bad.length, bad);
+}
+for (const k of ['bus2', 'bus']) {
+  const K = VEHICLES[k],
+    name = `the ${K.name.toLowerCase()}`,
+    hits = [],
+    p = createPhysics(J, { vehicle: K, onHit: (h) => hits.push(h) });
+  p.ground(0, 0);
+  const c = p.spawn(0, 0, 0, 1),
+    go = runner(p),
+    set = (o) => Object.assign(c.input, { throttle: 0, brake: 0, steer: 0, hand: 0 }, o);
+  let lo = 9,
+    hi = 0;
+  go(4, (t) => {
+    if (t < 2) return;
+    lo = Math.min(lo, c.now.y);
+    hi = Math.max(hi, c.now.y);
+  });
+  const sit = Math.max(
+    ...c.now.w.map((w) => Math.abs(w.p[1] + c.now.y - K.wheelR)),
+    Math.abs(c.now.y - K.rest) / 2,
+  );
+  say(
+    `${name} stands still on its wheels, at the height it is drawn`,
+    c.touch.every(Boolean) && hi - lo < 0.002 && sit < 0.02,
+    { y: f2(c.now.y), 'wheels off by': f2(sit), moves: +(hi - lo).toFixed(4) },
+  );
+  set({ throttle: 1 });
+  const t = go(30, () => c.speed < 13.89);
+  go(40);
+  const top = c.speed * 3.6;
+  p.place(0, 0, 0, 1, 13.89);
+  go(0.1);
+  set({ brake: 1 });
+  const z0 = c.now.z;
+  go(12, () => c.fwd > 0.3);
+  const d = c.now.z - z0;
+  say(
+    `${name} is as slow as a bus: 0 to 50 in 7 to 14 s, no faster than 100, and it stops from 50 in 13 to 24 m`,
+    t > 7 && t < 14 && top > 85 && top < 101 && d > 13 && d < 24 && Math.abs(c.now.x) < 1,
+    { 's to 50': f1(t), 'top km/h': f1(top), 'm to stop': f1(d) },
+  );
+  const turns = [];
+  for (const v of [3, 8, 14, 20, 26]) {
+    p.place(0, 0, 0, 1, v);
+    set({});
+    go(0.5);
+    let up = 1,
+      a = Math.atan2(c.f[0], c.f[2]),
+      turned = 0,
+      way = 0;
+    go(6, () => {
+      set({ throttle: clamp((v - c.fwd) * 0.5, 0, 1), steer: 1 });
+      up = Math.min(up, c.upright);
+      const b = Math.atan2(c.f[0], c.f[2]);
+      turned += Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+      way += c.speed / 60;
+      a = b;
+    });
+    turns.push({ kmh: Math.round(v * 3.6), up: f2(up), radius: f1(way / turned) });
+  }
+  say(
+    `${name} gets round a corner, and slides before it would tip over`,
+    turns.every((q) => q.up > 0.95) && turns[0].radius < 11,
+    turns,
+  );
+  p.destroy();
+  const q = createPhysics(J, { vehicle: K, heightAt: (x) => x * 0.12 });
+  q.ground(0, 0);
+  const s = q.spawn(0, 0, 1, 0),
+    climb = runner(q);
+  climb(3);
+  const x0 = s.now.x;
+  climb(4);
+  const rolled = Math.abs(s.now.x - x0);
+  s.input.throttle = 0.8;
+  climb(6);
+  say(`${name} holds on a hill of 12 in 100, and climbs it`, rolled < 0.1 && s.now.x - x0 > 12, {
+    rolled: f2(rolled),
+    climbed: f1(s.now.x - x0),
+  });
+  q.destroy();
 }
 
 /* ---------------- hills ---------------- */
@@ -436,13 +535,17 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
     );
   }
   // the self-driver in the real car, among real walls and trunks; after: seconds to go on once it says it is there
-  const drive = (x, z, hx, hz, l, T, until = () => false, after = 0) => {
+  const drive = (x, z, hx, hz, l, T, until = () => false, after = 0, vehicle = CAR) => {
     const hits = [],
-      ph = createPhysics(J, { surfaceAt: st.surface, onHit: (h) => h.kind !== 'ground' && hits.push(h) }),
+      ph = createPhysics(J, {
+        vehicle,
+        surfaceAt: st.surface,
+        onHit: (h) => h.kind !== 'ground' && hits.push(h),
+      }),
       done = new Set();
     ph.ground(x, z);
     const c = ph.spawn(x, z, hx, hz),
-      pilot = createPilot({ mesh });
+      pilot = createPilot({ mesh, vehicle });
     pilot.follow(l);
     let t = 0,
       off = 0,
@@ -477,6 +580,7 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
       off: f1(off),
       kmh: Math.round(top * 3.6),
       hits: hits.length,
+      hard: f1(Math.max(0, ...hits.map((h) => h.speed))),
       stuck: pilot.P.tries,
       end: f1(Math.hypot(c.now.x - l[l.length - 1].x, c.now.z - l[l.length - 1].z)),
       last: f2(c.speed),
@@ -526,6 +630,46 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
     tries >= 3 && back >= tries - 1,
     `${back} of ${tries} (and ${shut} yards with no way out)`,
   );
+  // the same in a bus: it needs more room than a car, so first of all a place to stand
+  {
+    let n = 0,
+      tight = 0,
+      far = 0;
+    const { L, W } = VEHICLES.bus2;
+    for (let x = -700; x <= 700; x += 70)
+      for (let z = -700; z <= 700; z += 70) {
+        const r = st.spot(x, z, 60);
+        if (!r) continue;
+        const q = st.berth(r, r.d, n % 2 ? 1 : -1, VEHICLES.bus2);
+        n++;
+        if (!st.room(q.x, q.z, q.hx, q.hz, L / 2, W / 2)) tight++;
+        if (Math.hypot(q.x - r.x, q.z - r.z) > 35) far++;
+      }
+    say(
+      'a bus is put down where it has room, close to where it was wanted',
+      n > 100 && tight < n * 0.05 && !far,
+      {
+        places: n,
+        tight,
+        far,
+      },
+    );
+  }
+  for (const [k, x0, z0, x1, z1] of [
+    ['bus2', 0, 0, 520, 420],
+    ['bus', 100, 700, -300, -380],
+  ]) {
+    const a = st.spot(x0, z0, 300),
+      b = st.road(x1, z1, 300, (k) => k >= 2),
+      way = st.way(a, 0, b),
+      l = st.lineOf(way.edges, a, way.whole ? b : null, 0, VEHICLES[k].bend[0]),
+      q = drive(l[0].x, l[0].z, a.hx, a.hz, l, 400, undefined, 2, VEHICLES[k]);
+    say(
+      `the self-driver takes the ${VEHICLES[k].name.toLowerCase()} through ${Math.round(l[l.length - 1].s)} m of town`,
+      q.state === 'there' && q.hits <= 1 && q.hard < 1.5 && q.off < 5 && q.end < 9,
+      q,
+    );
+  }
   const turns = createPilot();
   turns.follow(line);
   const first = turns.turn();

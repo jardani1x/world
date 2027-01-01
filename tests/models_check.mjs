@@ -6,6 +6,7 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { getBounds } from '@gltf-transform/functions';
 import { MeshoptDecoder } from 'meshoptimizer';
+import { VEHICLES } from '../src/drive/vehicles.js';
 import { ROUND } from '../src/photo/lifesim.js';
 
 const A = new URL('../assets/', import.meta.url),
@@ -148,9 +149,32 @@ await MeshoptDecoder.ready;
     'the car has its parts, and rough copies for its shadow',
     ['body_paint', 'body_glass', 'wheel_tyre', 'wheel_rim', 'cast_paint', 'cast_glass', 'cast_tyre'].every(
       (k) => names.includes(k),
-    ),
+    ) && names.some((k) => k.startsWith('steer_')),
     names,
   );
+  for (const k of ['bus2', 'bus']) {
+    const K = VEHICLES[k],
+      m = await read(`drive/${K.file}.glb`),
+      has = m.r.listNodes().map((x) => x.getName()),
+      need =
+        'body_livery body_glass body_screen body_inside body_head body_tail body_mirror body_dial body_led front_tyre rear_tyre steer_ speed_needle revs_needle cast_'.split(
+          ' ',
+        ),
+      missing = need.filter((n) => !has.some((h) => h.startsWith(n))),
+      [x0, y0, z0, x1, y1, z1] = m.box;
+    say(
+      `the ${K.name.toLowerCase()} has its parts and livery, and is as long, wide and high as the physics thinks`,
+      !missing.length &&
+        m.r.listTextures().length >= 3 &&
+        m.tris < 45000 &&
+        Math.abs(z0 + K.L) < 0.15 && // its drawing begins at the nose and goes back from there
+        z1 < 0.8 && // the mirrors reach ahead
+        Math.abs(y1 - K.H) < 0.2 && // the city bus carries its air conditioner on the roof
+        y0 > -0.7 &&
+        x1 - x0 < K.W + 0.7,
+      { missing, tris: m.tris, box: m.box.map((v) => +v.toFixed(2)), size: [K.L, K.W, K.H], has },
+    );
+  }
 }
 {
   const kit = (px) =>
@@ -158,6 +182,8 @@ await MeshoptDecoder.ready;
     kb = {
       life: size('photo/life/life.bin'),
       car: size('drive/car.glb'),
+      bus: size('drive/bus.glb'),
+      bus2: size('drive/bus2.glb'),
       'starship-far': size('starship-far.glb'),
       starship: size('starship.glb'),
       'kit, computer': kit(1024),
@@ -166,6 +192,8 @@ await MeshoptDecoder.ready;
     most = {
       life: 270,
       car: 200,
+      bus: 560,
+      bus2: 660,
       'starship-far': 180,
       starship: 620,
       'kit, computer': 4100,
