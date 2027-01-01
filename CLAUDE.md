@@ -66,7 +66,7 @@ cubes with window textures as final assets for buildings viewed at close range."
 
 ### After that
 
-- First: open `unity/` in a real editor, repair what shows up, then measure speed. Unity's own shader compiler (FXC on Windows) has not seen the shaders.
+- The owner dropped the Unity build on 2027-01-01. Leave `unity/` as it is: no more work on it, and do not bring it up, unless the owner asks.
 - `building.py`: whole buildings from a footprint with a Geometry Nodes group that places the cells (points along each wall, Instance on Points, Pick Instance), exported as GLB with LOD0–2, `UCX_` collision boxes and packed textures → `library/buildings/`; `library/README.md`.
 - Photo materials: Poly Haven and ambientCG (CC0) were not reachable from the cloud session. Replace the maps of `surfaces.py` layer by layer, keep the packing (divide albedo by its mean), then bake again with `kit.py`.
 - Measure speed on a real graphics card and a phone, then set the limits in `F`.
