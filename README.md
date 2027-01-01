@@ -106,6 +106,8 @@ It keeps the map redrawing, so it uses more battery: about 30 frames a second on
 
 ![The car, made in Blender, in the light of the street](docs/drive_car.jpg)
 
+![The double-decker and the city bus, one following someone through town, and the view from the driver's seat](docs/drive_bus.jpg)
+
 The car button under the walking person (or <kbd>D</kbd>) puts you in a car on the nearest road, in any mapped town. Zoom in to a town first. The first drive fetches about 2.5 MB of libraries, car and sounds.
 
 | | Touch | Keys | Game controller |

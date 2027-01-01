@@ -190,6 +190,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       clamped: map.getCenterClampedToGround ? map.getCenterClampedToGround() : true,
       ratio: map.getPixelRatio(),
       life: photo.P.life,
+      terrain: null,
     };
     try {
       map.stop();
@@ -484,6 +485,8 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
           map.jumpTo({ center: lngLat(end.mx, end.my), zoom: 17.2, pitch: 60, bearing: end.b });
         map.setMaxZoom(saved.maxZoom);
         map.setMaxPitch(saved.maxPitch);
+        if (saved.terrain && !map.terrain && map.getSource(saved.terrain.source))
+          map.setTerrain(saved.terrain);
       } catch (e) {
         console.warn('[world] driving: could not restore the view:', e);
       }
@@ -975,7 +978,20 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
       tell(`Driving stopped because of an error: ${D.error}`);
     }
   }
+  /** Where the heights did not come, the streets are level, and the map's own ground would lie across the horizon as a pale
+      strip: take it off while driving. A change between light and dark brings it back, so this looks every frame. */
+  function bare() {
+    if (D.hills || !saved || !map.terrain) return;
+    try {
+      const was = map.getTerrain();
+      map.setTerrain(null);
+      saved.terrain = was;
+    } catch {
+      /* the style is changing: the next frame tries again */
+    }
+  }
   function frame(now, dt) {
+    bare();
     const t0 = performance.now(),
       c = ph.P.car;
     let p0 = c.now;

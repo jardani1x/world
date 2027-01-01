@@ -184,6 +184,7 @@ def run(browser):
     )
     net = new_net()
     net['real'] = True
+    net['photo_fail'] = {'terrain'}  # and no heights either
     pctx, page, errs, net = open_page(browser, ctx=pctx, url=f'{DV}#view={ROAD}', net=net)
     page.route('**/drive/bus2.glb*', lambda q: q.abort())
     ev = page.evaluate
@@ -223,4 +224,27 @@ def run(browser):
         "(() => { const all = [...document.querySelectorAll('.dv-pick button')].map((n) => n.getBoundingClientRect()); return all.filter((b) => b.width && (b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight)).length; })()"
     )
     check('buses: and with the phone on its side', lay == 0, lay)
+    page.keyboard.press('Escape')
+    n = len(errs)  # the bus that was kept away above left its own
+    ground = "({ hills: __w.drive.D.hills, there: !!__w.map.terrain })"
+    frames(page, 2)
+    on = ev(ground)
+    page.emulate_media(color_scheme='dark')  # a new style brings the ground with it
+    page.wait_for_function(
+        "document.documentElement.dataset.theme === 'dark' && __w.map.isStyleLoaded()", timeout=60000
+    )
+    page.wait_for_timeout(1500)
+    frames(page, 3)
+    dark = ev(ground)
+    ev('__w.drive.stop()')
+    page.wait_for_timeout(300)
+    off = ev(ground)
+    check(
+        "drive: where the heights do not come, the map's own ground is taken away while driving (a pale strip across the houses) and put back afterwards",
+        on == dark == {'hills': False, 'there': False}
+        and off['there']
+        and ev('__w.map.terrain.options.source') == 'terrain'
+        and not errs[n:],
+        (on, dark, off, errs[n:][:3]),
+    )
     pctx.close()

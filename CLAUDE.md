@@ -62,7 +62,7 @@ cubes with window textures as final assets for buildings viewed at close range."
 - The change from rough to fine parts is a jump, not a fade. Parts on walls throw no shadow beyond their own cell. Round walls stay flat.
 - A low building in front of a higher one by 0.35 to 0.5 m still lets the balconies of the higher one stick through its wall. The check allows 1 in 10,000 bays of walls in the same place.
 - Two shops at a corner share the space behind it: from one you can see the other's shelves.
-- Without heights (their server does not answer), a thin pale line lies across the horizon while driving: the map's own terrain is about a metre too high. It was there before.
+- Repaired: without heights (their server does not answer within 14 s) a pale strip lay across the houses while driving. It was the map's own ground; `bare()` in `src/drive/index.js` takes it off and `stop()` puts it back.
 
 ### After that
 

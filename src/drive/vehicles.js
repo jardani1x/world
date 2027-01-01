@@ -200,7 +200,7 @@ function bus({ L, H, front, rear, axles, mass, low, name, file, seat, steer, nee
     wild: false,
     axles: axles.map((y) => mid - y),
     camera: {
-      behind: [14, 17.5, H + 1.6, H + 2],
+      behind: [7.4 + 2.2 * H, 11 + 2.2 * H, H + 1.7, H + 2.2], // far enough back to see the road beside it, and its wheels
       wide: [21, 25, 11, 12],
       top: 2.2,
       aim: [2.3, 2.8, 1],
