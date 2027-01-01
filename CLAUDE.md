@@ -51,7 +51,7 @@ cubes with window textures as final assets for buildings viewed at close range."
 
 - The owner sent ten photos of two model buses and asked for both in Blender, as a vehicle for Follow me, with a driver's seat view. **The photos are not in the repo and must not be:** they show a home. Signs say “WORLD 3D”, number plates are blank. The liveries carry real names and marks: see the credits in `README.md`.
 - `tools/blender/buses/` (`models.py` shapes, `body.py` the kit, `livery.py` the painted sheet) → `node tools/models/optimise.mjs bus OUT` → `assets/drive/bus.glb`, `bus2.glb`. Light indoors comes from its own rays (`light` in `__main__.py`): Blender's bake to vertex colours left whole walls black, reason never found.
-- `src/drive/vehicles.js` holds everything that differs between the car and the buses. Drawings of buses begin at the nose, the car's in the middle (`from`). Jolt: anti-roll bars above about 30,000 throw the vehicle into the air.
+- `src/drive/vehicles.js` holds everything that differs between the car and the buses. Drawings of buses begin at the nose, the car's in the middle (`from`). Jolt's anti-roll bars (`bars`) are not N/m: our version takes their push for a speed, hundreds of times too strong on a bus. With 14000 both buses jumped up and fell over on every slope (seen by the owner on a phone, 2027-01-01; the tests knew only level ground and one straight hill). Any change to a vehicle must pass “set down on a slope” and “driven over hills” in `drive_check.mjs`.
 - `src/drive/carview.js`: `choose(name)` fetches and swaps, and the one asked for last wins (a bus still on its way when you stop must not end up in the next drive); `dash` turns the steering wheel (`steer_*` in the GLB) and the needles; the car's dials are a shader (`GAUGE`), a bus has a painted face. `SEAT` in `chase.js` is the fourth view.
 - Buses in the traffic come from `bus()` in `life.py`; `kerb` in `src/photo/life.js` mirrors them where people drive on the right, so their doors face the pavement. The ones you drive are not mirrored: the writing on them would be too.
 - Tests: “the buses” in `drive_check.mjs`, “bus” in `follow_check.mjs`, group `buses`.
@@ -66,7 +66,7 @@ cubes with window textures as final assets for buildings viewed at close range."
 
 ### After that
 
-- First: open `unity/` in a real editor, repair what shows up, then measure speed. Unity's own shader compiler (FXC on Windows) has not seen the shaders.
+- The owner dropped the Unity build on 2027-01-01. Leave `unity/` as it is: no more work on it, and do not bring it up, unless the owner asks.
 - `building.py`: whole buildings from a footprint with a Geometry Nodes group that places the cells (points along each wall, Instance on Points, Pick Instance), exported as GLB with LOD0–2, `UCX_` collision boxes and packed textures → `library/buildings/`; `library/README.md`.
 - Photo materials: Poly Haven and ambientCG (CC0) were not reachable from the cloud session. Replace the maps of `surfaces.py` layer by layer, keep the packing (divide albedo by its mean), then bake again with `kit.py`.
 - Measure speed on a real graphics card and a phone, then set the limits in `F`.
