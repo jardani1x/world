@@ -220,6 +220,12 @@ def run(browser):
     shot(page, '55_drive_crash')
     fx1 = ev('({ ...__w.drive.D.fx.F, px: __px, left: __w.drive.D.fx.left() })')
     check(
+        'drive: off the road the ground is uneven (FastNoise Lite), and the car’s springs feel it',
+        ev(
+            '(() => { const P = __w.drive.D.ph.P, h = Array.from({ length: 50 }, (_, i) => P.rough(i, 3)); return Math.max(...h) > 0.01 && Math.min(...h) < -0.01; })()'
+        ),
+    )
+    check(
         'drive: a crash throws sparks, glass and dust (Effekseer), on the map’s own canvas and without leaving a hole or an error in it',
         fx0['state'] == 'ready'
         and not fx0['asked']

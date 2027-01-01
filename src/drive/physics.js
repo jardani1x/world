@@ -1,6 +1,8 @@
 /* The driving physics: a car on four sprung wheels with an engine, gearbox and tyres, simulated by Jolt Physics
    (https://github.com/jrouwe/JoltPhysics, its own WebAssembly build). No drawing and no DOM: tests run it in Node.
    Frame: metres, x east, y up, z south. The car's own axes are Jolt's: +Z forward, +X left, +Y up. */
+import { clamp } from '../util.js';
+
 export const CAR = {
   mass: 1380,
   halfW: 0.88,
@@ -31,7 +33,10 @@ export const loadJolt = (init, options) =>
     throw e;
   }));
 
-export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0, onHit = () => {} } = {}) {
+export function createPhysics(
+  J,
+  { surfaceAt = () => 'road', heightAt = () => 0, onHit = () => {}, rough = null } = {},
+) {
   const keep = [],
     own = (o) => {
       keep.push(o);
@@ -80,6 +85,9 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
     still: new Map(),
     others: new Map(),
     last: null,
+    rough, // (x, z) → height of uneven ground, or null: flat (rough.js)
+    ox: 0, // how far the middle has been moved by shift(): the humps stay where they are
+    oz: 0,
     rub: null, // where the car last touched something upright, and when
   };
   const setR = (x, y, z) => {
@@ -406,6 +414,14 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
       dirn: 1,
       grip: [1, 1, 1, 1],
       surf: ['road', 'road', 'road', 'road'],
+      foot: [
+        [0, 0],
+        [0, 0],
+        [0, 0],
+        [0, 0],
+      ], // where each wheel stands
+      bump: [0, 0, 0, 0], // how far uneven ground lifts each wheel, metres (rough.js)
+      soft: [0, 0, 0, 0], // 1 once a wheel is off the road for good
       prev: mk(),
       now: mk(),
       speed: 0,
@@ -702,6 +718,28 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
       u = 1 / Math.max(0.1, c.speed);
     BI.AddForce(c.body.GetID(), setV(-vx * u * D, 0, -vz * u * D));
     if (c.speed > 8) BI.AddForce(c.body.GetID(), setV(0, -0.9 * c.speed * c.speed, 0));
+    if (P.rough) bumps(c, STEP);
+  }
+  /* Uneven ground, pressed into the springs: a wheel that is lifted by z pushes the body above it up by what spring and damper make of
+     z, as if the ground were there. The ground of the physics itself is a height map with a point every 4 m. */
+  const SPRING = (CAR.mass / 4) * (2 * Math.PI * 1.8) ** 2,
+    DAMPER = 2 * 0.55 * (CAR.mass / 4) * (2 * Math.PI * 1.8),
+    MOST = (CAR.mass / 4) * 9.81 * 0.85; // a wheel that loses the ground pulls no harder than it weighed on it
+  function bumps(c, h) {
+    for (let k = 0; k < 4; k++) {
+      const off = c.touch[k] && c.surf[k] === 'off';
+      c.soft[k] = clamp(c.soft[k] + (off ? h : -h) * 5, 0, 1);
+      if (!c.soft[k]) {
+        c.bump[k] = 0;
+        continue;
+      }
+      const [x, z] = c.foot[k],
+        was = c.bump[k];
+      c.bump[k] = P.rough(x - P.ox, z - P.oz) * c.soft[k];
+      if (!c.touch[k]) continue;
+      const f = clamp(SPRING * c.bump[k] + (DAMPER * (c.bump[k] - was)) / h, -MOST, MOST);
+      BI.AddForce(c.body.GetID(), setV(0, f, 0), setR(x, c.now.y, z), J.EActivation_Activate);
+    }
   }
   function after(c) {
     c.rpm = c.eng.GetCurrentRPM();
@@ -727,6 +765,8 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
         tz = 2 * (q[0] * y - q[1] * x),
         wx = n.x + x + q[3] * tx + q[1] * tz - q[2] * ty,
         wz = n.z + z + q[3] * tz + q[0] * ty - q[1] * tx;
+      c.foot[k][0] = wx;
+      c.foot[k][1] = wz;
       c.surf[k] = surfaceAt(wx, wz);
       c.grip[k] = GRIP[c.surf[k]] || 1;
     }
@@ -813,6 +853,8 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
   }
   /** move the whole world by (dx, dz): far from the middle, numbers lose precision */
   function shift(dx, dz) {
+    P.ox += dx;
+    P.oz += dz;
     for (const k of [...P.still.keys()]) dropCell(k);
     for (const [id, o] of [...P.others]) {
       remove(o.body);
@@ -827,6 +869,10 @@ export function createPhysics(J, { surfaceAt = () => 'road', heightAt = () => 0,
       for (const o of [c.prev, c.now]) {
         o.x += dx;
         o.z += dz;
+      }
+      for (const f of c.foot) {
+        f[0] += dx;
+        f[1] += dz;
       }
     }
   }

@@ -16,6 +16,8 @@ import { createMesh, createPilot } from '../src/drive/nav.js';
 import { plan, relief, GRID, CELL } from '../src/drive/relief.js';
 import { createSound } from '../src/drive/sound.js';
 import { EFFECTS, PICTURES, litWhite, unturn } from '../src/drive/fx.js';
+import { clamp } from '../src/util.js';
+import { createRough, HUMP } from '../src/drive/rough.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url)),
   V = path.join(HERE, '..', 'vendor'),
   say = (n, ok, d = '') => console.log(JSON.stringify([`drive: ${n}`, !!ok, d])),
@@ -24,6 +26,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)),
 const J = await loadJolt(
   (await import(pathToFileURL(`${V}/jolt-physics@1.1.2/package/dist/jolt-physics.wasm-compat.js`))).default,
 );
+const { default: Noise } = await import(pathToFileURL(`${V}/fastnoise-lite@1.1.1/package/FastNoiseLite.js`));
 const core = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'rc-')), 'core.mjs');
 fs.writeFileSync(
   core,
@@ -632,6 +635,96 @@ st.setFrame(frameAt(8425.62 / 16384, 5406.6 / 16384));
     sim.S.people.every((q) => Math.hypot(q.ox || 0, q.oz || 0) < 0.05),
     Math.max(...sim.S.people.map((q) => Math.hypot(q.ox || 0, q.oz || 0))),
   );
+}
+
+/* ---------------- uneven ground ---------------- */
+{
+  /** drives straight on at a steady speed and measures how the body shakes */
+  const ride = (kind, rough, kmh, move = 0) => {
+    const p = createPhysics(J, { surfaceAt: () => kind, rough });
+    p.ground(0, 0);
+    const c = p.spawn(0, 0, 0, 1),
+      go = runner(p),
+      want = kmh / 3.6,
+      hold = () =>
+        Object.assign(c.input, { throttle: clamp((want - c.fwd) * 0.5, 0, 1), brake: 0, steer: 0, hand: 0 });
+    p.place(0, 0, 0, 1, want);
+    go(3, hold);
+    if (move) p.shift(-c.now.x, -c.now.z);
+    const was = [c.now.y],
+      up = [],
+      tilt = [];
+    let low = 1,
+      hops = 0,
+      most = 0;
+    go(8, () => {
+      hold();
+      was.push(c.now.y);
+      const n = was.length;
+      if (n > 2) up.push((was[n - 1] - 2 * was[n - 2] + was[n - 3]) * 3600);
+      const [a, b, d, w] = c.now.q;
+      tilt.push((2 * (a * w - b * d) * 180) / Math.PI);
+      low = Math.min(low, c.upright);
+      if (!c.touch.some(Boolean)) hops++;
+      most = Math.max(most, ...c.bump.map(Math.abs));
+    });
+    const rms = (l) => {
+        const m = l.reduce((x, y) => x + y, 0) / l.length;
+        return Math.sqrt(l.reduce((x, y) => x + (y - m) ** 2, 0) / l.length);
+      },
+      o = { up: f2(rms(up)), tilt: f2(rms(tilt)), low: f2(low), hops, kmh: f1(c.fwd * 3.6), most: f2(most) };
+    p.destroy();
+    return o;
+  };
+  const rough = createRough(Noise),
+    road = ride('road', rough, 50),
+    flat = ride('road', null, 50),
+    grass = ride('off', rough, 50),
+    slow = ride('off', rough, 15),
+    smooth = ride('off', null, 50);
+  say(
+    'grass shakes the car, a road does not: FastNoise Lite’s humps go through the springs',
+    grass.up > 1 && grass.up > 8 * smooth.up && grass.tilt > 0.3 && road.up === flat.up && road.most === 0,
+    { road, grass, smooth },
+  );
+  say(
+    'but it stays on its wheels, and slowly it is a gentle ride',
+    grass.low > 0.97 && grass.hops < 10 && grass.up < 4 && slow.up < 0.6 * grass.up && grass.kmh > 40,
+    { slow },
+  );
+  let most = 0,
+    jump = 0,
+    sum = 0;
+  for (let i = 0; i < 20000; i++) {
+    const h = rough(i * 0.05, 7);
+    most = Math.max(most, Math.abs(h));
+    sum += h;
+    jump = Math.max(jump, Math.abs(rough(i * 0.05 + 0.05, 7) - h));
+  }
+  say(
+    'the humps are a few centimetres high, without steps, and level on the whole',
+    most <= HUMP && most > HUMP / 2 && jump < 0.008 && Math.abs(sum / 20000) < 0.004,
+    { most: f2(most), jump: +jump.toFixed(4), mean: +(sum / 20000).toFixed(4) },
+  );
+  {
+    const p = createPhysics(J, { surfaceAt: () => 'off', rough });
+    p.ground(0, 0);
+    const c = p.spawn(0, 0, 0, 1),
+      go = runner(p);
+    p.place(0, 0, 0, 1, 10);
+    go(3);
+    const before = [...c.bump];
+    p.shift(-c.now.x, -c.now.z);
+    p.ground(0, 0);
+    p.step(1 / 60 + 1e-9);
+    const step = Math.max(...c.bump.map((b, k) => Math.abs(b - before[k])));
+    say(
+      'when the middle of the drive moves, the humps stay where they are',
+      step < 0.012,
+      f2(step * 100) + ' cm',
+    );
+    p.destroy();
+  }
 }
 
 /* ---------------- sounds ---------------- */

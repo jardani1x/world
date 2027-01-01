@@ -39,6 +39,14 @@ cubes with window textures as final assets for buildings viewed at close range."
 - `unity/`: a whole town (Utrecht) as a Unity 6.7 / URP project; `unity/README.md` says how it works and what was tested. **Never opened in Unity**: no editor in the cloud session. `tools/unity/export.mjs` makes towns (`houses.mjs` guesses heights and roofs: the map knows 44 of 19,790 in Utrecht), `kit.mjs` converts `assets/photo/arch` and must run again after `modules.py`; `src/photo/citygen.js` has properties beginning with `_` for it, which the site never sets. Tests: `tests/unity_check.mjs`, `dotnet test tools/unity/tests`.
 - To look at the Unity project without Unity: compile its shaders with DXC against the render pipeline's source on GitHub, SPIRV-Cross to GLSL, and draw the buffers that the C# code makes. Paint the sky magenta to find holes: that showed gaps between window leaves (also on the site, repaired in `parts.py`) and roofs without an underside.
 
+### Ten repositories the owner named (reviewed 2027-01-01)
+
+- In use before: Jolt Physics, Recast Navigation, meshoptimizer, Material Maker; Terrain3D's method in `src/drive/relief.js`.
+- New: **Effekseer** (`tools/effects/` → `assets/drive/fx/`, `src/drive/fx.js`), **ozz-animation** (`tools/people/` → `assets/photo/life/moves.bin`, skinning in `src/photo/lifeshaders.js`), **FastNoise Lite** (`src/drive/rough.js`, felt but not drawn).
+- Left out: Voxel Tools (a module for Godot only) and bgfx (would replace three.js and MapLibre).
+- Effects draw in the car layer's turn; afterwards unbind the vertex array and call three's `resetState`. The map's camera hides its rotation in the projection matrix: `unturn()` splits it, or sprites lie flat.
+- People: `ROUND` in `lifesim.js` must match `stride` in `moves.bin` (tested). After a change to `bones.py` run `life.py`, `optimise.mjs life` and `retarget.py`; `retarget.py` needs the samples of `tools/people/sample.cpp`.
+
 ### Known gaps of the close-up view
 
 - Measured only with software graphics: a rebuild takes 3–12 ms, a street 0.3–0.7 million triangles and 100–220 draw calls. The limits in `F` are guesses until someone tries a real graphics card and a phone.

@@ -9,6 +9,7 @@
    the height you started at. */
 import { clamp, latOf, lonOf, mercX, mercY, RAD, reducedMotion, smooth, wrap180 } from '../util.js';
 import { createPhysics, loadJolt } from './physics.js';
+import { createRough } from './rough.js';
 import { createStreets, frameAt } from './streets.js';
 import { createMesh, createPilot } from './nav.js';
 import { createFollower } from './followme.js';
@@ -111,8 +112,12 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
         step();
         return null;
       }); // the car still drives without it
-    const [J, R] = await Promise.all([jolt, nav]);
-    return (libs = { J, R });
+    const noise = import('fastnoise-lite').catch((e) => {
+      console.warn('[world] uneven ground unavailable:', String(e && (e.message || e)));
+      return {};
+    }); // without it the grass is as flat as the road
+    const [J, R, { default: Noise }] = await Promise.all([jolt, nav, noise]);
+    return (libs = { J, R, Noise });
   }
 
   /* ---------------- ground height, in drive metres ---------------- */
@@ -244,6 +249,7 @@ export function createDrive({ map, photo, store, gps = null, onChange = () => {}
         surfaceAt: (x, z) => streets.surface(x, z),
         heightAt,
         onHit: hit,
+        rough: libs.Noise && createRough(libs.Noise),
       });
       if (libs.R) mesh = D.mesh = createMesh(libs.R, streets);
       if (mesh) mesh.reset();

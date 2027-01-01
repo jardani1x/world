@@ -779,9 +779,17 @@ export function createSim({ seed = 7 } = {}) {
         gait = Math.min(1, speed / 1.4) + clamp((speed - 1.5) / 1.2, 0, 1);
       to = Math.atan2(O1.hx * z - O1.hz * x, O1.hx * x + O1.hz * z);
       if (gait > a.amp) {
+        const more = Math.max(0, speed - a.v) * dt,
+          m = a.mate;
         a.amp = gait;
-        a.phase = stepOn(a.phase, Math.max(0, speed - a.v) * dt, gait, a.scale);
-        if (a.mate) a.mate.amp = a.mate.type === 'dog' ? 1 : gait;
+        a.phase = stepOn(a.phase, more, gait, a.scale);
+        if (m && m.type === 'dog') {
+          m.amp = 1;
+          m.phase += (more * 7.8) / m.scale;
+        } else if (m) {
+          m.amp = gait;
+          m.phase = stepOn(m.phase, more, gait, m.scale);
+        }
       }
     }
     a.veer = (a.veer || 0) + (to - (a.veer || 0)) * Math.min(1, dt * 9);
