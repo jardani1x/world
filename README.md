@@ -19,7 +19,7 @@ The **Photo** button (or <kbd>P</kbd>) switches between the photo view and the d
 | 13.7 and closer | textured streets with sun shadows, forest, lawns and bare earth with real edges | OpenStreetMap tiles, the satellite's colours + surfaces made in Blender and Material Maker |
 | Down in the street | windows, doors, balconies, shops and roof machines as real geometry, with rooms behind the glass | parts modelled in Python and Blender (`assets/photo/arch`), see [Buildings close up](#buildings-close-up) |
 
-**What is real and what is not.** Building outlines, heights (where OpenStreetMap has them), roads, water, parks and woods are real map data. So are the ground's colours, and where forest, grass and bare earth lie (from the satellite). **Walls, windows, roofs, single trees, lit windows and the ground's fine detail are generated.** They are chosen by region, height and land use, so Singapore gets painted slab blocks and Paris gets old European fronts, but they are not pictures of the real buildings. The clouds are one fixed NASA picture, not today's weather. The sun and moon stand where they really are ([below](#the-real-sun-and-ray-tracing)).
+**What is real and what is not.** Building outlines, heights (where OpenStreetMap has them), roads, water, parks and woods are real map data. So are the ground's colours, and where forest, grass and bare earth lie (from the satellite). **Walls, windows, roofs, single trees, lit windows and the ground's fine detail are generated.** They are chosen by region, height and land use, so Singapore gets painted slab blocks and Paris gets old European fronts, but they are not pictures of the real buildings. The clouds on the globe are one fixed NASA picture and those over the streets are computed; neither is today's weather. The sun and moon stand where they really are ([below](#the-real-sun-and-ray-tracing)).
 
 Known limits:
 
@@ -29,7 +29,7 @@ Known limits:
 - For the real look of buildings, junctions and trees, see [Real 3D](#real-3d).
 - If the textures cannot load, plain 3D buildings stand in. If satellite pictures fail, a note points to the drawn map.
 
-**Size:** the globe downloads about 0.9 MB on a phone and 3 MB on a computer; the street kit about 1.2 MB and 3.1 MB more, only when you first zoom into a town. The parts for close up add 0.5 MB on a phone and 2.2 MB on a computer once you are down in a street, and about 0.1 MB for each style of building there.
+**Size:** the globe downloads about 0.9 MB on a phone and 3 MB on a computer; the street kit about 1.8 MB and 5.9 MB more, only when you first zoom into a town. The parts for close up add 0.5 MB on a phone and 2.2 MB on a computer once you are down in a street, and about 0.1 MB for each style of building there.
 
 ### The real sun and ray tracing
 
@@ -38,7 +38,7 @@ The photo view is lit for the place, date and time: when it is evening in Paris,
 ![The same streets at midday, in the evening, at sunset and by moonlight](docs/sun.jpg)
 
 - **Sun and moon:** worked out in the page (`src/sun/sky.js`, after Meeus), to about 0.01° for the sun and 0.2° for the moon, with the moon's phase. They match the book's worked examples, and the solar eclipse of 12 August 2026 happens over Spain at the right minute.
-- **Sky:** computed from how air scatters sunlight, so it is blue at noon, orange at sunset and dark at night. It is always a clear sky: there is no weather in it. The stars are made up.
+- **Sky:** computed from how air scatters sunlight, so it is blue at noon, orange at sunset and dark at night. The clouds are computed too, lit by the real sun, and always the same fair-weather ones: there is no weather in it. The stars are made up.
 - **Clock:** the local time of the place, summer time included.
 - **Rays** (`src/sun/rays.js`, `tracer.js`): in the streets, each dot sends a ray to a random spot on the sun's disc and one into its surroundings, against the real outline of every building around. That gives shadows that soften with distance, darker courtyards, light thrown back by sunlit walls, and buildings mirrored in water (on a computer also in windows). Rays add up while the view stands still and rest after about 50 rounds.
 - **What rays do not meet:** trees, landmarks, people and cars. Their shadows come from an ordinary shadow map. While you drive, everything uses the shadow map, but the sun is still the real one.
@@ -60,6 +60,38 @@ From afar a wall is a flat picture. Within about 190 m (110 m on a phone) it mak
 - **What is made up:** which style a house gets, and where its windows, doors, shops and machines are. The map knows only outline and height.
 - **Not there:** you cannot walk in, round walls stay flat pictures, and a very shallow house gets shallower shops.
 - **How it works:** `src/photo/citygen.js` lists the walls (`slots`), what stands against a neighbour (`veil`) and how deep a room may be (`rooms`), and leaves out walls that a higher building of the map covers; `src/photo/facades.js` picks the nearest walls, up to 5,000 cells (1,400 on a phone), and draws all cells of a kind at once.
+
+### What makes a street look real
+
+Twelve things, and where each one is done. All of it is computed or modelled; nothing here is a photograph.
+
+| | What | Where |
+|---|---|---|
+| 1 | Procedural noise | cracks, tar and stains on roads (`tools/street/surfaces.py`), patches on lawns, clouds |
+| 2, 3 | Normal and roughness maps | roads, pavements, walls, roofs, trains: bumps catch the light, wet and worn spots shine |
+| 4 | Ambient occlusion | corners, under cars and awnings, worked out from the picture's depth (`src/photo/cinema.js`), next to the baked kind in the materials |
+| 5 | Sky | clouds as real volumes that light travels through, computed once (`tools/sky/clouds.c`) and lit by the real sun for the hour (`src/photo/clouds.js`); the same sky lights the streets |
+| 6 | Soft shadows | sharp at the foot, soft far away, half a degree of sun (`src/photo/softshadow.js`); with ray tracing exact |
+| 7 | Planar reflection | water and puddles mirror the houses, trees and sky that are really above them (`reflect` in `src/photo/city.js`) |
+| 8 | Subsurface scattering | leaves glow when the sun is behind them, skin has a soft edge of light |
+| 9 | Particles | dust in the sunlight, falling leaves under trees (`src/photo/motes.js`); sparks, smoke and spray while driving |
+| 10 | Volumetric light | beams between houses and trees when you look towards a low sun (`cinema.js`) |
+| 11 | Motion blur | of everything but your own car, from how the camera moved (`cinema.js`) |
+| 12 | Colour grade | a film curve, duller greens, warm lights, cool shadows, a little grain (`cinema.js`) |
+
+- **On the street** (`src/photo/streets.js`): kerbs that open at side streets, lane lines, zebra crossings and stop lines at junctions of larger streets, and small puddles. The map knows none of these; they are worked out from how the streets lie.
+- **Flat roofs** have a capping stone and a low wall around them, and come in felt, gravel and pale sheet.
+- **Slow devices** get less: the picture stage first drops rays, then shade and beams, and keeps the colours. `?film=off` in the address switches all of it off.
+
+### Singapore's North South and East West lines
+
+Zoom in anywhere along them: 42 stations above ground with their platforms, 76 km of line on viaducts and on the ground, and trains that run. The tunnels in the city centre are left out.
+
+- **Real:** where every track lies, which parts are viaduct, ground or tunnel, and where the stations are. That comes from OpenStreetMap by way of [Overture Maps](https://overturemaps.org) (`tools/rail/`).
+- **Worked out:** heights (rails 9.5 m above the street, no slope over 3 in 100), where the piers stand, how wide the platforms are. Of 4,580 piers, 264 still stand on a road.
+- **Modelled** in Blender (`tools/blender/rail/`): track with sleepers and a third rail, viaduct, stations with screen doors, benches, fans and signs, and three kinds of train, after photographs of 1/120 collector's models: C151A, C151B and C151C. All stations share one design, so no station looks exactly like the real one.
+- **The trains are simulated.** They keep a made-up timetable, one every three minutes each way, up to 80 km/h. They are not where the real ones are. The walking-person button switches them off with the rest.
+- **The pipeline:** every model has its rotation and scale applied, +Y up, its own second set of texture places for the light baked in Cycles (an HDR picture, used as `lightMap`), meshopt compression and KTX2 textures. 4 MB, fetched only near the lines.
 
 ### Landmarks
 
@@ -98,7 +130,7 @@ In the photo view the streets are alive. The walking-person button under ◎ (or
 
 **All of it is simulated.** It is not live traffic, not real people, and not real flights. For those, see [Live flights](#live-flights).
 
-It keeps the map redrawing, so it uses more battery: about 30 frames a second on a phone, up to 60 on a computer. A device that cannot keep up gets fewer movers. The models add 0.3 MB.
+It keeps the map redrawing, so it uses more battery: about 30 frames a second on a phone, up to 60 on a computer. A device that cannot keep up gets fewer movers. The models add 0.4 MB.
 
 ### Drive
 
@@ -212,7 +244,7 @@ Without a graphics card it needs `apt install xvfb mesa-vulkan-drivers`. Materia
 | Starship | 1,142 KB, 124k triangles, always | 149 KB, 15k triangles; the full one (554 KB, 74k) only once it is drawn longer than 300 px |
 | The car you drive | 315 KB, 42k triangles | 154 KB, 20k; its shadow uses a copy of 3k |
 | The two buses you can drive | 2,907 and 3,930 KB, 33k and 43k triangles | 510 and 612 KB, 32k and 42k; fetched when chosen |
-| Traffic, people, animals, aircraft | 763 KB, one version each | 252 KB, three versions each, chosen by their size on the screen |
+| Traffic, people, animals, aircraft | 1,157 KB, one version each | 371 KB, three versions each, chosen by their size on the screen |
 
 ## Effects made with Effekseer
 
@@ -248,13 +280,13 @@ python3 tools/people/retarget.py moves.json                          # → asset
 The facades, trees, skies and moving things in `assets/photo`, and the car and the buses in `assets/drive`, were modelled and rendered with the scripts in `tools/blender` (Blender 5.3 as a Python module, Cycles):
 
 ```sh
-pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/ && pip install numpy pillow opencv-python OpenEXR
+pip install bpy==5.3.1 --extra-index-url https://download.blender.org/pypi/ && pip install numpy scipy pillow OpenEXR
 python3 tools/blender/kit.py                     # repeating surfaces: 13 facades from the parts below, 3 flat roofs, water
 python3 tools/blender/archkit/surfaces.py        # 16 materials and the wear on them, for close up (needs numpy and Pillow only)
 python3 tools/blender/archkit/modules.py         # windows, doors, balconies, shops, roof machines → arch/*_raw.bin (numpy only)
 node tools/models/optimise.mjs arch assets/photo/arch                # → arch/*.bin
 python3 tools/blender/archkit/preview.py OUT     # pictures of the parts, to look at before you export
-python3 tools/blender/trees.py                   # 4 trees from 4 heights
+python3 tools/blender/trees.py                   # 8 trees from 4 heights (trees.py 0 … 7 one at a time, trees.py 9 puts them together)
 python3 tools/blender/canopy.py                  # forest from above, made of the same trees
 python3 tools/blender/sky.py                     # day and night skies
 python3 tools/blender/life.py --sheet life.png   # 21 moving things: vehicles, people, animals, a bird, an airliner
@@ -378,6 +410,13 @@ src/
     groundmap.js      satellite picture → clean colours, sorted into canopy, grass, earth, paving (pure)
     landmarks.js      which landmarks there are, and how one is laid on the map's outline (pure; in the worker)
     monuments.js      draws them: glass, stone, floodlights
+    streets.js        kerbs, side streets, zebra crossings: worked out from the road lines (pure; in the worker)
+    cinema.js         the last step of the picture: shade in corners, beams of light, glow, motion blur, film colours
+    clouds.js         computed clouds over the computed sky
+    softshadow.js     shadows that soften with distance
+    motes.js          dust in the sun, falling leaves
+    raildata.js       the railway as numbers, and the made-up timetable (pure; tested in Node)
+    rail.js           draws it: track, viaduct, stations, trains
     facades.js        walls and roofs close by, built from modelled parts (its unpack() also runs in Node)
     facadeshaders.js  GLSL for them: rooms behind glass, sun through openings, wear
     shaders.js        GLSL for walls, ground, water, trees
@@ -430,20 +469,22 @@ src/
   style.css           light + dark tokens, layout, phone layout
 assets/
   starship.glb, starship-far.glb   the Starship + Super Heavy model, in full and for afar (by Clarence365, CC BY 4.0)
-  photo/              earth/ (NASA), kit/ (made in Blender and Material Maker), arch/ (parts of buildings and their materials), sky/, life/ and landmarks/ (made in Blender)
+  photo/              earth/ (NASA), kit/ (made in Blender and Material Maker), arch/ (parts of buildings and their materials), sky/, life/, landmarks/ and rail/ (made in Blender), street/ and the clouds in sky/ (computed)
   drive/              car.glb, bus.glb and bus2.glb (made in Blender), fx/ (made with Effekseer) and sound/ (made in Python)
   lib/effekseer/      the player of the effects, as its authors built it
 relay/                flights.mjs, the live flights relay you run yourself, and how to
 docs/                 Blender stills and screenshots
 tests/
-  run.py              headless offline test (Playwright + Chrome): 504 checks, screenshots to tests/shots/
+  run.py              headless offline test (Playwright + Chrome): 514 checks, screenshots to tests/shots/
   groups/             the checks, one file per topic
   harness.py          what they share: the local server, stand-ins for every outside service, measuring tools
-  check.mjs           runs the checks that need no browser (176 of them, about a minute)
+  check.mjs           runs the checks that need no browser (242 of them, about a minute and a half)
   core_check.mjs      checks of the shared helpers in Node
   models_check.mjs    checks of the packed 3D models: true size, rough copies that keep the shape, file sizes
   photo_net.py        offline stand-ins for the satellite and elevation services
   citygen_check.mjs   checks of the city generator in Node
+  rail_check.mjs      checks of the railway's numbers and its timetable in Node
+  streets_check.mjs   checks of kerbs, crossings, roof edges, clouds and soft shadows in Node
   facades_check.mjs   checks of the parts: no holes, nothing inside out, walls that look outwards, rooms that fit the house
   landmarks_check.mjs, landmark_shapes.mjs   checks of the landmarks' size and place, on made-up outlines
   sun_check.mjs       checks of sun, moon, clock, light and rays in Node
@@ -468,6 +509,9 @@ tools/
   materials/          Material Maker graphs of roofs and grounds, and the script that exports them
   models/             makes the 3D models light, with meshoptimizer
   sound/              the script that made the car's sounds
+  sky/                computes the clouds (C) and packs them
+  street/             computes the surfaces of roads and pavements
+  rail/               Singapore's tracks from Overture Maps → assets/photo/rail/singapore.*
   unity/              makes towns, building parts and trees for the Unity project; its C# tests without Unity
   stamp.mjs           writes the version of src/ and assets/ into index.html
   build_news.mjs      hourly news snapshots: Google News RSS → news/<cc>.json + news/index.json (no dependencies)
@@ -559,6 +603,7 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 - Building heights are only as good as OpenStreetMap's tags. Untagged buildings get a default height.
 - **Real 3D was never tried with Google itself,** only with a stand-in shaped from Google's documentation: that needs a key, and the sandbox cannot reach Google. How fast it is on a phone is untested too.
 - **Ray tracing was tested without a graphics chip,** where one round takes a second or two. How fast and how warm a real phone gets is untested.
+- **The film look, the railway and the new streets were drawn by a software renderer only.** There the picture takes about 40% longer than before. On a real graphics card and on a phone neither speed nor colours were seen.
 - **The landmarks were never seen on the real map.** Their fit was checked on made-up outlines, so look them over on the live site.
 - **News sources are not live-tested here either.** The sandbox could not reach Google News, GDELT or Nominatim, so the news tests run on fixtures and mocks shaped from their documented formats. Whether Google News answers GitHub's servers is only proven by the first workflow run; if it does not, the site still deploys and the panel falls back to GDELT.
 - **GDELT's free endpoint often refuses phones.** It allows one request every 5 seconds per network, and its 429 answer carries no CORS header, so a browser only sees a failure. Mobile networks share IP addresses, so this happens often. That is why the published headlines come first.
@@ -573,6 +618,8 @@ The browser test is fully offline. It serves the CDN libraries from `vendor/` an
 > Headlines: [Google News](https://news.google.com/) RSS, refreshed hourly for this personal, non-commercial project. Live local search: [The GDELT Project](https://www.gdeltproject.org/) (DOC 2.0 API). Both are credited in the news panel. Headlines and articles belong to their publishers; the panel shows titles and links only.
 >
 > Live flights: positions from [adsb.fi](https://adsb.fi) (personal, non-commercial use), [adsb.lol](https://adsb.lol) ([ODbL](https://opendatacommons.org/licenses/odbl/)) or [FlyItalyADSB](https://flyitalyadsb.com) ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), whichever answers the relay; the map and the panel name it. Routes: [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) as served by adsb.lol, and [adsbdb](https://www.adsbdb.com).
+>
+> Railway: tracks and stations of the North South and East West lines from [Overture Maps](https://overturemaps.org) (release 2026-12-16.0), © OpenStreetMap contributors, Overture Maps Foundation, [ODbL](https://opendatacommons.org/licenses/odbl/). The trains are a fan's likeness of three collector's models; the names and marks on them and on the signs belong to their owners, and this project is not affiliated with or endorsed by them.
 >
 > Starship model: ["SpaceX Starship Block 3"](https://sketchfab.com/3d-models/spacex-starship-block-3-6f6c6f88a3eb4b4d822fdca66733fbb2) by [Clarence365](https://sketchfab.com/clarence365), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: the logo decal was removed, and the meshes were merged and simplified from 913k to 74k triangles (and 15k in the copy for afar) with glTF-Transform and meshoptimizer. `assets/starship.glb` and `assets/starship-far.glb` are shared under the same licence. The model is a fan-made depiction; SpaceX, Starship and Super Heavy are SpaceX's names, and this project is not affiliated with or endorsed by SpaceX.
 >

@@ -206,146 +206,473 @@ def lamps(xf, xr, y, hw, dy=0.07, w=0.17):
         )
 
 
-def car(L, W, H, hood, belt, nose, a_front, r_front, r_rear, a_rear, tail, wr=0.32, sill=0.20):
-    """stations from the rear: tail height, rear glass base, roof rear, roof front, windscreen base"""
+def curve(pts):
+    """a smooth line through points (x, y), sorted by x; flat where two neighbours are equally high"""
+    x, y = (np.array(c, float) for c in zip(*sorted(pts)))
+    d = np.diff(y) / np.diff(x)
+    m = np.concatenate(
+        [d[:1], np.where(d[1:] * d[:-1] > 0, 2 * d[1:] * d[:-1] / (d[1:] + d[:-1] + 1e-12), 0), d[-1:]]
+    )
+
+    def f(q):
+        q = min(max(q, x[0]), x[-1])
+        k = min(len(d) - 1, int(np.searchsorted(x, q, side='right')) - 1)
+        h = x[k + 1] - x[k]
+        t = (q - x[k]) / h
+        return float(
+            y[k] * (1 + 2 * t) * (1 - t) ** 2
+            + h * m[k] * t * (1 - t) ** 2
+            + y[k + 1] * t * t * (3 - 2 * t)
+            + h * m[k + 1] * t * t * (t - 1)
+        )
+
+    return f
+
+
+def rim(x, z, r, w=0.21):
+    """a wheel with a round shoulder, a deep rim and five spokes; z: its outer side"""
+    s = 1 if z > 0 else -1
+    n = 20
+
+    def ring(rad, off):
+        return [
+            (x + rad * math.cos(a), r + rad * math.sin(a), z - s * off)
+            for a in np.linspace(0, 6.2832, n, endpoint=False)
+        ]
+
+    loft(
+        [
+            ring(r * 0.80, w),
+            ring(r * 0.96, w * 0.96),
+            ring(r, w * 0.75),
+            ring(r, w * 0.25),
+            ring(r * 0.965, 0.012),
+            ring(r * 0.74, 0.0),
+        ],
+        RUBBER,
+        caps=False,
+    )
+    loft([ring(r * 0.74, 0.0), ring(r * 0.70, 0.004), ring(r * 0.66, 0.05)], HUB, caps=False)
+    loft([ring(r * 0.67, 0.055), ring(r * 0.01, 0.055)], (0.03, 0.03, 0.033), caps=False)
+    for k in range(5):
+        a = k * 6.2832 / 5 + 0.3
+        c, t = math.cos(a), math.sin(a)
+        p = []
+        for rad, half, off in ((0.05, 0.10, 0.006), (0.30, 0.085, 0.006), (0.69, 0.13, 0.014)):
+            for q in (-1, 1):
+                p.append((x + r * (rad * c - q * half * t), r + r * (rad * t + q * half * c), z - s * off))
+            for q in (-1, 1):
+                p.append(
+                    (
+                        x + r * (rad * c - q * half * t),
+                        r + r * (rad * t + q * half * c),
+                        z - s * (off + 0.035),
+                    )
+                )
+        f = []
+        for m in (0, 4):
+            f += [(m, m + 1, m + 5, m + 4), (m, m + 4, m + 6, m + 2), (m + 1, m + 3, m + 7, m + 5)]
+        emit(p, f, HUB, smooth=False)
+    rod((x, r, z - s * 0.02), (x, r, z), r * 0.13, r * 0.11, TRIM, n=8)
+
+
+def auto(
+    L,
+    W,
+    top,
+    belt,
+    wheels,
+    wr,
+    pillars,
+    screen,
+    rear,
+    doors,
+    sill=0.19,
+    lean=0.36,
+    lamp=(0.30, 0.16),
+    tail=(0.16, 0.20),
+    flat=0.0,
+    blind=(),
+):
+    """A car as one skin over a grid of lines along and around it, so that light runs over it as over real sheet metal.
+    top: the outline from the side; belt: the line under the windows; pillars: (from, to) of the side windows; screen and rear:
+    (foot, head) of the windscreen and the rear window; doors: where the gaps are; flat: how upright the sides are (vans);
+    blind: side windows that are sheet metal"""
     h, hw = L / 2, W / 2
-    loft(
+    roof, line = curve(top), curve(belt)
+    wide = curve(
         [
-            section(-h, sill + 0.12, tail - 0.10, hw - 0.13),
-            section(-h + 0.12, sill, tail - 0.02, hw - 0.04),
-            section(a_rear, sill, max(tail, belt), hw),
-            section(a_front, sill, belt, hw),
-            section(h - nose * 0.45, sill, hood, hw - 0.02),
-            section(h - 0.16, sill + 0.02, hood - 0.10, hw - 0.09),
-            section(h, sill + 0.12, hood - 0.22, hw - 0.20),
-        ],
-        (1, 1, 1),
-        1,
+            (-h, hw - 0.20),
+            (-h + 0.10, hw - 0.085),
+            (-h + 0.55, hw - 0.015),
+            (0, hw),
+            (h - 0.95, hw - 0.015),
+            (h - 0.28, hw - 0.10),
+            (h - 0.07, hw - 0.24),
+            (h, hw - 0.36),
+        ]
     )
-    b = belt - 0.02
-    tw = hw - 0.24
-    sw = hw - 0.05
-    loft(
-        [
-            [(a_rear, b, -sw), (r_rear, H - 0.05, -tw), (r_rear, H - 0.05, tw), (a_rear, b, sw)],
-            [(a_front, b, -sw), (r_front, H - 0.05, -tw), (r_front, H - 0.05, tw), (a_front, b, sw)],
-        ],
-        GLASS,
-        5,
-        smooth=False,
-    )
-    loft(
-        [
-            [(x, y0, -k), (x, y1, -k + 0.10), (x, y1, k - 0.10), (x, y0, k)]
-            for x, y0, y1, k in (
-                (r_rear - 0.10, H - 0.11, H - 0.08, tw - 0.02),
-                (r_rear + 0.08, H - 0.07, H, tw + 0.015),
-                (r_front - 0.10, H - 0.07, H, tw + 0.015),
-                (r_front + 0.12, H - 0.12, H - 0.09, tw - 0.02),
-            )
-        ],
-        (1, 1, 1),
-        1,
-    )
-    mid = (a_front + a_rear) / 2 + 0.05
-    for s in (-1, 1):
-        emit(
-            [
-                (mid - 0.05, b, s * (sw + 0.012)),
-                (mid + 0.05, b, s * (sw + 0.012)),
-                (mid + 0.05, H - 0.04, s * (tw + 0.012)),
-                (mid - 0.05, H - 0.04, s * (tw + 0.012)),
-            ],
-            [(0, 1, 2, 3)],
-            TRIM,
+    ra = wr + 0.055
+    cols = {
+        *np.linspace(-h, h, 15)[1:-1],
+        -h,
+        -h + 0.03,
+        -h + 0.10,
+        -h + tail[0],
+        h,
+        h - 0.03,
+        h - 0.09,
+        h - lamp[0],
+    }
+    for w in wheels:
+        cols |= {w + ra * math.cos(a) for a in np.linspace(0, math.pi, 11)}
+    for a, b in pillars:
+        cols |= {a, b}
+    cols |= {*screen, *rear, (screen[0] + screen[1]) / 2, (rear[0] + rear[1]) / 2}
+    xs = [x for x in sorted(cols) if -h <= x <= h]
+    xs = [x for i, x in enumerate(xs) if i == 0 or x - xs[i - 1] > 0.012]
+
+    def foot(x):
+        y = sill + 0.05 * max(0, abs(x) - h + 0.5) / 0.5
+        for w in wheels:
+            if abs(x - w) < ra:
+                y = max(y, wr + math.sqrt(ra * ra - (x - w) ** 2))
+        return y
+
+    def slice_(x):
+        t, b, w, f = roof(x), line(x), wide(x), foot(x)
+        b = min(b, t - 0.025)
+        up = t - b
+        full = min(1, up / 0.28)  # 1: there is a cabin here; 0: bonnet or boot
+        side = w - 0.030 - up * lean * (1 - flat)
+        rail = side if full >= 1 else (w - 0.085) * (1 - full) + side * full
+        y = [
+            f,
+            f + (b - f) * 0.17,
+            f + (b - f) * 0.64,
+            b - 0.035,
+            b,
+            b + up * 0.10,
+            t - up * 0.16 - 0.006,
+            t - up * 0.055 - 0.003,
+            t - 0.010 * full,
+            t,
+        ]
+        z = [
+            w - 0.045,
+            w - 0.004,
+            w,
+            w - 0.014,
+            w - 0.030,
+            w - 0.030 - up * 0.10 * lean,
+            rail + 0.018 * full,
+            rail - 0.030,
+            rail - 0.085,
             0,
+        ]
+        return [(x, a, c) for a, c in zip(y, z)]
+
+    rows = 10
+    g = [slice_(x) for x in xs]
+    faces = {}
+    for i in range(len(xs) - 1):
+        m = (xs[i] + xs[i + 1]) / 2
+        for k in range(rows - 1):
+            kind = 'paint'
+            cabin = roof(m) - line(m) > 0.06
+            if (
+                k == 5
+                and cabin
+                and any(a < m < b for a, b in pillars)
+                and not any(a < m < b for a, b in blind)
+            ):
+                kind = 'glass'
+            if k == 8 and (min(screen) < m < max(screen) or min(rear) < m < max(rear)):
+                kind = 'glass'
+            if k in (2, 3) and m > h - lamp[0] and m < h - 0.012:
+                kind = 'lamp'
+            if k in (2, 3) and m < -h + tail[0]:
+                kind = 'tail'
+            if k == 0 and foot(m) < sill + 0.09:
+                kind = 'sill'
+            faces.setdefault(kind, []).append((i, k))
+    look = {
+        'paint': ((1, 1, 1), 1),
+        'glass': (GLASS, 5),
+        'lamp': ((0.34, 0.37, 0.40), 6),
+        'tail': (TAIL, 7),
+        'sill': (TRIM, 0),
+    }
+    for kind, fs in faces.items():
+        for s in (-1, 1) if kind != 'paint' else (0,):
+            at, v, f = {}, [], []
+
+            def vert(i, k, s):
+                key = (i, k, s if k < rows - 1 else 0)
+                if key not in at:
+                    at[key] = len(v)
+                    x, y, z = g[i][k]
+                    v.append((x, y, z * s))
+                return at[key]
+
+            for q in (-1, 1) if s == 0 else (s,):
+                f += [
+                    (vert(i, k, q), vert(i + 1, k, q), vert(i + 1, k + 1, q), vert(i, k + 1, q))
+                    for i, k in fs
+                ]
+            col, code = look[kind]
+            # less light reaches the foot of the doors
+            shade = (
+                (lambda P: (lambda c: ((c, c, c), 1))(0.70 + 0.30 * min(1, max(0, (P[1] - sill) / 0.45))))
+                if kind == 'paint'
+                else None
+            )
+            emit(v, f, col, code, colour=shade)
+    # the two ends
+    for i, s in ((0, -1), (len(xs) - 1, 1)):
+        p = g[i]
+        emit(
+            [*p[:-1], p[-1], *[(a, b, -c) for a, b, c in reversed(p[:-1])]],
+            [tuple(range(2 * rows - 1))],
+            (0.86, 0.86, 0.86),
+            1,
             smooth=False,
         )
-        box(
-            a_front - 0.28,
-            a_front - 0.12,
-            belt - 0.02,
-            belt + 0.12,
-            min(s * (hw - 0.02), s * (hw + 0.15)),
-            max(s * (hw - 0.02), s * (hw + 0.15)),
+    # dark wells with the wheels in them, and a floor: nobody looks through a car
+    for w in wheels:
+        for s in (-1, 1):
+            z = s * (wide(w) - 0.012)
+            rod(
+                (w, wr + 0.03, z - s * 0.30),
+                (w, wr + 0.03, z - s * 0.27),
+                ra + 0.04,
+                ra + 0.04,
+                (0.012, 0.012, 0.014),
+                n=14,
+            )
+            rim(w, z, wr)
+    box(-h + 0.25, h - 0.25, sill + 0.005, sill + 0.03, -hw + 0.12, hw - 0.12, (0.015, 0.015, 0.017))
+    # the gaps round the doors, the pillar between them, handles and mirrors
+    for s in (-1, 1):
+        for x in doors:
+            p = [slice_(x - 0.006), slice_(x + 0.006)]
+            emit(
+                [(a, b, (c + 0.0025) * s) for q in p for a, b, c in q[1:5]],
+                [(k, k + 1, k + 5, k + 4) for k in range(3)],
+                (0.02, 0.02, 0.022),
+                smooth=False,
+            )
+        for a, b in zip(doors, doors[1:]):
+            x = a + 0.16
+            y = line(x) - 0.13
+            z = wide(x) * s
+            box(
+                x - 0.09,
+                x + 0.09,
+                y - 0.014,
+                y + 0.014,
+                min(z, z + 0.028 * s),
+                max(z, z + 0.028 * s),
+                (0.9, 0.9, 0.9),
+                1,
+                bevel=0.006,
+            )
+        x = max(b for _, b in pillars) - 0.20
+        y = line(x) + 0.06
+        z = (wide(x) + 0.095) * s
+        loft(
+            [
+                [
+                    (x + dx, y + hh * math.sin(a), z + 0.095 * k * math.cos(a))
+                    for a in np.linspace(0, 6.2832, 10, endpoint=False)
+                ]
+                for dx, hh, k in ((-0.055, 0.068, 1), (0.0, 0.072, 1.04), (0.055, 0.045, 0.7))
+            ],
             (1, 1, 1),
             1,
         )
-        for x in (-L * 0.295, L * 0.305):
-            wheel(x, s * (hw + 0.005), wr)
-            rod(
-                (x, wr + 0.02, s * (hw - 0.10)),
-                (x, wr + 0.02, s * (hw - 0.004)),
-                wr + 0.07,
-                wr + 0.07,
-                TRIM,
-                n=12,
-            )
-    lamps(h - 0.06, -h + 0.05, hood - 0.24, hw - 0.10)
-    box(h - 0.06, h + 0.01, sill + 0.06, sill + 0.22, -hw + 0.35, hw - 0.35, TRIM)
-    box(-h - 0.01, -h + 0.06, sill + 0.02, sill + 0.16, -hw + 0.25, hw - 0.25, TRIM)
-
-
-@model('sedan')
-def _():
-    car(4.65, 1.82, 1.45, 0.88, 0.94, 1.0, 1.02, 0.28, -0.92, -1.62, 0.98)
-
-
-@model('hatch')
-def _():
-    car(4.05, 1.76, 1.52, 0.92, 0.97, 0.8, 1.02, 0.34, -1.30, -1.78, 0.99, wr=0.31)
-
-
-@model('suv')
-def _():
-    car(4.70, 1.92, 1.72, 1.06, 1.10, 0.9, 0.98, 0.36, -1.62, -2.08, 1.12, wr=0.37, sill=0.27)
-
-
-@model('van')
-def _():
-    loft(
-        [
-            section(-2.6, 0.34, 2.02, 0.88, 0.14),
-            section(-2.5, 0.28, 2.10, 0.95, 0.16),
-            section(0.95, 0.28, 2.10, 0.95, 0.16),
-            section(1.35, 0.28, 1.98, 0.93, 0.16),
-            section(2.12, 0.28, 1.12, 0.92, 0.12),
-            section(2.52, 0.34, 0.96, 0.80, 0.10),
-        ],
-        (1, 1, 1),
-        1,
-    )
-    emit(
-        [(1.38, 1.90, -0.74), (1.38, 1.90, 0.74), (2.10, 1.17, 0.84), (2.10, 1.17, -0.84)],
-        [(0, 1, 2, 3)],
-        GLASS,
-        5,
-        smooth=False,
-    )
-    emit(
-        [(1.42, 1.93, -0.76), (1.42, 1.93, 0.76), (2.15, 1.18, 0.86), (2.15, 1.18, -0.86)],
-        [(0, 1, 2, 3)],
-        GLASS,
-        5,
-        smooth=False,
-    )
-    for s in (-1, 1):
         emit(
             [
-                (0.55, 1.15, s * 0.962),
-                (1.62, 1.15, s * 0.945),
-                (1.28, 1.80, s * 0.930),
-                (0.55, 1.80, s * 0.955),
+                (x - 0.058, y + 0.055 * math.sin(a), z + 0.080 * math.cos(a))
+                for a in np.linspace(0, 6.2832, 10, endpoint=False)
             ],
-            [(0, 1, 2, 3)],
+            [tuple(range(10))],
             GLASS,
             5,
             smooth=False,
         )
-        [wheel(x, s * 0.955, 0.33) for x in (-1.55, 1.55)]
-        [rod((x, 0.35, s * 0.86), (x, 0.35, s * 0.953), 0.41, 0.41, TRIM, n=12) for x in (-1.55, 1.55)]
-    lamps(2.46, -2.56, 0.84, 0.84)
-    box(-2.62, -2.60, 1.25, 1.85, -0.72, 0.72, GLASS, 5)
+        rod((x + 0.02, y - 0.05, z - 0.08 * s), (x + 0.02, y - 0.085, z - 0.16 * s), 0.018, 0.022, TRIM, n=6)
+    # grille, intake, number plates without a number, bumpers
+    y = line(h - 0.05)
+    nose = roof(h) - 0.02
+    emit(
+        [
+            (h + 0.004, nose - 0.02, 0.34),
+            (h + 0.004, nose - 0.02, -0.34),
+            (h + 0.006, nose - 0.13, -0.30),
+            (h + 0.006, nose - 0.13, 0.30),
+        ],
+        [(0, 1, 2, 3)],
+        (0.018, 0.018, 0.02),
+        smooth=False,
+    )
+    box(h - 0.10, h + 0.012, sill + 0.10, sill + 0.24, -hw + 0.34, hw - 0.34, (0.02, 0.02, 0.022), bevel=0.01)
+    box(h - 0.02, h + 0.022, sill + 0.275, sill + 0.385, -0.26, 0.26, (0.80, 0.80, 0.78))
+    box(-h - 0.016, -h + 0.02, line(-h) - 0.26, line(-h) - 0.15, -0.26, 0.26, (0.80, 0.80, 0.78))
+    box(
+        -h - 0.012,
+        -h + 0.10,
+        sill + 0.05,
+        sill + 0.19,
+        -hw + 0.30,
+        hw - 0.30,
+        (0.03, 0.03, 0.033),
+        bevel=0.01,
+    )
+    for s in (-1, 1):  # wipers
+        a = min(screen, key=lambda q: roof(q))
+        emit(
+            [
+                (a + 0.02, roof(a) + 0.012, 0.05 * s),
+                (a + 0.02, roof(a) + 0.012, 0.52 * s),
+                (a - 0.03, roof(a - 0.03) + 0.016, 0.52 * s),
+                (a - 0.02, roof(a - 0.02) + 0.016, 0.05 * s),
+            ],
+            [(0, 1, 2, 3)],
+            (0.02, 0.02, 0.02),
+            smooth=False,
+        )
+
+
+@model('sedan')
+def _():
+    auto(
+        4.68,
+        1.84,
+        [
+            (-2.34, 0.78),
+            (-2.28, 0.98),
+            (-2.05, 1.055),
+            (-1.72, 1.075),
+            (-1.05, 1.36),
+            (-0.45, 1.445),
+            (0.15, 1.43),
+            (0.45, 1.36),
+            (1.20, 0.975),
+            (1.60, 0.93),
+            (2.10, 0.80),
+            (2.28, 0.68),
+            (2.34, 0.56),
+        ],
+        [(-2.34, 0.76), (-2.20, 0.90), (-1.4, 0.945), (0, 0.925), (1.2, 0.895), (2.0, 0.76), (2.34, 0.54)],
+        (-1.40, 1.44),
+        0.335,
+        [(-1.42, -0.98), (-0.94, -0.06), (0.0, 1.02)],
+        (1.24, 0.42),
+        (-1.76, -1.02),
+        [-0.98, 0.0, 1.10],
+    )
+
+
+@model('hatch')
+def _():
+    auto(
+        4.12,
+        1.79,
+        [
+            (-2.06, 0.80),
+            (-2.03, 1.03),
+            (-1.90, 1.16),
+            (-1.62, 1.36),
+            (-1.20, 1.47),
+            (-0.30, 1.515),
+            (0.30, 1.48),
+            (0.52, 1.42),
+            (1.16, 1.03),
+            (1.45, 0.985),
+            (1.85, 0.84),
+            (2.01, 0.70),
+            (2.06, 0.56),
+        ],
+        [(-2.06, 0.79), (-1.9, 0.99), (-1.2, 0.985), (0, 0.955), (1.1, 0.93), (1.75, 0.79), (2.06, 0.54)],
+        (-1.24, 1.30),
+        0.32,
+        [(-1.62, -1.16), (-0.98, -0.16), (-0.10, 0.96)],
+        (1.20, 0.48),
+        (-1.98, -1.62),
+        [-1.02, -0.13, 1.02],
+        lamp=(0.34, 0.16),
+        tail=(0.20, 0.2),
+    )
+
+
+@model('suv')
+def _():
+    auto(
+        4.72,
+        1.93,
+        [
+            (-2.36, 0.90),
+            (-2.33, 1.18),
+            (-2.22, 1.34),
+            (-1.98, 1.60),
+            (-1.55, 1.70),
+            (-0.40, 1.735),
+            (0.25, 1.70),
+            (0.50, 1.63),
+            (1.18, 1.19),
+            (1.55, 1.13),
+            (2.10, 1.00),
+            (2.30, 0.86),
+            (2.36, 0.70),
+        ],
+        [(-2.36, 0.88), (-2.2, 1.12), (-1.2, 1.12), (0, 1.09), (1.15, 1.07), (1.95, 0.95), (2.36, 0.68)],
+        (-1.40, 1.44),
+        0.385,
+        [(-1.98, -1.34), (-1.14, -0.14), (-0.07, 0.98)],
+        (1.22, 0.47),
+        (-2.29, -1.96),
+        [-1.20, -0.10, 1.10],
+        sill=0.27,
+        lean=0.30,
+        lamp=(0.30, 0.16),
+        tail=(0.17, 0.2),
+    )
+
+
+@model('van')
+def _():
+    auto(
+        5.10,
+        1.96,
+        [
+            (-2.55, 1.00),
+            (-2.53, 1.80),
+            (-2.48, 2.02),
+            (-2.30, 2.10),
+            (0.60, 2.12),
+            (1.05, 2.05),
+            (1.22, 1.96),
+            (1.98, 1.27),
+            (2.20, 1.14),
+            (2.44, 0.98),
+            (2.52, 0.82),
+            (2.55, 0.64),
+        ],
+        [(-2.55, 0.98), (-2.4, 1.20), (0, 1.22), (1.2, 1.20), (1.95, 1.12), (2.3, 0.90), (2.55, 0.62)],
+        (-1.55, 1.58),
+        0.345,
+        [(0.50, 1.66)],
+        (2.02, 1.18),
+        (-2.553, -2.551),
+        [-0.75, 0.44, 1.46],
+        sill=0.25,
+        lean=0.20,
+        lamp=(0.34, 0.16),
+        tail=(0.06, 0.3),
+    )
+    box(-2.575, -2.545, 1.28, 1.82, -0.72, -0.05, GLASS, 5)
+    box(-2.575, -2.545, 1.28, 1.82, 0.05, 0.72, GLASS, 5)
 
 
 @model('truck')

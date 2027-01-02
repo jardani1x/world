@@ -368,6 +368,8 @@ def wire(page, net):
             f = os.path.join(TILES, m[1], m[2], m[3] + '.pbf')
             if net.get('real') and m[1] == '14':
                 f = os.path.join(ROOT, 'tests', 'real-tiles', m[1], m[2], m[3] + '.pbf')
+            if net.get('lent') and m[1] == '14':  # a street plan of Utrecht, wherever the map looks
+                f = os.path.join(ROOT, 'tests', 'real-tiles', '14', '8425', '5406.pbf')
             return route.fulfill(
                 body=open(f, 'rb').read() if os.path.isfile(f) else b'',
                 headers={'content-type': 'application/x-protobuf', 'access-control-allow-origin': '*'},

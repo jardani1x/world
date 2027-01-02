@@ -6,7 +6,7 @@
    4 storeys) in two levels of detail, fetched when the first wall of that kind comes near. Where they go is in the `slots` and `props`
    of every tile (citygen.js). All parts of one kind are drawn in one go (instancing). Nothing here is a real building's real front:
    the map knows its outline and height, the rest is made up in the style of the region. */
-import { L, PROP, SLOT } from './citygen.js';
+import { L, PROP, RIM, SLOT } from './citygen.js';
 import * as G from './facadeshaders.js';
 
 const V = new URL(import.meta.url).search; // the page's version tag, so a new file is not mixed with an old one
@@ -16,8 +16,10 @@ const LAYERS = 16, // surfaces of the kit
   WORDS = 16, // numbers for each part that is drawn
   REST = 20e3; // ms before a file that failed is asked for again
 const NAME = Object.fromEntries(Object.entries(L).map(([k, v]) => [v, k]));
-/** kinds of things on roofs, in the order of `props` (citygen.js) and of roof.bin; the last one is the wall under a house on a slope */
-export const PLINTH = 10;
+/** kinds of things on roofs, in the order of `props` (citygen.js) and of roof.bin; the last two are the wall under a
+    house on a slope and the edge of a flat roof */
+export const PLINTH = 10,
+  COPING = 11; // the edge of a flat roof, as long as its wall
 
 /** how much shallower than modelled a room must be, 0 to .98: `room` is what the house has behind the wall in steps of 5 cm, `deep` what it
     needs in metres. Ten centimetres are left for the wall at the back */
@@ -73,11 +75,13 @@ export function createFacades({ T, U, base, phone, ready = () => {}, moved = () 
     roofs: phone ? 160 : 320,
     cells: phone ? 1400 : 5000,
     machines: phone ? 250 : 900,
+    rims: phone ? 260 : 1600,
     ms: 0, // the last rebuild took this long
     builds: 0,
     walls: 0,
     parts: 0,
     props: 0,
+    edges: 0,
     draws: 0,
     error: '',
   };
@@ -340,7 +344,7 @@ export function createFacades({ T, U, base, phone, ready = () => {}, moved = () 
     group.matrixAutoUpdate = false;
     scene.add(group);
     walls = pile(F.cells + 600, false); // the last wall may be a long one
-    roofs = pile(F.machines, true);
+    roofs = pile(F.machines + F.rims, true);
   }
   const byRow = (row) => {
     for (const f of files.values())
@@ -700,6 +704,45 @@ export function createFacades({ T, U, base, phone, ready = () => {}, moved = () 
       }
     }
     F.props = roofs.n;
+    if (f && f.cells.length > COPING && eye[1] < far * 1.5) {
+      const near = [];
+      for (const t of tiles.values()) {
+        const p = t.rims,
+          X = t.group.position.x - eye[0],
+          Z = t.group.position.z - eye[2];
+        if (!p || Math.max(Math.abs(X), Math.abs(Z)) > t.size / 2 + far) continue;
+        for (let o = 0; o < p.length; o += RIM) {
+          const d = Math.hypot(p[o] + X, p[o + 4] - eye[1], p[o + 1] + Z) - p[o + 2] / 2;
+          if (d < far) near.push([d, t, o]);
+        }
+      }
+      near.sort((a, b) => a[0] - b[0]);
+      for (const [d, t, o] of near.slice(0, F.rims)) {
+        const p = t.rims,
+          X = t.group.position.x - RX,
+          Z = t.group.position.z - RZ,
+          rx = Math.cos(p[o + 3]),
+          rz = Math.sin(p[o + 3]);
+        // it reaches 5 cm past the corner at both ends, as the stone does over the street
+        const at = [p[o] + X - rx * 0.05, p[o + 4], p[o + 1] + Z - rz * 0.05, 1, rx, rz, p[o + 2] + 0.1];
+        roofs.add(
+          f,
+          COPING,
+          d < F.near * k ? 0 : 1,
+          ...at,
+          0,
+          p[o + 8],
+          p[o + 5],
+          3,
+          255,
+          p[o + 6] + X,
+          p[o + 7] + Z,
+          0,
+          0,
+        );
+      }
+    }
+    F.edges = roofs.n - F.props;
     F.roofDraws = roofs.flush(byRow);
     if (had || roofs.n) moved();
   }

@@ -52,6 +52,9 @@ def streets(browser):
         settle(until)
 
     settle()
+    ev(
+        '__w.photo.cinema.F.fixed = true'
+    )  # a slow machine is given a simpler picture halfway, and here two pictures are compared
     s = ev(SEEN)
     check(
         'parts: from high above there are none, and nothing for them is fetched',

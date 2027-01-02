@@ -265,7 +265,7 @@ def to8(x):
     return (np.clip(x, 0, 1) * 255 + 0.5).astype(np.uint8)
 
 
-def save(img8, path, quality=84, sizes=None):
+def save(img8, path, quality=84, sizes=None, alpha=100):
     from PIL import Image
 
     im = Image.fromarray(img8)
@@ -276,4 +276,4 @@ def save(img8, path, quality=84, sizes=None):
             else im.resize((size, round(size * im.height / im.width)), Image.LANCZOS)
         )
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        i.save(p, quality=quality, method=6)
+        i.save(p, quality=quality, method=6, alpha_quality=alpha)

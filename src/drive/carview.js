@@ -1031,6 +1031,26 @@ export function createCarView({ map, city, phone, fx = null, base = 'assets/driv
       U.tSh.value = sh.map.texture;
       U.uShM.value.copy(sh.matrix);
     }
+    // what goes along with the camera, for the motion blur: the vehicle's own box
+    const [q0, q1, q2, q3] = f.pose.q,
+      turned = new Float32Array([
+        1 - 2 * (q1 * q1 + q2 * q2),
+        2 * (q0 * q1 - q3 * q2),
+        2 * (q0 * q2 + q3 * q1),
+        2 * (q0 * q1 + q3 * q2),
+        1 - 2 * (q0 * q0 + q2 * q2),
+        2 * (q1 * q2 - q3 * q0),
+        2 * (q0 * q2 - q3 * q1),
+        2 * (q1 * q2 + q3 * q0),
+        1 - 2 * (q0 * q0 + q1 * q1),
+      ]),
+      high = K.noun === 'bus' ? 2.4 : 0.95;
+    B.o.set(0, high - K.rest - 0.2, mid).applyQuaternion(body.quaternion);
+    v.box = {
+      at: [root.position.x + f.pose.x + B.o.x, f.pose.y + B.o.y, root.position.z + f.pose.z + B.o.z],
+      half: [1.45, high + 0.15, Math.abs(K.nose - K.tail) / 2 + 0.25],
+      turn: turned,
+    };
     const r = sharedRenderer(T, map, gl);
     r.shadowMap.enabled = false;
     takeOver(r, gl, { tone: T.ACESFilmicToneMapping, exposure: v.exposure });

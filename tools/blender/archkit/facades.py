@@ -1095,6 +1095,22 @@ def plinth(B):
     B.wall(c(CONCRETE, (0.36, 0.355, 0.34)), 0, 1, -5, 0.02)
 
 
+def coping(B):
+    """the edge of a flat roof, 1 m wide: a capping stone with a lip over the street, a band under it, and the low wall behind it down to
+    the roof. z = 0 is the underside of the stone; houses without a parapet get it a hand above their roof, so the wall is mostly hidden"""
+    stone, wall = c(CONCRETE, (0.47, 0.46, 0.43)), c(CONCRETE, (0.30, 0.295, 0.28))
+    B.quad(wall, [(1, 0.27, -0.92), (0, 0.27, -0.92), (0, 0.27, 0), (1, 0.27, 0)])
+    B.quad(
+        c(CONCRETE, (0.40, 0.39, 0.365)),
+        [(0, -0.012, -0.24), (1, -0.012, -0.24), (1, -0.012, 0), (0, -0.012, 0)],
+    )
+    if B.lod:
+        B.quad(stone, [(0, -0.05, 0), (1, -0.05, 0), (1, -0.05, 0.07), (0, -0.05, 0.07)])
+        B.quad(stone, [(0, -0.05, 0.07), (1, -0.05, 0.07), (1, 0.30, 0.07), (0, 0.30, 0.07)])
+        return
+    B.box(stone, 0, 1, -0.05, 0.30, 0, 0.07, '')
+
+
 ROOF = [
     roof_chiller,
     roof_split,
@@ -1107,4 +1123,5 @@ ROOF = [
     roof_chimney,
     roof_light,
     plinth,
+    coping,
 ]

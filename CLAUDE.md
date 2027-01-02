@@ -56,6 +56,19 @@ cubes with window textures as final assets for buildings viewed at close range."
 - Buses in the traffic come from `bus()` in `life.py`; `kerb` in `src/photo/life.js` mirrors them where people drive on the right, so their doors face the pavement. The ones you drive are not mirrored: the writing on them would be too.
 - Tests: “the buses” in `drive_check.mjs`, “bus” in `follow_check.mjs`, group `buses`.
 
+### Lifelike streets and Singapore's railway (2027-01-02)
+
+- The owner asked for scenes like a photo of a street corner, in twelve steps (the table in `README.md`, “What makes a street look real”), and for the North South and East West lines. They sent a catalogue of three collector's trains: **not in the repo and must not be.** Names on liveries are real, see the credits; car numbers are left out on purpose.
+- `cinema.js` is a custom layer after the town: it copies picture and depth, then shade, beams, glow, motion blur, film colours. `uFilm.w` is 1 on the map, 0 while driving. Its greens are muted only where they are dull, or the green bus turns yellow. `F.fixed = true` in tests that compare pictures: it lowers its own quality on a slow machine.
+- `reflect` in `city.js` draws the town upside down for water and puddles. Whatever must not be in it is hidden there by name; walls do not make way in it (`uWhole`).
+- `citygen.js` with `opt.streets` (the site, not Node stills or Unity): kerbs, mouths, zebra crossings, `rims` (roof edges), darker flat roofs. Without it the output is what it was, which the Unity example town relies on.
+- `a_0 … b_2` in `assets/photo/street/` come from `tools/street/surfaces.py`, the clouds from `tools/sky/clouds.c`. Computed, not photographed.
+- Trees: 8 rows of 4 cells in one picture (`row()` in `shaders.js`); blue of the normal map = light through the leaves. After a change: `trees.py N`, `trees.py 9`, then `canopy.py`.
+- Railway: `tools/rail/overture.py` → `tracks.py` → `pack.py` (data), `tools/blender/rail` → `optimise.mjs rail` (models), `raildata.js` (pure) and `rail.js`. Heights are worked out. In `rail.js` a bend is two rows of a matrix per instance: no mesh is built per piece of track. Light inside stations is baked to `hall.hdr`, `lightMap` on channel 1, `flipY = false`.
+- Tests: `rail_check.mjs`, `streets_check.mjs`, group `scene`. The browser test of the railway looks at Kallang with streets lent from Utrecht (`net['lent']`): no map data of Singapore in the repo.
+- Repaired on the way: close-up materials were upside down and their bumps lit from the wrong side; 51 km of tunnel were marked as drawn; after a graphics reset the picture stage stayed away on a still map.
+- Open: colours, speed and clouds on a real graphics card and a phone; piers are no obstacles while driving; 264 piers on a road; photo-scanned materials and sky pictures (Poly Haven, ambientCG) in place of the computed ones.
+
 ### Known gaps of the close-up view
 
 - Measured only with software graphics: a rebuild takes 3–12 ms, a street 0.3–0.7 million triangles and 100–220 draw calls. The limits in `F` are guesses until someone tries a real graphics card and a phone.

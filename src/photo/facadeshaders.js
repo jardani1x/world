@@ -92,9 +92,10 @@ const FRAGMENT = {
     kMouth=vec4(0.); if(kKind==4&&vI.x>.5){ int id=int(vI.x+.5); kMouth=texelFetch(tCell,ivec2(0,id),0)*(vR.zw/texelFetch(tCell,ivec2(1,id),0).xy).xxyy; }
     kSunny=roof?1.:seen(vL); kAo=1.; kBump=vec2(0.); kRough=.08; kMetal=0.;
     if(kKind==1||kKind==2){ diffuseColor.rgb=vec3(.020,.023,.026); kRough=.07+.05*h21(vK.xy+seed); kMetal=vK.z<.5?.45:.25; }
-    else { vec3 uv=vec3(vP.xy/SPAN[lay],float(lay)); vec4 A=texture(tPa,uv), B=texture(tPb,uv); diffuseColor.rgb=paint*4.*A.rgb*A.rgb*((code&16)>0?vT.rgb:vec3(1.)); kBump=B.rg*2.-1.; kRough=B.b; kMetal=B.a; kAo=A.a;
+    else { vec3 uv=vec3(vec2(vP.x,-vP.y)/SPAN[lay],float(lay)); // pictures begin at their top
+       vec4 A=texture(tPa,uv), B=texture(tPb,uv); diffuseColor.rgb=paint*4.*A.rgb*A.rgb*((code&16)>0?vT.rgb:vec3(1.)); kBump=B.rg*2.-1.; kRough=B.b; kMetal=B.a; kAo=A.a;
       if(kKind==0&&!roof){ // what the years do: rain draws streaks, plaster cracks and comes off, dirt gathers at the foot
-        vec4 w=texture2D(tWear,vP.xy*.25), v=texture2D(tWear,vP.yx*.071+.3); bool wall=lay<4||lay==6||lay==9; float k=old*(wall?1.:.45);
+        vec4 w=texture2D(tWear,vec2(vP.x,-vP.y)*.25), v=texture2D(tWear,vP.yx*.071+.3); bool wall=lay<4||lay==6||lay==9; float k=old*(wall?1.:.45);
         diffuseColor.rgb*=1.-k*(.30*w.r*(.4+.6*v.b)+.26*w.b*v.b+(wall?.30*w.g*smoothstep(.45,.8,old):0.));
         if(lay==0||lay==1) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.30,.26)*(.8+.4*v.b),smoothstep(.45,.6,w.a*v.b*1.7)*smoothstep(.55,.95,old)*.85);
         else if(lay==3||lay==14) diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.21,.12),smoothstep(.4,.8,w.a)*.35*old);
@@ -110,7 +111,7 @@ const FRAGMENT = {
   '#include <normal_fragment_begin>':
     'vec3 normal=normalize(vNormal); if(kKind==2&&dot(normal,vViewPosition)<0.) normal=-normal; vec3 nonPerturbedNormal=normal;',
   '#include <normal_fragment_maps>': /* glsl */ `if(kKind==1||kKind==2) normal=normalize(normal+(vec3(h21(vK.xy*2.+seed),h21(vK.xy*2.7+seed+4.),h21(vK.xy*3.3+seed+8.))-.5)*.03); // panes are never quite flat or straight
-    else { vec3 dp1=dFdx(vViewPosition), dp2=dFdy(vViewPosition), N=normal; vec2 d1=dFdx(vP.xy), d2=dFdy(vP.xy); vec3 p2=cross(dp2,N), p1=cross(N,dp1), Tg=p2*d1.x+p1*d2.x, Bt=p2*d1.y+p1*d2.y; float im=inversesqrt(max(max(dot(Tg,Tg),dot(Bt,Bt)),1e-20));
+    else { vec3 dp1=dFdx(-vViewPosition), dp2=dFdy(-vViewPosition), N=normal; vec2 d1=dFdx(vP.xy), d2=dFdy(vP.xy); vec3 p2=cross(dp2,N), p1=cross(N,dp1), Tg=p2*d1.x+p1*d2.x, Bt=p2*d1.y+p1*d2.y; float im=inversesqrt(max(max(dot(Tg,Tg),dot(Bt,Bt)),1e-20));
       vec2 nm=kBump*(1.-smoothstep(.02,.16,length(fwidth(vP.xy)))); normal=normalize(Tg*im*nm.x+Bt*im*nm.y+N*sqrt(max(0.,1.-dot(nm,nm)))); }`,
   '#include <emissivemap_fragment>': /* glsl */ `{ vec3 V=normalize(vViewPosition); float warm=h21(vK.xy*1.9+seed*2.); vec3 lc=warm<.55?vec3(1.,.66,.34):warm<.82?vec3(1.,.82,.58):vec3(.80,.90,1.); if(vK.z<2.) lc=mix(lc,vec3(.98,.93,.82),.6);
     // the same windows are lit as on the flat walls (shaders.js)

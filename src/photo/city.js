@@ -23,14 +23,18 @@ import {
   smooth,
   wrap180,
 } from '../util.js';
-import { LAYERS } from './citygen.js';
+import { createMotes } from './motes.js';
+import { radiusFor, soften } from './softshadow.js';
+import { LAYERS, tileSize } from './citygen.js';
 import * as G from './shaders.js';
 import { createMonuments } from './monuments.js';
 import { createFacades } from './facades.js';
+import { createRail } from './rail.js';
+import { cloudLight, loadClouds, overcast } from './clouds.js';
 import { PHOTO } from './photostyle.js';
 import { reliefNoise } from './groundmap.js';
 import { css, lightFor, SKY_H, SKY_W, skyPicture } from '../sun/sky.js';
-import { buildGrid, CELL } from '../sun/rays.js';
+import { buildGrid, CELL, hit } from '../sun/rays.js';
 import { createTracer, LAYER } from '../sun/tracer.js';
 
 export const CITY_LAYER = 'photo-city';
@@ -42,12 +46,12 @@ const LOOK = {
     az: 228,
     el: 41,
     sun: [5.1, 4.45, 3.55],
-    sky: [0.6, 0.68, 0.8],
-    env: 0.62,
+    sky: [0.7, 0.78, 0.9],
+    env: 0.74,
     haze: [0.5, 0.6, 0.72],
     hazeK: 0.00015,
     night: 0,
-    exposure: 0.78,
+    exposure: 0.88,
     amb: 0.47,
     dim: 1,
     warm: [1, 1, 1],
@@ -84,6 +88,8 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     error: '',
     light: LOOK.day, // what lights the streets now: one of the two above, or the real sky (setSun)
     rays: true, // trace rays, where the graphics chip can
+    mirror: true, // do puddles and water show the town?
+    trains: true, // do trains run? (simulated)
   };
   const maxTiles = phone ? 4 : 6 /* four meet at a tile corner */,
     workers = [];
@@ -153,6 +159,51 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     t.needsUpdate = true;
     return t;
   }
+  /** the ground up close: asphalt, pavement, wear (tools/street/surfaces.py) → colours + roughness, and slopes */
+  async function street() {
+    const V = new URL(import.meta.url).search,
+      n = phone ? 512 : 1024,
+      m = n / 2,
+      cv = document.createElement('canvas'),
+      cx = cv.getContext('2d', { willReadFrequently: true }),
+      px = async (name, w, tall) => {
+        const im = await image(`${base}/street/${n}/${name}.webp${V}`);
+        cv.width = w;
+        cv.height = w * tall;
+        cx.drawImage(im, 0, 0, w, w * tall);
+        im.close && im.close();
+        return cx.getImageData(0, 0, w, w * tall).data;
+      },
+      A = new Uint8Array(n * n * 4 * 3),
+      B = new Uint8Array(m * m * 4 * 3);
+    for (let k = 0; k < 3; k++) {
+      // the third holds three masks under each other
+      const a = await px(`a_${k}`, n, k === 2 ? 3 : 1);
+      for (let i = 0; i < n * n; i++)
+        for (let c = 0; c < 3; c++)
+          A[(k * n * n + i) * 4 + c] = k === 2 ? a[(c * n * n + i) * 4] : a[i * 4 + c];
+      const r = await px(`b_${k}`, n, 3);
+      for (let i = 0; i < n * n; i++) A[(k * n * n + i) * 4 + 3] = r[(2 * n * n + i) * 4];
+      for (let y = 0; y < m; y++)
+        for (let x = 0; x < m; x++)
+          for (let c = 0; c < 2; c++) {
+            const o = ((c * n + 2 * y) * n + 2 * x) * 4;
+            B[((k * m + y) * m + x) * 4 + c] = (r[o] + r[o + 4] + r[o + 4 * n] + r[o + 4 * n + 4]) / 4;
+          }
+    }
+    return [A, B].map((d, i) => {
+      const t = new T.DataArrayTexture(d, i ? m : n, i ? m : n, 3);
+      t.format = T.RGBAFormat;
+      t.type = T.UnsignedByteType;
+      t.wrapS = t.wrapT = T.RepeatWrapping;
+      t.minFilter = T.LinearMipmapLinearFilter;
+      t.magFilter = T.LinearFilter;
+      t.generateMipmaps = true;
+      t.anisotropy = phone ? 4 : 16;
+      t.needsUpdate = true;
+      return t;
+    });
+  }
   async function picture(url) {
     const im = await image(url),
       t = new T.Texture(im);
@@ -169,16 +220,22 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       C.state = 'loading';
       onState(C);
       T = await loadThree();
+      soften(T);
       const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js'),
         hdr = (n) => new RGBELoader().loadAsync(`${base}/sky/${n}.hdr`);
       const mean = Array.from({ length: LAYERS }, () => new T.Vector3(0.5, 0.5, 0.5)),
-        [tA, tB, tTA, tTN, day, night] = await Promise.all([
+        [tA, tB, tTA, tTN, day, night, ways, clouds] = await Promise.all([
           layers('a', phone ? 512 : 1024, mean),
           layers('b', phone ? 256 : 512),
           sprite('trees_a'),
           sprite('trees_n'),
           hdr('day'),
           hdr('night'),
+          street(),
+          // a sky without clouds will do where they cannot be had
+          loadClouds({ T, image, base, phone }).catch(
+            (e) => (console.warn('[world] clouds:', e.message || e), null),
+          ),
         ]);
       scene = new T.Scene();
       cam = new T.Camera();
@@ -193,6 +250,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       sun.shadow.normalBias = 0.9;
       scene.add(sun, sun.target);
       C.sky = { day, night };
+      C.clouds = clouds;
       U = {
         tA: { value: tA },
         tB: { value: tB },
@@ -200,6 +258,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         tTN: { value: tTN },
         tSky: { value: day },
         uGrow: { value: 0 },
+        uWhole: { value: 0 }, // 1 = walls do not make way for the parts of the close-up view (reflect)
         uNight: { value: 0 },
         uHaze: { value: new T.Color() },
         uHazeK: { value: 0 },
@@ -215,6 +274,16 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         uSunAt: { value: new T.Vector3(0, 1, 0) },
         uMoonAt: { value: new T.Vector4(0, -1, 0, 0) },
         uT: { value: 0 },
+        tStreet: { value: ways[0] },
+        tStreetN: { value: ways[1] },
+        uWet: { value: 0.3 }, // how much water the last rain left: 0 = dry, 1 = puddles everywhere
+        uExp: { value: 1 },
+        tMirror: { value: null },
+        uMirror: { value: new T.Vector4(0, 1, 1, 0) }, // is there a mirror picture, 1 ÷ the size of the screen, height of its plane
+        tCloud: { value: clouds && clouds.t },
+        uCloud: { value: new T.Vector4() },
+        uCloudSun: { value: new T.Vector3() },
+        uCloudSky: { value: new T.Vector3() },
         uLod: { value: 0 },
         uMean: { value: mean },
         tNoise: { value: relief() },
@@ -298,6 +367,9 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
           side: T.DoubleSide,
         }),
       };
+      C.mats = mats;
+      C.motes = createMotes({ T, lit, over, phone });
+      scene.add(C.motes.group);
       if (!phone) mats.wall.defines.GLASS_RAYS = 1; // panes show the building across the street
       heaven = new T.Mesh(
         new T.PlaneGeometry(2, 2),
@@ -347,6 +419,15 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         ready: () => map.triggerRepaint(),
         moved: () => dirtyShadow(),
       });
+      C.rail = createRail({
+        T,
+        U,
+        base,
+        phone,
+        shadow: () => (shadow = null),
+        paint: () => map.triggerRepaint(),
+      });
+      C.rail.R.trains = C.trains;
       C.quad = new T.PlaneGeometry(1, 1);
       C.rings = rings();
       for (let i = 0; i < (phone ? 1 : 2); i++) {
@@ -486,8 +567,18 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     sun.intensity = 1;
     let pic = C.sky[C.look];
     if (real) {
-      const data = skyPicture(k, real.sun.az),
-        half = (skyT && skyT.image.data) || new Uint16Array(data.length);
+      const data = skyPicture(k, real.sun.az);
+      if (C.clouds) {
+        const mean = [0, 0, 0];
+        for (let i = (SKY_W * SKY_H) / 2; i < SKY_W * SKY_H; i += 3)
+          for (let c = 0; c < 3; c++) mean[c] += data[i * 4 + c] / ((SKY_W * SKY_H) / 6);
+        const q = cloudLight(k, mean);
+        overcast(data, SKY_W, SKY_H, C.clouds.small, q, k.az);
+        U.uCloud.value.set(k.az / 360, q.plane, 1, 0);
+        U.uCloudSun.value.fromArray(q.sun);
+        U.uCloudSky.value.fromArray(q.sky);
+      }
+      const half = (skyT && skyT.image.data) || new Uint16Array(data.length);
       for (let i = 0; i < data.length; i++) half[i] = T.DataUtils.toHalfFloat(data[i]);
       if (!skyT) {
         skyT = new T.DataTexture(half, SKY_W, SKY_H, T.RGBAFormat, T.HalfFloatType);
@@ -562,7 +653,10 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       }
     list.sort((p, o) => p.d - o.d);
     wanted = list.slice(0, maxTiles).map((t) => t.key);
-    for (const t of list.slice(0, maxTiles))
+    // where a railway runs, its numbers come first: flat tracks, trees and houses in its way are left out while a tile is built
+    const first = C.rail.near(c.lng, c.lat) && !C.rail.R.D && C.rail.R.state !== 'failed';
+    if (first) C.rail.load().then(update);
+    for (const t of first ? [] : list.slice(0, maxTiles))
       if (!C.tiles.has(t.key) && !q.has(t.key) && !(failed.get(t.key) > performance.now())) {
         const w = worker(seq % workers.length),
           n = ++seq;
@@ -573,7 +667,11 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
           id: t.id,
           url: src.url.replace('{z}', t.id.z).replace('{x}', t.id.x).replace('{y}', t.id.y),
           sat: PHOTO.satellite.tiles[0].replace('{z}', t.id.z).replace('{x}', t.id.x).replace('{y}', t.id.y),
-          opt: { maxTrees: phone ? 2600 : 7500, plain: [...plain] },
+          opt: {
+            maxTrees: phone ? 2600 : 7500,
+            plain: [...plain],
+            rail: C.rail.forTile(t.id, tileSize(t.id)),
+          },
         });
       }
     for (const k of [...q.keys()]) if (!wanted.includes(k)) cancel(k);
@@ -705,6 +803,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     }
     if (city.water.i.length)
       add(mk({ position: A(city.water.p, 3) }, city.water.i, whole()), mats.water, -18);
+    city.pools = poolsOf(city.water.p, city.water.i);
     if (city.ao.i.length)
       add(
         mk({ position: A(city.ao.p, 3), aA: A(city.ao.a, 1, true) }, city.ao.i, whole()),
@@ -937,7 +1036,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       streets: C.grow > 0 && C.tiles.size > 0,
     }; // life.js draws with the same camera, light and shadows
     if (!C.view.streets) return;
-    const r = sharedRenderer(T, map, gl);
+    const r = (C.view.r = sharedRenderer(T, map, gl));
     if (C.envFor !== C.light) {
       const old = C.envRt;
       pmrem ||= new T.PMREMGenerator(r);
@@ -970,6 +1069,14 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         }
       }
     }
+    C.motes.update({
+      eye,
+      origin: [origin.x / s, origin.y / s],
+      up: eye[1] - (hilly ? C.heightAt(eye[0], eye[2]) : 0),
+      night: C.light.night,
+      tiles: C.tiles,
+      now,
+    });
     C.close.env(C.envK);
     if (
       C.close.update({
@@ -984,6 +1091,23 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     )
       map.triggerRepaint();
     traceOrNot(r, D, (mc.x - origin.x) / s, (mc.y - origin.y) / s);
+    if (
+      C.rail.update({
+        origin,
+        s,
+        eye,
+        scene,
+        renderer: r,
+        hilly,
+        heightAt: C.heightAt,
+        sunAt,
+        envK: C.envK,
+        key: `${C.hills ? C.hills.h0 : 0} ${C.tracing ? gridFor.key + U.uSun.value.x.toFixed(2) : ''}`,
+        lng: c.lng,
+        lat: c.lat,
+      })
+    )
+      map.triggerRepaint();
     // one shadow map around the view, moved in whole texels so edges do not crawl
     const R = D ? C.drive.shadow : clamp(reach() * 0.62, 160, phone ? 900 : 1300),
       px = (2 * R) / sun.shadow.mapSize.x,
@@ -1006,9 +1130,11 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
       Object.assign(sc, { left: -R, right: R, top: R, bottom: -R, near: 400, far: 4200 });
       sc.updateProjectionMatrix();
       sun.shadow.normalBias = px * 1.1;
+      sun.shadow.radius = radiusFor(sc.far - sc.near, px);
       sun.shadow.needsUpdate = true;
       shadow = { x: tx, z: tz, R };
     }
+    if (!phone && C.rail.moving()) sun.shadow.needsUpdate = true;
     r.shadowMap.enabled = true;
     r.shadowMap.type = T.PCFSoftShadowMap;
     r.shadowMap.autoUpdate = true;
@@ -1016,11 +1142,126 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     if (more) map.triggerRepaint();
     takeOver(r, gl, { tone: T.ACESFilmicToneMapping, exposure: k.exposure });
     if (C.close.prepare(r, cam, scene)) map.triggerRepaint();
+    reflect(r, P, eye, hilly);
     if (hilly) r.clearDepth();
     r.render(scene, cam);
     C.frames++;
     C.info = { calls: r.info.render.calls, triangles: r.info.render.triangles };
     r.resetState();
+  }
+
+  /* ---------------- the town upside down, for puddles and water ---------------- */
+  let glass = null;
+  /** squares of 60 m with water in them, as x, z, x, z … */
+  function poolsOf(p, index) {
+    const cells = new Map();
+    for (let i = 0; i < index.length; i += 3) {
+      const [a, b, c] = [index[i] * 3, index[i + 1] * 3, index[i + 2] * 3],
+        x = [p[a], p[b], p[c]],
+        z = [p[a + 2], p[b + 2], p[c + 2]],
+        from = (q) => Math.floor(Math.min(...q) / 60),
+        to = (q) => Math.floor(Math.max(...q) / 60);
+      if ((to(x) - from(x)) * (to(z) - from(z)) > 400) continue; // the sea: its smaller pieces tell enough
+      for (let i = from(x); i <= to(x); i++)
+        for (let j = from(z); j <= to(z); j++) cells.set(i * 4096 + j, [i, j]);
+    }
+    return [...cells.values()].flatMap(([i, j]) => [i * 60 + 30, j * 60 + 30]);
+  }
+  const spotAt = [0, 0, 0, 0];
+  /** is there water in the picture, near enough to see what it mirrors? */
+  function waterNear(eye) {
+    const e = cam.projectionMatrix.elements,
+      w = cam.matrixWorldInverse.elements;
+    for (const t of C.tiles.values()) {
+      const { x, z } = t.group.position;
+      for (let i = 0; i < t.pools.length; i += 2) {
+        const X = t.pools[i] + x,
+          Z = t.pools[i + 1] + z,
+          d = Math.hypot(X - eye[0], Z - eye[2]);
+        if (d > 600) continue;
+        if (d < 80) return true;
+        for (let k = 0; k < 4; k++)
+          spotAt[k] = e[k] * (X + w[12]) + e[k + 4] * w[13] + e[k + 8] * (Z + w[14]) + e[k + 12];
+        if (spotAt[3] > 0 && Math.abs(spotAt[0]) < spotAt[3] * 1.15) return true;
+      }
+    }
+    return false;
+  }
+  /** A level mirror shows what an eye as far below it would see. The picture is also flipped from left to right, so that every face keeps
+      its winding; the ground's shader flips it back. */
+  function reflect(r, P, eye, hilly) {
+    const M = U.uMirror.value,
+      plane = hilly ? C.heightAt(eye[0], eye[2]) : 0,
+      up = eye[1] - plane;
+    M.x = 0;
+    // puddles only matter close by; a canal or a river also from higher up
+    const wet = up < (phone ? 120 : 300) && waterNear(eye);
+    if (!C.mirror || up < 0.1 || (!wet && (phone || up > 12))) return;
+    const size = r.getDrawingBufferSize(new T.Vector2()),
+      w = Math.round(size.x / (phone ? 3 : 2)),
+      h = Math.round(size.y / (phone ? 3 : 2));
+    if (!glass) {
+      glass = {
+        to: new T.WebGLRenderTarget(w, h),
+        cam: new T.Camera(),
+        m: new T.Matrix4(),
+        eye: new T.Vector3(),
+      };
+      glass.cam.matrixAutoUpdate = glass.cam.matrixWorldAutoUpdate = false;
+      // three.js then draws into it just as onto the screen, with the same programs: no second set to compile
+      glass.to.isXRRenderTarget = true;
+      glass.to.texture.colorSpace = T.SRGBColorSpace;
+    }
+    if (glass.to.width !== w || glass.to.height !== h) glass.to.setSize(w, h);
+    const c = glass.cam;
+    glass.eye.set(eye[0], 2 * plane - eye[1], eye[2]);
+    c.matrixWorld.makeTranslation(...glass.eye.toArray());
+    c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    c.projectionMatrix
+      .makeScale(-1, 1, 1)
+      .multiply(P)
+      .multiply(glass.m.set(1, 0, 0, 0, 0, -1, 0, 2 * plane, 0, 0, 1, 0, 0, 0, 0, 1))
+      .multiply(c.matrixWorld);
+    c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+    // it has to be cheap: no ground, no parts on the walls, and nothing far away
+    const hidden = [],
+      hide = (m) => {
+        if (m && m.visible) {
+          m.visible = false;
+          hidden.push(m);
+        }
+      },
+      far = wet ? (phone ? 300 : 700) : 220;
+    hide(C.close.F.group);
+    hide(C.motes.group);
+    for (const t of C.tiles.values())
+      for (const m of t.group.children) {
+        const { cx, cz, r: round } = m.userData,
+          p = t.group.position;
+        if (m.renderOrder < 0 || (round && Math.hypot(p.x + cx - eye[0], p.z + cz - eye[2]) > far + round))
+          hide(m);
+      }
+    U.uWhole.value = 1; // the walls are drawn as they are without those parts
+    const back = heaven.material.uniforms.uBack,
+      rays = U.uRt.value.z,
+      glance = U.uRtOn.value;
+    back.value = c.projectionMatrixInverse;
+    U.uEye.value.copy(glass.eye);
+    U.uRt.value.z = U.uRtOn.value = 0; // what the rays found belongs to the dots of the real picture
+    U.tMirror.value = null;
+    r.setRenderTarget(glass.to);
+    r.clear();
+    r.render(scene, c);
+    r.setRenderTarget(null);
+    for (const m of hidden) m.visible = true;
+    U.uWhole.value = 0;
+    back.value = cam.projectionMatrixInverse;
+    U.uEye.value.fromArray(eye);
+    U.uRt.value.z = rays;
+    U.uRtOn.value = glance;
+    U.tMirror.value = glass.to.texture;
+    M.set(1, 1 / size.x, 1 / size.y, plane);
+    U.uExp.value = C.light.exposure;
   }
 
   /* ---------------- ray tracing (src/sun/tracer.js) ---------------- */
@@ -1047,7 +1288,7 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
     const mean = U.uMean.value,
       t0 = performance.now();
     tracer.setGrid(
-      buildGrid(
+      (gridFor.grid = buildGrid(
         [...C.tiles.values()].map((t) => ({ x: t.group.position.x, z: t.group.position.z, rays: t.rays })),
         cx,
         cz,
@@ -1056,10 +1297,16 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
           ['x', 'y', 'z'].map(
             (a, i) => mean[lay][a] ** 2.2 * (Math.floor(tint / 256 ** i) % 256) * (1 / 128),
           ),
-      ),
+      )),
     );
     tracer.R.grid.ms = performance.now() - t0;
   }
+  /** does the sun reach this place, past the houses? For what the traced picture does not hold: the railway */
+  const sunAt = (x, y, z) => {
+    if (!C.tracing || !gridFor || !gridFor.grid) return 1;
+    const d = U.uSun.value;
+    return d.y > 0 && hit(gridFor.grid, [x, y, z], [d.x, d.y, d.z], 900, true) ? 0 : 1;
+  };
   /** too slow for this device? Fewer dots at first, then ordinary shadows. Only frames in a row count */
   function pace(now) {
     const gap = now - lastFrame;
@@ -1131,6 +1378,12 @@ export function createCity({ map, phone, base = 'assets/photo', onState = () => 
         attach();
         update();
       }
+    },
+    /** trains on or off */
+    setTrains(v) {
+      C.trains = v;
+      if (C.rail) C.rail.R.trains = v;
+      map.triggerRepaint();
     },
     get busy() {
       return q.size > 0 || C.grow !== C.growTo;

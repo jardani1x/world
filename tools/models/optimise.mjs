@@ -7,6 +7,8 @@
      node tools/models/optimise.mjs bus      FOLDER        → assets/drive/bus.glb and bus2.glb
      node tools/models/optimise.mjs life     SOURCE.bin    → assets/photo/life/life.bin
      node tools/models/optimise.mjs landmark NAME_raw.glb  → assets/photo/landmarks/NAME.glb
+     node tools/models/optimise.mjs rail FOLDER            → the railway's models in assets/photo/rail/
+     node tools/models/optimise.mjs sheet NAME.png         → one of its pictures, assets/photo/rail/NAME.ktx2
      node tools/models/optimise.mjs arch FOLDER            → every FAMILY_raw.bin in it → assets/photo/arch/FAMILY.bin
 
    The sources are what Blender wrote (tools/blender/drivecar.py, buses, life.py, landmarks.py), or for the Starship the file of its author. */
@@ -369,9 +371,56 @@ async function arch(dir) {
     console.log(kb(out));
   }
 }
+/* ---------------- the railway ---------------- */
+/* in: what tools/blender/rail writes. The models only: the pictures go through `sheet`, one at a time, as each takes a while */
+async function rail(dir) {
+  const to = path.join(ASSETS, 'photo/rail');
+  for (const name of ['line', 'station', 'trains']) {
+    const from = path.join(dir, `${name}_raw.glb`);
+    if (!fs.existsSync(from)) continue;
+    const doc = await open(from),
+      file = path.join(to, `${name}.glb`);
+    for (const m of doc.getRoot().listMaterials()) m.dispose(); // the page dresses them
+    await pack(doc, file, 14, { quantizeTexcoord: 14, quantizeColor: 8 });
+    console.log(kb(file));
+  }
+  const light = path.join(dir, 'hall.hdr');
+  if (fs.existsSync(light)) fs.copyFileSync(light, path.join(to, 'hall.hdr'));
+}
+/** a picture as KTX2 (Basis Universal): it stays packed on the graphics chip, where it takes a quarter of the memory. Colours go the
+    small way (ETC1S); normals, roughness and metal the exact way (UASTC), as blocks would show in every reflection */
+async function sheet(file) {
+  const { encodeToKTX2 } = await import('ktx2-encoder'),
+    sharp = (await import('sharp')).default,
+    name = path.basename(file, '.png'),
+    colour = name.endsWith('colour'),
+    pic = sharp(file),
+    { width } = await pic.metadata();
+  if (!colour && width > 1536) pic.resize(width / 2);
+  const source = await pic.png().toBuffer(),
+    say = console.log;
+  console.log = () => {}; // the encoder talks a lot
+  const out = await encodeToKTX2(new Uint8Array(source), {
+    ...(colour
+      ? { isUASTC: false, qualityLevel: 235, compressionLevel: 2 }
+      : { isUASTC: true, enableRDO: true, rdoQualityLevel: 1.5, needSupercompression: true }),
+    generateMipmap: true,
+    isPerceptual: colour,
+    isSetKTX2SRGBTransferFunc: colour,
+    isNormalMap: false,
+    imageDecoder: async (b) => {
+      const { data, info } = await sharp(b).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+      return { data: new Uint8Array(data), width: info.width, height: info.height };
+    },
+  });
+  console.log = say;
+  const to = path.join(ASSETS, 'photo/rail', `${name}.ktx2`);
+  fs.writeFileSync(to, out);
+  console.log(kb(to));
+}
 const [what, src] = process.argv.slice(2);
-if (!src || !{ starship, car, bus, life, landmark, arch }[what]) {
-  console.error('usage: optimise.mjs starship|car|bus|life|landmark|arch SOURCE');
+if (!src || !{ starship, car, bus, life, landmark, arch, rail, sheet }[what]) {
+  console.error('usage: optimise.mjs starship|car|bus|life|landmark|arch|rail|sheet SOURCE');
   process.exit(1);
 }
-await { starship, car, bus, life, landmark, arch }[what](path.resolve(src));
+await { starship, car, bus, life, landmark, arch, rail, sheet }[what](path.resolve(src));

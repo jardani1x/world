@@ -177,7 +177,8 @@ await MeshoptDecoder.ready;
   }
 }
 {
-  const kit = (px) =>
+  const folder = (f) => fs.readdirSync(new URL(f, A)).reduce((s, n) => s + size(f + n), 0),
+    kit = (px) =>
       fs.readdirSync(new URL(`photo/kit/${px}/`, A)).reduce((s, f) => s + size(`photo/kit/${px}/${f}`), 0),
     kb = {
       life: size('photo/life/life.bin'),
@@ -188,9 +189,13 @@ await MeshoptDecoder.ready;
       starship: size('starship.glb'),
       'kit, computer': kit(1024),
       'kit, phone': kit(512),
+      railway: folder('photo/rail/'),
+      streets: folder('photo/street/1024/'),
+      'streets, phone': folder('photo/street/512/'),
+      clouds: folder('photo/sky/'),
     },
     most = {
-      life: 270,
+      life: 400,
       car: 200,
       bus: 560,
       bus2: 660,
@@ -198,6 +203,10 @@ await MeshoptDecoder.ready;
       starship: 620,
       'kit, computer': 4100,
       'kit, phone': 1350,
+      railway: 5800, // fetched only where there is a railway
+      streets: 1600,
+      'streets, phone': 500,
+      clouds: 900,
     };
   for (const k in kb) kb[k] = Math.round(kb[k] / 1024);
   say(

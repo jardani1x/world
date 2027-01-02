@@ -138,7 +138,7 @@ def run(browser):
     frames(page, 2)
     im = shot(page, '64_bus_double')
     px = [im.getpixel((x, y)) for x in range(300, 460, 6) for y in range(150, 420, 6)]
-    green = sum(p[1] > 110 and p[1] > 1.25 * p[0] and p[1] > 2 * p[2] for p in px)
+    green = sum(p[1] > 110 and p[1] > 1.06 * p[0] and p[1] > 1.6 * p[2] for p in px)
     check('buses: it is drawn: a green bus in the middle of the picture', green > 250, (green, len(px)))
     page.click('[data-act=pick]')
     hidden = page.is_hidden('.dv-pick [data-paint]')

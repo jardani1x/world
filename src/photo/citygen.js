@@ -72,7 +72,8 @@ export const PARTS = {
    22 veil                   where its bays begin in `veil`: how many rows of each, from the foot up, stand against a neighbour;
                              and in `rooms`: how much room there is behind each */
 export const SLOT = 23,
-  PROP = 8;
+  PROP = 8,
+  RIM = 9; // the edge of a flat roof: x, z of its left end as seen from the street, length, turn, height, seed, x, z of the building, tint
 
 export const hash = (n) => {
   let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
@@ -537,6 +538,42 @@ const USE = {
 const SOFT = new Set(['wood', 'grass', 'sand', 'wetland', 'cemetery', 'stadium', 'school']); // land the satellite picture shows well enough to draw from
 const USE_NAME = [null, 'industrial', 'commercial', 'residential', 'civic', 'military', 'cemetery', 'green'];
 
+/** does a house stand where the railway has a station, or does a track run through it? ring: its outline, h: its height */
+function inTheWay(rails, ring, h, cx, cz) {
+  const flat = (r) => r.flat();
+  for (const s of rails.stops) {
+    if (inRing(flat(s), cx, cz)) return true;
+  }
+  let x0 = Infinity,
+    x1 = -Infinity,
+    z0 = Infinity,
+    z1 = -Infinity;
+  for (let i = 0; i < ring.length; i += 2) {
+    x0 = Math.min(x0, ring[i]);
+    x1 = Math.max(x1, ring[i]);
+    z0 = Math.min(z0, ring[i + 1]);
+    z1 = Math.max(z1, ring[i + 1]);
+  }
+  for (const l of rails.lines)
+    for (let i = 0; i < l.length; i += 3) {
+      const x = l[i],
+        z = l[i + 1];
+      if (x > x0 && x < x1 && z > z0 && z < z1 && h > l[i + 2] - 3 && inRing(ring, x, z)) return true;
+    }
+  return false;
+}
+/** the stretches of a line that do not lie on the squares marked in a grid */
+function beside(l, grid) {
+  const out = [];
+  let run = null;
+  for (let i = 0; i < l.length; i += 2)
+    if (grid.at(l[i], l[i + 1])) run = null;
+    else {
+      if (!run) out.push((run = []));
+      run.push(l[i], l[i + 1]);
+    }
+  return out;
+}
 /** what the foot of a wall that can make way carries as the height of its texture: below zero, its lowest row and the height of a
     row in one number that a 32-bit float still holds to the millimetre. The shader of the walls takes it apart */
 export const makeWay = (row, high) => (row ? -(row + high / 10) : -high / 1000);
@@ -721,13 +758,15 @@ function openDoors(slots, veil, fronts, way) {
   }
 }
 
+/** metres from one side of a tile to the other, in its middle */
+export const tileSize = ({ z, y }) => (CIRC * Math.cos((tileLat(y + 0.5, z) * Math.PI) / 180)) / 2 ** z;
 export function buildCity(tile, id, opt = {}) {
   const { z, x, y } = id,
     maxTrees = opt.maxTrees || 7000,
     nC = opt.chunks || 4;
   const lat = tileLat(y + 0.5, z),
     lon = tileLon(x + 0.5, z),
-    S = (CIRC * Math.cos((lat * Math.PI) / 180)) / 2 ** z,
+    S = tileSize(id),
     region = regionOf(lon, lat),
     H = S / 2;
   const seedT = (Math.imul(x, 4099) ^ y) | 0;
@@ -782,7 +821,9 @@ export function buildCity(tile, id, opt = {}) {
     }
     for (const q of t) gi.push(o + q);
   };
-  const ribbon = (p, w, layer, op, kind, sd = 0) => {
+  // sharp (opt.streets): the byte to spare holds half the width, and a third number for each corner says whether the edge is open there
+  const ribbon = (p, w, layer, op, kind, open = null) => {
+    const sd = opt.streets ? Math.min(255, Math.round(w * 8)) : 0;
     const n = p.length / 2;
     if (n < 2) return;
     let along = 0,
@@ -813,7 +854,9 @@ export function buildCity(tile, id, opt = {}) {
       B.push(X + nx * hw, 0, Z + nz * hw, X - nx * hw, 0, Z - nz * hw);
       if (!water) {
         gm.push(layer, op, kind, sd, layer, op, kind, sd);
-        gr.push(along, w / 2, w / 2, along, -w / 2, w / 2);
+        if (opt.streets)
+          gr.push(along, w / 2, open ? open[2 * i] : 0, along, -w / 2, open ? open[2 * i + 1] : 0);
+        else gr.push(along, w / 2, w / 2, along, -w / 2, w / 2);
       }
       if (prev >= 0) (water ? wi : gi).push(prev, o, prev + 1, prev + 1, o, o + 1);
       prev = o;
@@ -917,23 +960,44 @@ export function buildCity(tile, id, opt = {}) {
         rank: Object.keys(ROAD).indexOf(c),
       });
   }
+  // where a railway is built in three dimensions (src/photo/rail.js), its flat strips, and trees and houses in its way, are left out
+  const rails = opt.rail,
+    bed = rails && new Grid(S, 1100);
+  if (rails)
+    for (const l of rails.lines) {
+      const p = [];
+      for (let i = 0; i < l.length; i += 3) p.push(l[i], l[i + 1]);
+      bed.line(p, 9, 1);
+      occ.line(p, 11, 2);
+    }
   lines.sort((a, b) => b.rank - a.rank);
   for (const r of lines) if (r.pave) ribbon(dice(r.l), r.w + 4.4, L.paving, 235, 0);
-  for (const r of lines) {
-    const rl = dice(r.l);
+  const taken = opt.streets && opt.streets.carriageways(lines);
+  for (const [id, r] of lines.entries()) {
+    const edge =
+        taken && r.kind > 0 && r.kind < 6 && !r.unpaved
+          ? opt.streets.mouths(dice(r.l), r.w, taken, id)
+          : null,
+      rl = edge ? edge.p : dice(r.l);
     if (r.c === 'path' || r.c === 'track')
       ribbon(rl, r.w, r.c === 'track' || r.unpaved ? L.soil : L.paving, 225, 0);
-    else if (r.kind === 6) ribbon(rl, r.w, L.ballast, 255, 6);
+    else if (r.kind === 6) for (const q of bed ? beside(rl, bed) : [rl]) ribbon(q, r.w, L.ballast, 255, 6);
     else
       ribbon(
         rl,
         r.w,
         r.unpaved ? L.soil : L.asphalt,
         255,
-        r.unpaved ? 0 : r.kind + (r.ow && r.kind > 1 ? 16 : 0),
+        r.unpaved ? 0 : r.kind + (r.ow && r.kind > 1 ? 16 : 0) + (edge && r.pave ? 32 : 0),
+        edge && edge.open,
       );
     occ.line(r.l, r.w + (r.pave ? 1.5 : 0.6), 2);
     if (r.kind && r.kind < 6) way.line(r.l, r.w - 0.5, 1);
+  }
+  if (taken) {
+    const { zebra, stop } = opt.streets.crossings(lines);
+    for (const q of zebra) ribbon(q.l, q.w, L.asphalt, 255, 7);
+    for (const q of stop) ribbon(q.l, q.w, L.asphalt, 255, 8 + (q.ow ? 16 : 0));
   }
 
   /* buildings, split into nC x nC chunks so off-screen ones are skipped */
@@ -950,6 +1014,7 @@ export function buildCity(tile, id, opt = {}) {
   /* where close-up parts go (src/photo/facades.js): walls, SLOT numbers each, and things on roofs, PROP numbers each */
   const slots = new Buf(Float32Array),
     props = new Buf(Float32Array),
+    rims = new Buf(Float32Array),
     fronts = [], // for each building the slots that may get its front door
     blocks = []; // every building as { P, foot, top }, to see which walls stand against another one
   const rays = new Buf(Float32Array); // walls that light can hit (src/sun/rays.js): x0, z0, x1, z1, foot, top, tint, surface
@@ -1012,6 +1077,31 @@ export function buildCity(tile, id, opt = {}) {
       room.push({ m, p, local });
     }
   }
+  if (rails) {
+    const block = (c, high) => {
+      const turn = ringArea(c.flat()) > 0 ? 1 : -1;
+      c.forEach((u, i) => {
+        const v = c[(i + 1) % c.length],
+          l = Math.hypot(v[0] - u[0], v[1] - u[1]);
+        if (Math.abs(u[0]) < H && Math.abs(u[1]) < H)
+          solid.push(...u, ...v, (turn * (v[1] - u[1])) / l, (-turn * (v[0] - u[0])) / l, high);
+      });
+    };
+    for (const [px, pz, a, hw, hd, high] of rails.piers) {
+      const c = Math.cos(a),
+        s = Math.sin(a);
+      block(
+        [
+          [hd, hw],
+          [hd, -hw],
+          [-hd, -hw],
+          [-hd, hw],
+        ].map(([u, v]) => [px + c * u - s * v, pz + s * u + c * v]),
+        high,
+      );
+    }
+    for (const q of rails.halls) block(q.ring, q.h - 2.7);
+  }
   const madeWay = (cx, cz) =>
     room.some(({ m, p, local }) => {
       const [a, b] = local(cx - p.x, cz - p.z, p.turn);
@@ -1056,6 +1146,7 @@ export function buildCity(tile, id, opt = {}) {
       cx /= P[0].length / 2;
       cz /= P[0].length / 2;
       if (room.length && madeWay(cx, cz)) continue;
+      if (rails && inTheWay(rails, P[0], h, cx, cz)) continue;
       // both halves must agree, so a cut building is styled by what both tiles know: its id and height, not its area
       const seed =
           (((f.id || (crosses ? 0 : pi * 7919 + Math.round(area * 10))) % 1000003) +
@@ -1491,7 +1582,12 @@ export function buildCity(tile, id, opt = {}) {
                     ? L.roofSolar
                     : L.roofGrey,
           sp = SPAN[rl - 10],
-          g = 105 + Math.floor(r1 * 45);
+          // felt, gravel or a pale sheet: seen from above, most flat roofs are darker than the walls
+          g = !opt.streets
+            ? 105 + Math.floor(r1 * 45)
+            : Math.floor(
+                r1 < 0.45 ? 44 + r1 * 50 : r1 < 0.85 ? 70 + (r1 - 0.45) * 75 : 108 + (r1 - 0.85) * 200,
+              );
         const flat = [],
           holes = [];
         P.forEach((r, i) => {
@@ -1509,6 +1605,31 @@ export function buildCity(tile, id, opt = {}) {
           C.t.push(g, g, g + 1, 255);
         }
         for (const q of t) C.i.push(o + q);
+        if (opt.streets && !crosses && h > 2.5)
+          P.forEach((r, ri) => {
+            let turn = 0;
+            for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2)
+              turn += r[j] * r[i + 1] - r[i] * r[j + 1];
+            const out = turn > 0 === !ri ? 1 : -1; // walls around a yard face into it
+            for (let i = 0; i < r.length; i += 2) {
+              const j = (i + 2) % r.length,
+                l = Math.hypot(r[j] - r[i], r[j + 1] - r[i + 1]);
+              if (l < 0.4) continue;
+              const a = out > 0 ? j : i, // from left to right, the street in front
+                b = out > 0 ? i : j;
+              rims.push(
+                r[a],
+                r[a + 1],
+                l,
+                Math.atan2(r[b + 1] - r[a + 1], r[b] - r[a]),
+                parapet ? h : h + 0.2,
+                seed % 251,
+                cx,
+                cz,
+                T[0] + T[1] * 256 + T[2] * 65536,
+              );
+            }
+          });
         // machines, vents, panels (archkit/facades.py: ROOF): only where there is room for them, never over the edge
         if (!crosses && area > 45 && h > 3) {
           const tall = h > 14,
@@ -1900,6 +2021,7 @@ export function buildCity(tile, id, opt = {}) {
     veil,
     rooms,
     props: props.done(),
+    rims: rims.done(),
     marks,
     wet,
     chunks: packed,
@@ -1932,6 +2054,7 @@ export function buffersOf(c) {
       c.veil.buffer,
       c.rooms.buffer,
       c.props.buffer,
+      c.rims.buffer,
     );
   for (const t of c.trees) o.push(t.buffer);
   for (const g of [c.ground, c.water, c.ao]) for (const k in g) if (g[k].buffer) o.push(g[k].buffer);

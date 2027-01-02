@@ -1,9 +1,9 @@
 """Kit layer 23: a forest seen from above, as a repeating 36 m tile made of the same 3D trees as the sprites.
 The live map draws it wherever the satellite picture shows dense trees; single trees stand on top of it."""
 
-import cv2
 import trees as TR
 from common import *
+from scipy.ndimage import gaussian_filter
 
 SIZE = 36.0
 N = 23
@@ -61,8 +61,7 @@ p = render_passes(s, 'canopy')
 ao = np.clip(p['ao'].mean(-1, keepdims=True), 0, 1)
 a = to8(srgb(np.clip(p['color'], 0, 1) * (0.12 + 0.88 * ao**1.3)))
 w = p['normal'].astype(np.float32)
-pad = 64
-soft = cv2.GaussianBlur(np.pad(w, ((pad, pad), (pad, pad), (0, 0)), 'wrap'), (0, 0), 9)[pad:-pad, pad:-pad]
+soft = gaussian_filter(w, (9, 9, 0), mode='wrap')
 n = w * 0.35 + soft / np.maximum(np.linalg.norm(soft, axis=-1, keepdims=True), 1e-6) * 0.65
 n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
 b = to8(np.dstack([n[..., 0] * 0.5 + 0.5, n[..., 1] * 0.5 + 0.5, np.zeros(n.shape[:2])]))

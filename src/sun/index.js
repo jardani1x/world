@@ -125,10 +125,10 @@ export function createSun({ map, photo, store, onSwitch = () => {}, onOpen = () 
     $('.su-note').textContent = !S.on
       ? 'Light and dark mode decide between day and night.'
       : rt && !rt.ok
-        ? 'This device cannot trace rays; it shows ordinary shadows. The sky is always clear.'
+        ? 'This device cannot trace rays; it shows ordinary shadows. The clouds are computed, not the weather.'
         : rt && rt.slow
           ? 'Rays were too slow on this device, so it shows ordinary shadows. Tick the box again to retry.'
-          : 'The sky is always clear: no weather. Rays are traced in the streets, from close up.';
+          : 'The clouds are computed: no real weather. Rays are traced in the streets, from close up.';
   }
   const both = (force) => {
     shine(force);

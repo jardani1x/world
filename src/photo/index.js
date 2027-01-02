@@ -6,6 +6,7 @@ import { createGlobe } from './globe.js';
 import { createCity } from './city.js';
 import { createLife } from './life.js';
 import { createFlights } from './flights.js';
+import { createCinema } from './cinema.js';
 import { tuneStyle } from './photostyle.js';
 import { overhead } from '../sun/sky.js';
 export { buildPhotoStyle } from './photostyle.js';
@@ -23,7 +24,8 @@ export function createPhoto({ map, onChange = () => {} }) {
       },
     });
   const life = createLife({ map, phone, city, onState: onChange }),
-    flights = createFlights({ map, phone });
+    flights = createFlights({ map, phone }),
+    cinema = createCinema({ map, phone, city });
   P.life = P.sky = true;
   /** plain extruded buildings for as long as the textured ones cannot load */
   function standIn() {
@@ -38,8 +40,11 @@ export function createPhoto({ map, onChange = () => {} }) {
 
   /* Mountains are drawn in 3D. Towns stand on level ground (OpenStreetMap buildings carry no ground height), so the
      terrain eases flat while the streets rise, and comes back when you leave. */
-  let last = 0;
+  let last = 0,
+    turn = 0;
   map.on('render', () => {
+    // every picture when it is missing (a new style, a graphics reset), now and then to keep it above layers added since
+    if (P.on && city.C.view && (!cinema.attached() || !(turn++ % 15))) cinema.attach();
     const t = map.terrain;
     if (!P.on || !t) {
       last = 0;
@@ -101,6 +106,7 @@ export function createPhoto({ map, onChange = () => {} }) {
   function moving() {
     const v = P.on && P.life;
     if (life.L.on !== v) life.setOn(v);
+    if (city.C.trains !== v) city.setTrains(v);
     if (flights.Q.on !== (v && P.sky)) flights.setOn(v && P.sky);
     life.L.sky = P.sky;
     fetchParts();
@@ -126,6 +132,7 @@ export function createPhoto({ map, onChange = () => {} }) {
     city,
     life,
     flights,
+    cinema,
     P,
     phone,
     setLook(theme) {
@@ -141,6 +148,7 @@ export function createPhoto({ map, onChange = () => {} }) {
       city.setOn(v);
       syncSky();
       moving();
+      if (!v) cinema.detach();
     },
     /** cars, people, animals, birds and planes: on or off */
     setLife(v) {
